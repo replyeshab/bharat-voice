@@ -8,7 +8,7 @@ branch_labels = None
 depends_on = None
 
 def upgrade():
-    status = sa.Enum("queued", "processing", "completed", "failed", name="processingstatus")
+    status = postgresql.ENUM("queued", "processing", "completed", "failed", name="processingstatus", create_type=False)
     status.create(op.get_bind(), checkfirst=True)
     op.create_table("users", sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True), sa.Column("email", sa.String(320), nullable=False), sa.Column("full_name", sa.String(120), nullable=False), sa.Column("password_hash", sa.String(255), nullable=False), sa.Column("preferred_language", sa.String(12), nullable=False, server_default="en"), sa.Column("role", sa.String(20), nullable=False, server_default="user"), sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()), sa.Column("created_at", sa.DateTime(timezone=True), nullable=False))
     op.create_index("ix_users_email", "users", ["email"], unique=True)
