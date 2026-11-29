@@ -1,8 +1,4 @@
-"""Sarvam API adapter for BHARAT VOICE.
 
-Only use this provider if the hackathon rules permit non-BHASHINI hosted APIs.
-Tesseract remains the local OCR implementation in this release.
-"""
 
 import base64
 from typing import Any
@@ -181,7 +177,7 @@ class SarvamClient:
                 response = await client.post(
                     "/speech-to-text",
                     headers=self.headers,
-                    data={"model": "saaras:v3", "mode": "transcribe"},
+                    data={"model": "saaras:v4", "mode": "transcribe"},
                     files={"file": (filename, audio, content_type or "application/octet-stream")},
                 )
                 response.raise_for_status()
