@@ -1,0 +1,180 @@
+import asyncio
+import re
+from pathlib import PurePath
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.dependencies import get_current_user
+from app.models.entities import Document, Job, User, ProcessingStatus
+from app.schemas.documents import DocumentResponse, JobResponse
+from app.services.file_validation import inspect_file
+from app.services.storage import get_storage
+from app.services.ocr import TESSERACT_LANG, available_ocr_languages, required_ocr_packs, extract_text
+
+router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+def _document_response(document: Document) -> DocumentResponse:
+    return DocumentResponse(
+        id=str(document.id), original_filename=document.original_filename,
+        content_type=document.content_type, size_bytes=document.size_bytes,
+        status=document.status.value, detected_language=document.detected_language,
+        language_confidence=document.language_confidence,
+        error_message=document.error_message, created_at=document.created_at,
+    )
+
+
+@router.post("", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
+async def upload_document(
+    file: UploadFile = File(...),
+    source_language: str = Form(default="en"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if idempotency_key is not None:
+        if len(idempotency_key) < 8 or len(idempotency_key) > 64 or not re.fullmatch(r"[A-Za-z0-9._:-]+", idempotency_key):
+            raise HTTPException(400, "Idempotency-Key must be 8–64 safe characters")
+        existing = await db.scalar(
+            select(Document).where(
+                Document.user_id == user.id,
+                Document.idempotency_key == idempotency_key,
+            )
+        )
+        if existing:
+            return _document_response(existing)
+
+    filename = PurePath(file.filename or "upload").name[:255]
+    if source_language not in TESSERACT_LANG:
+        raise HTTPException(422, "OCR is not configured for this source language")
+    missing = required_ocr_packs(source_language) - available_ocr_languages()
+    if missing:
+        raise HTTPException(422, "OCR script packs missing: " + ", ".join(sorted(missing)))
+
+    data = await file.read(settings.max_upload_bytes + 1)
+    suffix = inspect_file(filename, file.content_type, data)
+    storage = get_storage()
+    key = await storage.put(data, suffix)
+    document = Document(
+        user_id=user.id, original_filename=filename, storage_key=key,
+        idempotency_key=idempotency_key,
+        content_type=file.content_type or "application/octet-stream",
+        size_bytes=len(data), status=ProcessingStatus.processing, source_language=source_language,
+    )
+    job = Job(user_id=user.id, document=document, job_type="ocr", status=ProcessingStatus.processing)
+    job.attempts = 1
+    db.add(document)
+    db.add(job)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        await storage.delete(key)
+        if idempotency_key:
+            existing = await db.scalar(
+                select(Document).where(
+                    Document.user_id == user.id,
+                    Document.idempotency_key == idempotency_key,
+                )
+            )
+            if existing:
+                return _document_response(existing)
+        raise HTTPException(409, "A duplicate upload request was detected")
+
+    await db.refresh(document)
+    # Synchronous OCR is deliberately used for the first hosted demo so the
+    # app can be tested without a second Render worker. Move this to ARQ + R2
+    # before production or large-document traffic.
+    try:
+        content = await storage.get(key)
+        extracted = await asyncio.to_thread(
+            extract_text, content, document.content_type, document.source_language
+        )
+        if not extracted.strip():
+            raise ValueError("No readable text found. Try a sharper scan or a searchable PDF.")
+        document.ocr_text = extracted[:100000]
+        document.status = ProcessingStatus.completed
+        document.error_message = None
+        job.status = ProcessingStatus.completed
+        job.error_message = None
+    except Exception as exc:
+        document.status = ProcessingStatus.failed
+        document.error_message = str(exc)[:500] or "OCR processing failed"
+        job.status = ProcessingStatus.failed
+        job.error_message = document.error_message
+    await db.commit()
+    await db.refresh(document)
+    return _document_response(document)
+
+
+@router.get("", response_model=list[DocumentResponse])
+async def list_documents(
+    limit: int = 20, offset: int = 0,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    limit = max(1, min(limit, 100))
+    rows = (await db.scalars(
+        select(Document).where(Document.user_id == user.id)
+        .order_by(desc(Document.created_at)).limit(limit).offset(max(0, offset))
+    )).all()
+    return [_document_response(d) for d in rows]
+
+
+@router.get("/{document_id}")
+async def get_document(
+    document_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.user_id == user.id)
+    )
+    if not document:
+        raise HTTPException(404, "Document not found")
+    return {
+        "id": str(document.id), "filename": document.original_filename,
+        "status": document.status.value, "ocr_text": document.ocr_text,
+        "source_language": document.source_language,
+        "detected_language": document.detected_language,
+        "language_confidence": document.language_confidence,
+        "error_message": document.error_message,
+    }
+
+
+@router.get("/{document_id}/jobs", response_model=list[JobResponse])
+async def get_document_jobs(
+    document_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.user_id == user.id)
+    )
+    if not document:
+        raise HTTPException(404, "Document not found")
+    jobs = (await db.scalars(
+        select(Job).where(Job.document_id == document_id, Job.user_id == user.id)
+        .order_by(desc(Job.created_at))
+    )).all()
+    return [
+        JobResponse(
+            id=str(j.id), document_id=str(j.document_id), job_type=j.job_type,
+            status=j.status.value, attempts=j.attempts, error_message=j.error_message,
+        ) for j in jobs
+    ]
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document(
+    document_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    document = await db.scalar(
+        select(Document).where(Document.id == document_id, Document.user_id == user.id)
+    )
+    if not document:
+        raise HTTPException(404, "Document not found")
+    await get_storage().delete(document.storage_key)
+    await db.delete(document)
+    await db.commit()
