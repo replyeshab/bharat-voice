@@ -1,0 +1,16 @@
+export const languageOptions = [
+  { code: "en", name: "English", native: "English" },
+  { code: "bn", name: "Bengali", native: "বাংলা" },
+  { code: "hi", name: "Hindi", native: "हिन्दी" },
+  { code: "as", name: "Assamese", native: "অসমীয়া" },
+  { code: "or", name: "Odia", native: "ଓଡ଼ିଆ" },
+  { code: "ta", name: "Tamil", native: "தமிழ்" },
+  { code: "te", name: "Telugu", native: "తెలుగు" },
+  { code: "brx", name: "Bodo", native: "बड़ो" },
+  { code: "sat", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ" },
+  { code: "gon", name: "Gondi", native: "गोंडी" },
+  { code: "unr", name: "Mundari", native: "ᱢᱩᱱᱰᱟᱨᱤ" },
+  { code: "kha", name: "Khasi", native: "Ka Khasi" },
+  { code: "grt", name: "Garo", native: "A·chik" },
+  { code: "trp", name: "Kokborok", native: "ককবরক" },
+];
