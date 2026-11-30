@@ -103,3 +103,33 @@ async def test_speech_translate_rejects_unrecognised_auto_detect_language(monkey
         )
     assert error.value.status_code == 422
     assert "could not be identified reliably" in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_speech_translate_rejects_same_source_and_target_language(monkeypatch):
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_speech_to_text(self, filename, content_type, audio, language_code, mode):
+        return {
+            "transcript": "नमस्ते।",
+            "language_code": "hi-IN",
+            "language_probability": 0.99,
+        }
+
+    async def unexpected_translate(self, text, source_language, target_language):
+        raise AssertionError("An identity translation must be rejected before translation.")
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fake_speech_to_text)
+    monkeypatch.setattr(ai.SarvamClient, "translate", unexpected_translate)
+
+    upload = UploadFile(filename="question.webm", file=BytesIO(b"fake-audio"))
+    with pytest.raises(ai.HTTPException) as error:
+        await ai.speech_translate(
+            upload,
+            source_language="auto",
+            target_language="hi-IN",
+            user=SimpleNamespace(id="user-1"),
+        )
+
+    assert error.value.status_code == 422
+    assert "same" in error.value.detail

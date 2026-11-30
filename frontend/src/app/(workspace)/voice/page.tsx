@@ -98,7 +98,7 @@ type BrowserRecognitionConstructor = new () => BrowserRecognition;
 
 export default function VoicePage() {
   const [language, setLanguage] = useState("auto");
-  const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("transcribe");
+  const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("translate");
   const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
   const [sourceTranscript, setSourceTranscript] = useState("");
@@ -115,6 +115,7 @@ export default function VoicePage() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedDocument, setSelectedDocument] = useState("");
   const [chatQuestion, setChatQuestion] = useState("");
+  const [chatInputLanguage, setChatInputLanguage] = useState("auto");
   const [chatResponseLanguage, setChatResponseLanguage] = useState("en-IN");
   const [chatMicListening, setChatMicListening] = useState(false);
   const [chatDetectedLanguage, setChatDetectedLanguage] = useState("");
@@ -223,7 +224,7 @@ export default function VoicePage() {
       const languageName = (code: string) =>
         speechLanguages.find((item) => item.code.toLowerCase().startsWith(code))?.name ?? code;
       const languageNote = detectedCode && detectedCode !== answerLanguage
-        ? `Your speech was detected as ${languageName(detectedCode)}. The conversation model does not yet support replies in that language, so this answer is in ${languageName(answerLanguage)}.`
+        ? `Spoken input: ${languageName(detectedCode)} · Reply language: ${languageName(answerLanguage)}.`
         : undefined;
       setChatMessages((current) => [
         ...current,
@@ -342,7 +343,7 @@ export default function VoicePage() {
       const form = new FormData();
       form.append("file", audioFile);
       const inputLanguage = chatMicModeRef.current
-        ? "unknown"
+        ? (chatInputLanguage === "auto" ? "unknown" : chatInputLanguage)
         : language === "auto" ? "unknown" : language;
       form.append("language_code", inputLanguage);
       form.append("mode", "transcribe");
@@ -352,9 +353,10 @@ export default function VoicePage() {
       setDetectedSpokenLanguage(result.language_code || "");
       setProvider(result.provider || "Sarvam Saaras v4");
       if (chatMicModeRef.current && result.transcript.trim()) {
-        const detected = result.language_code?.split("-", 1)[0] || "";
-        setNotice(`Detected ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected ?? "your language"}. Asking your newspaper…`);
-        await askNewspaper(result.transcript, result.language_code, true);
+        const detectedLanguage = result.language_code || (chatInputLanguage === "auto" ? "" : chatInputLanguage);
+        const detected = detectedLanguage.toLowerCase().split("-", 1)[0] || "";
+        setNotice(`Recognized ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected ?? "your selected language"}. Translating the question when needed and asking your newspaper…`);
+        await askNewspaper(result.transcript, detectedLanguage, true);
       } else {
         const detected = result.language_code?.split("-", 1)[0] || "";
         setNotice(result.transcript.trim()
@@ -553,7 +555,7 @@ export default function VoicePage() {
       recognition.start();
       setListening(true);
       setNotice(speechMode === "translate"
-        ? "Listening with your browser. The captured transcript will be translated into English."
+        ? `Listening with your browser. The captured transcript will be translated into ${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.`
         : "Using your browser's microphone speech recognition…");
     } catch {
       setListening(false);
@@ -654,7 +656,7 @@ export default function VoicePage() {
       <PageTitle
         eyebrow="SPEAK & LISTEN"
         title="Your voice is a way in."
-        subtitle="Ask questions about your scanned newspapers, use your voice to ask follow-ups, and listen to source-grounded answers in your selected language."
+        subtitle="Ask questions about your scanned newspapers in one language and receive source-grounded answers spoken in another language of your choice."
         action={<StatusPill tone="info">Saaras · 105B Conversations · Bulbul</StatusPill>}
       />
 
@@ -788,11 +790,23 @@ export default function VoicePage() {
         </select>
         <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
         <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open this newspaper in the AI News Desk (filters ads)</button>
-        <label className="form-label" htmlFor="news-chat-response-language" style={{marginTop:12}}>Answer language for typed questions</label>
-        <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:12}}>
+          <div>
+            <label className="form-label" htmlFor="news-chat-input-language">Spoken question language</label>
+            <select id="news-chat-input-language" className="field" value={chatInputLanguage} onChange={(event)=>setChatInputLanguage(event.target.value)} disabled={chatBusy||chatMicListening||transcribing}>
+              <option value="auto">Auto-detect spoken language</option>
+              {speechLanguages.map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+            </select>
+            <small className="field-help">Choose the language you will speak, or let Saaras detect it automatically.</small>
+          </div>
+          <div>
+            <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
+            <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
           {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
-        </select>
-        <small className="field-help">Voice questions are auto-detected. BharatVoice replies in the detected spoken language when the conversational model supports it; typed questions use the language selected here.</small>
+            </select>
+            <small className="field-help">BharatVoice replies and reads the answer aloud in this selected language, independently of the spoken question language.</small>
+          </div>
+        </div>
         {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
           {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
             <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
@@ -828,7 +842,7 @@ export default function VoicePage() {
             </button>
           </div>
         </div>
-        {chatMicListening && <div className="alert alert-info voice-feedback" role="status">Listening for your newspaper question. Speak in your preferred language, then tap Stop voice question. Saaras will detect the language, BharatVoice will answer in that language and generate spoken audio.</div>}
+        {chatMicListening && <div className="alert alert-info voice-feedback" role="status">Listening for your newspaper question. Speak in the selected input language (or use auto-detect), then tap Stop. BharatVoice will answer in your independently selected answer language and generate speech in that language.</div>}
         {chatDetectedLanguage && <small className="field-help">Last detected chat language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(chatDetectedLanguage.toLowerCase().split("-")[0]))?.name ?? chatDetectedLanguage}</small>}
         {chatModel && <div className="voice-provider" style={{ marginTop:10 }}><CheckCircle2 size={14}/> Assistant model: {chatModel}</div>}
         {chatAudioUrl && <div className="voice-audio-player" style={{ marginTop:10 }}><AudioLines size={17}/><div><strong>Assistant answer audio</strong><audio ref={chatAudioRef} controls preload="auto" src={chatAudioUrl} style={{ width:"100%" }}>Your browser does not support audio playback.</audio></div></div>}
@@ -837,7 +851,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation from your selected source language into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
