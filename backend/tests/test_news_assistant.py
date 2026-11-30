@@ -237,7 +237,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
     result = await ai.news_chat(
         NewsChatRequest(
             document_id=document_id,
-            question="कोलकाता में जल परियोजना को किसने मंजूरी दी?",
+            question="কলকাতার জল প্রকল্প কে অনুমোদন করেছে?",
             response_language="hi",
             detected_language="bn-IN",
         ),
@@ -246,7 +246,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
     )
 
     assert captured["translation"] == (
-        "कोलकाता में जल परियोजना को किसने मंजूरी दी?",
+        "কলকাতার জল প্রকল্প কে অনুমোদন করেছে?",
         "bn",
         "en",
     )
