@@ -21,9 +21,10 @@ from app.core.config import settings
 
 GOOGLE_VISION_LANGUAGES = {
     "en", "bn", "gu", "hi", "kn", "ml", "mr", "ne", "pa", "ta", "te",
-    "as", "or", "sa", "ur",
+    "as", "or", "sa", "ur", "kha",
 }
 GOOGLE_VISION_EXPERIMENTAL_LANGUAGES = {"as", "or", "sa", "ur"}
+GOOGLE_VISION_MAPPED_LANGUAGES = {"kha"}
 GOOGLE_DOCUMENT_MODES = {"document"}
 GOOGLE_SCENE_MODES = {"scene"}
 MAX_IMAGE_PIXELS = 40_000_000
@@ -240,7 +241,7 @@ class GoogleVisionClient:
             raise GoogleVisionProviderError(
                 f"Google Cloud Vision does not list '{language}' as a configured OCR language."
             )
-        image, normalized_type = self._image_bytes(content, content_type)
+        image, _ = self._image_bytes(content, content_type)
         requests = [self._request_for_image(image, "TEXT_DETECTION", language)]
         results = await self._annotate(requests)
         return results[0]
