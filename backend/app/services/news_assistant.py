@@ -63,21 +63,8 @@ def _split_long_paragraph(paragraph: str, limit: int) -> list[str]:
 
 
 def chunk_article(text: str, max_chars: int = 1150) -> list[tuple[int | None, str]]:
-    """Split OCR text into paragraph-aware evidence chunks and retain PDF page numbers."""
+    """Split each paragraph into its own evidence unit and retain PDF page numbers."""
     chunks: list[tuple[int | None, str]] = []
-    current_page: int | None = None
-    current_parts: list[str] = []
-    current_length = 0
-
-    def flush() -> None:
-        nonlocal current_parts, current_length
-        if current_parts:
-            value = "\n\n".join(current_parts).strip()
-            if value:
-                chunks.append((current_page, value))
-        current_parts = []
-        current_length = 0
-
     sections = _PAGE_MARKER.split(text or "")
     if len(sections) == 1:
         page_sections = [(None, sections[0])]
@@ -93,22 +80,15 @@ def chunk_article(text: str, max_chars: int = 1150) -> list[tuple[int | None, st
             page_sections.insert(0, (None, sections[0]))
 
     for page, section in page_sections:
-        if page != current_page:
-            flush()
-            current_page = page
         paragraphs = [
             part.strip()
             for part in re.split(r"\n\s*\n", section)
             if part.strip()
         ]
         for paragraph in paragraphs:
-            pieces = _split_long_paragraph(paragraph, max_chars)
-            for piece in pieces:
-                if current_parts and current_length + len(piece) + 2 > max_chars:
-                    flush()
-                current_parts.append(piece)
-                current_length += len(piece) + 2
-    flush()
+            for piece in _split_long_paragraph(paragraph, max_chars):
+                if piece:
+                    chunks.append((page, piece))
     return chunks
 
 
