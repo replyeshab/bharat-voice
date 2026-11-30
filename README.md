@@ -69,6 +69,8 @@ The Voice Edition includes document-grounded, multi-turn Q&A powered by **Sarvam
 
 - Users select one of their own completed newspaper uploads and ask typed questions or send a question captured by the voice input flow.
 - OCR text is split into page-aware paragraph chunks. A BM25 lexical retrieval pass selects the most relevant passages before the LLM is called.
+- When the selected answer language differs from the newspaper's source language, BharatVoice also translates the question into that source language before retrieval. This supports cross-language lookup (for example, asking in English about a Bengali article) when that Sarvam translation pair is available.
+- Users can enable direct voice-question mode: the next Saaras transcript is sent to the selected newspaper automatically. Answer language is selected separately from spoken input language.
 - Answers are instructed to use only those retrieved excerpts, preserve attribution, distinguish reported claims from facts, and cite passages as \`[S1]\`, \`[S2]\`, etc.
 - The backend validates citation IDs against the passages it actually retrieved. The UI displays the cited excerpt and page number when the OCR text contains page markers.
 - If retrieval finds no matching passage, or the LLM does not cite a valid passage, BharatVoice abstains rather than allowing a general model to fill the gap.
