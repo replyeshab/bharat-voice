@@ -223,13 +223,13 @@ export default function VoicePage() {
   function startBrowserRecognition() {
     setError("");
     setNotice("");
+    if (speechMode === "translate") {
+      setNotice("Browser recognition only creates a transcript in the selected language. To translate speech into English, use the main Sarvam microphone button.");
+      return;
+    }
     setProvider("");
     setTranscript("");
     setRecognizedCommand(null);
-    if (speechMode === "translate") {
-      setError("The browser fallback only transcribes in the selected language. Use Sarvam microphone recording for speech-to-English translation.");
-      return;
-    }
     const browserWindow = window as unknown as {
       SpeechRecognition?: BrowserRecognitionConstructor;
       webkitSpeechRecognition?: BrowserRecognitionConstructor;
@@ -441,10 +441,20 @@ export default function VoicePage() {
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
             <Volume2 size={15} /> {playbackMode === "spell" ? "Spell transcript out" : "Read transcript aloud"}
           </button>
-          <button className="btn btn-secondary" onClick={startBrowserRecognition} disabled={listening || transcribing}>
-            Use browser microphone instead
+          <button
+            className="btn btn-secondary"
+            onClick={startBrowserRecognition}
+            disabled={listening || transcribing || speechMode === "translate"}
+            title={speechMode === "translate" ? "Browser speech recognition cannot translate. Use the main Sarvam microphone button." : "Use your browser's built-in speech recognition."}
+          >
+            {speechMode === "translate" ? "Browser mic · transcription only" : "Use browser microphone instead"}
           </button>
         </div>
+        {speechMode === "translate" && (
+          <p className="field-help" style={{ width: "min(100%, 620px)", textAlign: "center", marginTop: 2 }}>
+            Browser speech recognition cannot translate. Use the large microphone button above for Sarvam speech-to-English translation.
+          </p>
+        )}
 
         {audioUrl && <div className="voice-audio-player"><AudioLines size={17} /><div><strong>Audio ready</strong><audio controls src={audioUrl}>Your browser does not support audio playback.</audio></div></div>}
         {provider && <div className="voice-provider"><CheckCircle2 size={14} /> Last service: {provider}</div>}
