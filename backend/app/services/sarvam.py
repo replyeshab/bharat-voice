@@ -32,6 +32,22 @@ TRANSLATION_LANGUAGES = set(LANGUAGE_CODES)
 SPEECH_LANGUAGES = set(LANGUAGE_CODES)
 # Bulbul v3 documents 11 language codes; `or` is retained as an app alias for `od`.
 TTS_LANGUAGES = {"en", "bn", "hi", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
+# Bulbul v3 speaker recommendations differ by language; avoid sending the default
+# Hindi voice for every script.
+TTS_SPEAKERS = {
+    "en": "ishita",
+    "hi": "priya",
+    "bn": "roopa",
+    "ta": "ishita",
+    "te": "priya",
+    "kn": "ishita",
+    "ml": "pooja",
+    "mr": "priya",
+    "gu": "priya",
+    "pa": "roopa",
+    "or": "ritu",
+    "od": "ritu",
+}
 DETECTION_LANGUAGES = {"en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
 
 
@@ -312,7 +328,7 @@ class SarvamClient:
                     "text": piece,
                     "language_code": LANGUAGE_CODES[normalized],
                     "model": "bulbul:v3",
-                    "speaker": "shubh",
+                    "speaker": TTS_SPEAKERS[normalized],
                     "output_audio_codec": "wav",
                 },
                 timeout=90.0,
