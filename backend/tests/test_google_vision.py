@@ -156,11 +156,12 @@ async def test_document_pdf_keeps_searchable_text_layer_without_ocr(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_document_pdf_renders_scanned_pages_and_uses_document_mode(monkeypatch):
+async def test_document_pdf_renders_scanned_pages_and_preserves_page_order(monkeypatch):
     image = _png_bytes()
     pdf = fitz.open()
-    page = pdf.new_page()
-    page.insert_image(page.rect, stream=image)
+    for _ in range(2):
+        page = pdf.new_page()
+        page.insert_image(page.rect, stream=image)
     content = pdf.tobytes()
     pdf.close()
 
@@ -169,10 +170,11 @@ async def test_document_pdf_renders_scanned_pages_and_uses_document_mode(monkeyp
 
     async def fake_annotate(requests):
         observed["requests"] = requests
-        return ["--- this is filled by the caller ---"] if False else ["Newspaper scanned page"]
+        return ["Newspaper first page", "Newspaper second page"]
 
     monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
     result = await client.extract_document_text(content, "application/pdf", "bn")
 
-    assert "Page 1" in result
-    assert "Newspaper scanned page" in result
+    assert result.index("Page 1") < result.index("Newspaper first page")
+    assert result.index("Page 2") < result.index("Newspaper second page")
+    assert observed["requests"][0]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
