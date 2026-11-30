@@ -147,6 +147,12 @@ def _verified_contact_details(raw: Any, source: str) -> dict[str, list[str]]:
             if not isinstance(value, str):
                 continue
             cleaned = value.strip()
+            # A domain inside an email address is not a separately printed website.
+            if kind == "website":
+                if not re.search(r"(?:https?://|www\\.)", cleaned, flags=re.IGNORECASE):
+                    standalone = re.escape(cleaned)
+                    if not re.search(r"(?<![\\w@.-])" + standalone + r"(?![\\w.-])", source):
+                        continue
             # Contact fields are accepted only when their normalized form exists in OCR.
             if cleaned and _normalise(cleaned) in normalised_source and cleaned not in result[kind]:
                 result[kind].append(cleaned[:180])
