@@ -457,8 +457,12 @@ export default function VoicePage() {
     setTranscript("");
     setRecognizedCommand(null);
 
-    if (speechMode === "translate" && language.toLowerCase().startsWith("en")) {
-      setError("Choose a non-English spoken language to translate into English, or switch to transcription mode.");
+    if (speechMode === "translate" && translationSourceLanguage === "auto") {
+      setError("The browser microphone needs a manually selected source language. Use the main Sarvam microphone for automatic language detection.");
+      return;
+    }
+    if (speechMode === "transcribe" && language === "auto") {
+      setError("The browser microphone needs a manually selected input language. Use the main Sarvam microphone for automatic detection.");
       return;
     }
 
@@ -474,7 +478,7 @@ export default function VoicePage() {
 
     try {
       const recognition = new Recognition();
-      recognition.lang = language;
+      recognition.lang = speechMode === "translate" ? translationSourceLanguage : language;
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.onresult = (event) => {
@@ -490,19 +494,21 @@ export default function VoicePage() {
 
         if (speechMode === "translate") {
           setTranscribing(true);
-          setNotice("Speech captured. Translating it into English…");
+          setNotice("Speech captured. Translating it into your selected language…");
           setProvider("Browser speech recognition");
           void api<{ translated_text: string; provider?: string }>("/ai/translate", {
             method: "POST",
             body: JSON.stringify({
               text: spoken,
               source_language: language,
-              target_language: "en",
+              target_language: translationTargetLanguage,
             }),
           }).then((result) => {
+            setSourceTranscript(spoken);
             setTranscript(result.translated_text);
+            setDetectedSpokenLanguage(translationSourceLanguage);
             setProvider("Browser speech recognition + Sarvam Translate");
-            setNotice("Speech recognized in the selected language and translated into English. Review the result before listening.");
+            setNotice("Speech translated into your selected language. Review the result before listening.");
             if (voiceChatEnabled) {
               setNotice("Voice question translated. Asking your selected newspaper…");
               void askNewspaper(result.translated_text);
