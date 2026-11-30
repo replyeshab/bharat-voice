@@ -246,13 +246,20 @@ async def news_chat(
 
     evidence = retrieve_evidence(document.ocr_text, payload.question, limit=5)
     if not evidence:
-        language_name = CHAT_LANGUAGE_NAMES[response_language]
-        abstention = (
-            "I couldn't find a relevant passage in this newspaper to answer that. "
-            "Try asking about a person, place, date, decision or event mentioned in the article."
-            if response_language == "en"
-            else "I couldn't find a matching passage in this newspaper. Please ask about a detail that appears in the article."
-        )
+        abstentions = {
+            "en": "I couldn't find a relevant passage in this newspaper to answer that. Try asking about a person, place, date, decision or event mentioned in the article.",
+            "hi": "मुझे इस अख़बार में आपके सवाल का जवाब देने वाला कोई संबंधित अंश नहीं मिला। लेख में बताए गए किसी व्यक्ति, स्थान, तारीख़ या घटना के बारे में पूछें।",
+            "bn": "এই সংবাদপত্রে আপনার প্রশ্নের উত্তর দেওয়ার মতো প্রাসঙ্গিক অংশ খুঁজে পাইনি। লেখায় উল্লেখ থাকা কোনো ব্যক্তি, স্থান, তারিখ বা ঘটনা সম্পর্কে জিজ্ঞেস করুন।",
+            "mr": "या वर्तमानपत्रात तुमच्या प्रश्नाचे उत्तर देणारा संबंधित मजकूर सापडला नाही. लेखात उल्लेख केलेल्या व्यक्ती, ठिकाण, तारीख किंवा घटनेबद्दल विचारा.",
+            "te": "ఈ వార్తాపత్రికలో మీ ప్రశ్నకు సమాధానం ఇచ్చే సంబంధిత భాగం దొరకలేదు. కథనంలో ప్రస్తావించిన వ్యక్తి, ప్రదేశం, తేదీ లేదా సంఘటన గురించి అడగండి.",
+            "ta": "இந்தச் செய்தித்தாளில் உங்கள் கேள்விக்குப் பதிலளிக்கும் பகுதி கிடைக்கவில்லை. கட்டுரையில் குறிப்பிடப்பட்ட நபர், இடம், தேதி அல்லது நிகழ்வு குறித்து கேளுங்கள்.",
+            "gu": "આ અખબારમાં તમારા પ્રશ્નનો જવાબ આપતો સંબંધિત ભાગ મળ્યો નથી. લેખમાં ઉલ્લેખિત વ્યક્તિ, સ્થળ, તારીખ અથવા ઘટના વિશે પૂછો.",
+            "kn": "ಈ ಪತ್ರಿಕೆಯಲ್ಲಿ ನಿಮ್ಮ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸುವ ಸಂಬಂಧಿತ ಭಾಗ ಕಂಡುಬಂದಿಲ್ಲ. ಲೇಖನದಲ್ಲಿ ಉಲ್ಲೇಖಿಸಿರುವ ವ್ಯಕ್ತಿ, ಸ್ಥಳ, ದಿನಾಂಕ ಅಥವಾ ಘಟನೆಯ ಬಗ್ಗೆ ಕೇಳಿ.",
+            "ml": "ഈ പത്രത്തിൽ നിങ്ങളുടെ ചോദ്യത്തിന് ഉത്തരം നൽകുന്ന ഭാഗം കണ്ടെത്താനായില്ല. ലേഖനത്തിൽ പറയുന്ന വ്യക്തി, സ്ഥലം, തീയതി അല്ലെങ്കിൽ സംഭവത്തെക്കുറിച്ച് ചോദിക്കുക.",
+            "or": "ଏହି ଖବରକାଗଜରେ ଆପଣଙ୍କ ପ୍ରଶ୍ନର ଉତ୍ତର ଦେବା ଭଳି ଅଂଶ ମିଳିଲା ନାହିଁ। ଲେଖାରେ ଉଲ୍ଲେଖ ଥିବା ବ୍ୟକ୍ତି, ସ୍ଥାନ, ତାରିଖ କିମ୍ବା ଘଟଣା ବିଷୟରେ ପଚାରନ୍ତୁ।",
+            "pa": "ਇਸ ਅਖ਼ਬਾਰ ਵਿੱਚ ਤੁਹਾਡੇ ਸਵਾਲ ਦਾ ਜਵਾਬ ਦੇਣ ਵਾਲਾ ਹਿੱਸਾ ਨਹੀਂ ਮਿਲਿਆ। ਲੇਖ ਵਿੱਚ ਦਰਜ ਕਿਸੇ ਵਿਅਕਤੀ, ਥਾਂ, ਤਾਰੀਖ ਜਾਂ ਘਟਨਾ ਬਾਰੇ ਪੁੱਛੋ।",
+        }
+        abstention = abstentions[response_language]
         # Keep the abstention explicit; do not let a general model fill the retrieval gap.
         return NewsChatResponse(
             answer=abstention,
