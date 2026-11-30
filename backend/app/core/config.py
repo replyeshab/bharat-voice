@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     sarvam_api_base_url: str = "https://api.sarvam.ai"
     google_cloud_vision_api_key: str | None = None
     sarvam_chat_model: str = "sarvam-105b"
+    sarvam_conversation_model: str = "sarvam-105b-conversations"
     tesseract_cmd: str = "/usr/bin/tesseract"
     resend_api_key: str | None = None
     reset_email_from: str | None = None
