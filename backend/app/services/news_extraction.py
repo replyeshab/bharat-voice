@@ -317,6 +317,8 @@ async def extract_news_stories(
         })
     return {
         "stories": stories,
+        "segments_reviewed": len(segments),
+        "candidate_stories_reviewed": len(candidates),
         "message": (
             "The AI editorial desk filtered non-news content and grouped article fragments. Verify source excerpts before relying on the result."
             if stories else "No verifiable news stories remained after the editorial filter."
