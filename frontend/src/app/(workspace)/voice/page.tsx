@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
-import { ApiError, api, apiBlob } from "@/lib/api";
+import { ApiError, api, apiBlob, type DocumentRecord } from "@/lib/api";
 import { spellOutForSpeech } from "@/lib/speech";
 
 const speechLanguages = [
@@ -49,6 +49,26 @@ type SpeechResult = {
   mode?: "transcribe" | "translate";
 };
 
+type NewsChatSource = {
+  reference_id: number;
+  page_number: number | null;
+  excerpt: string;
+};
+type NewsChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  sources?: NewsChatSource[];
+};
+type NewsChatResult = {
+  answer: string;
+  sources: NewsChatSource[];
+  model: string;
+  grounded: boolean;
+};
+const CHAT_RESPONSE_LANGUAGES = new Set([
+  "en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa",
+]);
+
 type BrowserRecognitionEvent = {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
 };
@@ -76,6 +96,15 @@ export default function VoicePage() {
   const [provider, setProvider] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [selectedDocument, setSelectedDocument] = useState("");
+  const [chatQuestion, setChatQuestion] = useState("");
+  const [chatMessages, setChatMessages] = useState<NewsChatMessage[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [chatModel, setChatModel] = useState("");
+  const [chatAudioUrl, setChatAudioUrl] = useState("");
+  const chatAudioRef = useRef<HTMLAudioElement | null>(null);
   const [recognizedCommand, setRecognizedCommand] = useState<{ label: string; href: string } | null>(null);
   const router = useRouter();
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -107,6 +136,101 @@ export default function VoicePage() {
       setNotice("Audio is ready. Press Play in the audio player below.");
     });
   }, [audioUrl]);
+
+  useEffect(() => {
+    let active = true;
+    api<DocumentRecord[]>("/documents?limit=100").then((rows) => {
+      if (!active) return;
+      const ready = rows.filter((item) => item.status === "completed");
+      setDocuments(ready);
+      setSelectedDocument((current) => current && ready.some((item) => item.id === current)
+        ? current
+        : ready[0]?.id ?? "");
+    }).catch((caught) => {
+      if (active) setChatError(caught instanceof Error ? caught.message : "Could not load your newspapers.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (chatAudioUrl) URL.revokeObjectURL(chatAudioUrl);
+    };
+  }, [chatAudioUrl]);
+
+  useEffect(() => {
+    if (!chatAudioUrl || !chatAudioRef.current) return;
+    void chatAudioRef.current.play().catch(() => {
+      setNotice("The answer audio is ready. Press Play in the answer player.");
+    });
+  }, [chatAudioUrl]);
+
+  async function askNewspaper(questionOverride?: string) {
+    const question = (questionOverride ?? chatQuestion).trim();
+    if (!selectedDocument) {
+      setChatError("Upload and finish OCR on a newspaper before asking questions.");
+      return;
+    }
+    if (!question) {
+      setChatError("Ask a question about the selected newspaper.");
+      return;
+    }
+    const responseLanguage = language.toLowerCase().split("-", 1)[0];
+    if (!CHAT_RESPONSE_LANGUAGES.has(responseLanguage)) {
+      setChatError("Choose English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia or Punjabi for the answer language.");
+      return;
+    }
+    setChatBusy(true);
+    setChatError("");
+    setChatAudioUrl("");
+    try {
+      const result = await api<NewsChatResult>("/ai/news-chat", {
+        method: "POST",
+        body: JSON.stringify({
+          document_id: selectedDocument,
+          question,
+          response_language: responseLanguage,
+          history: chatMessages.slice(-6).map(({ role, content }) => ({ role, content })),
+        }),
+      });
+      setChatMessages((current) => [
+        ...current,
+        { role: "user", content: question },
+        { role: "assistant", content: result.answer, sources: result.sources },
+      ]);
+      setChatModel(result.model);
+      setChatQuestion("");
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 503) {
+        setChatError("The newspaper assistant needs SARVAM_API_KEY on the backend.");
+      } else if (caught instanceof ApiError && caught.status === 409) {
+        setChatError("This newspaper's OCR is not ready yet. Wait for the scan to finish.");
+      } else {
+        setChatError(caught instanceof Error ? caught.message : "The newspaper assistant could not answer.");
+      }
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  async function readChatAnswer(answer: string) {
+    if (!answer.trim()) return;
+    const outputLanguage = language.toLowerCase().split("-", 1)[0];
+    if (!speechLanguages.find((item) => item.code.toLowerCase().startsWith(outputLanguage))?.tts) {
+      setChatError("Server read-aloud is not available for this answer language yet. Choose one of the listed Bulbul voice languages.");
+      return;
+    }
+    setChatError("");
+    try {
+      const audio = await apiBlob("/ai/text-to-speech", {
+        method: "POST",
+        body: JSON.stringify({ text: answer.slice(0, 30000), language: outputLanguage }),
+      });
+      setChatAudioUrl(URL.createObjectURL(audio));
+    } catch (caught) {
+      setChatError(caught instanceof Error ? caught.message : "Could not create audio for this answer.");
+    }
+  }
 
   function matchVoiceCommand(value: string): { label: string; href: string } | null {
     const normalized = value
@@ -518,6 +642,55 @@ export default function VoicePage() {
         {notice && <div className="alert alert-info voice-feedback" role="status">{notice}</div>}
         {error && <div className="alert alert-danger voice-feedback" role="alert">{error}</div>}
       </div>
+
+      <section className="card" style={{ marginTop: 16, padding: 18 }}>
+        <div className="section-head" style={{ marginBottom: 12 }}>
+          <div>
+            <span className="eyebrow">ASK & UNDERSTAND</span>
+            <h2 style={{ margin: "5px 0" }}>Chat with your newspaper</h2>
+            <p>Ask follow-up questions about a scanned article. Answers use retrieved passages from your upload and include page references where available.</p>
+          </div>
+          <StatusPill tone="info">Voice Edition · AI</StatusPill>
+        </div>
+        <label className="form-label" htmlFor="news-chat-document">Your newspaper</label>
+        <select id="news-chat-document" className="field" value={selectedDocument} onChange={(event) => {setSelectedDocument(event.target.value);setChatMessages([]);setChatError("");setChatAudioUrl("");}} disabled={chatBusy || documents.length===0}>
+          <option value="">Choose a completed newspaper…</option>
+          {documents.map((item) => <option key={item.id} value={item.id}>{item.original_filename}</option>)}
+        </select>
+        <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
+        {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
+          {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
+            <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
+            <p style={{ margin:"6px 0 0", whiteSpace:"pre-wrap", lineHeight:1.7, fontSize:13 }}>{message.content}</p>
+            {message.role==="assistant" && message.sources && (() => {
+              const cited = new Set(Array.from(message.content.matchAll(/\[S(\d+)\]/g), (match) => Number(match[1])));
+              const sources = message.sources.filter((source) => cited.has(source.reference_id));
+              return sources.length>0 ? <div style={{ marginTop:10, display:"grid", gap:7 }}>
+                {sources.map((source) => <div key={source.reference_id} style={{ padding:"8px 10px", borderRadius:8, background:"var(--surface-2)", fontSize:11, lineHeight:1.6 }}>
+                  <strong>[S{source.reference_id}] {source.page_number ? `· Page ${source.page_number}` : "· Newspaper passage"}</strong>
+                  <div>{source.excerpt}</div>
+                </div>)}
+              </div> : null;
+            })()}
+            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy}><Volume2 size={13}/> Read this answer aloud</button>}
+          </div>)}
+        </div>}
+        <label className="form-label" htmlFor="news-chat-question">Ask about the article</label>
+        <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
+        <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10 }}>
+          <button type="button" className="btn btn-secondary" disabled={!transcript.trim()||chatBusy} onClick={()=>{setChatQuestion(transcript);setChatError("");}}>Use voice transcript</button>
+          <div style={{ display:"flex", gap:8 }}>
+            {chatMessages.length>0 && <button type="button" className="btn btn-secondary" onClick={()=>{setChatMessages([]);setChatAudioUrl("");setChatError("");}} disabled={chatBusy}>New chat</button>}
+            <button type="button" className="btn btn-primary" onClick={()=>void askNewspaper()} disabled={chatBusy||!selectedDocument||!chatQuestion.trim()||!CHAT_RESPONSE_LANGUAGES.has(language.toLowerCase().split("-",1)[0])}>
+              {chatBusy?"Thinking…":"Ask BharatVoice"}
+            </button>
+          </div>
+        </div>
+        {!CHAT_RESPONSE_LANGUAGES.has(language.toLowerCase().split("-",1)[0]) && <small className="field-help">Select a supported answer language in the spoken-language control above.</small>}
+        {chatModel && <div className="voice-provider" style={{ marginTop:10 }}><CheckCircle2 size={14}/> Assistant model: {chatModel}</div>}
+        {chatAudioUrl && <div className="voice-audio-player" style={{ marginTop:10 }}><AudioLines size={17}/><div><strong>Assistant answer audio</strong><audio ref={chatAudioRef} controls preload="auto" src={chatAudioUrl} style={{ width:"100%" }}>Your browser does not support audio playback.</audio></div></div>}
+        {chatError && <div className="alert alert-danger voice-feedback" role="alert" style={{ marginTop:10 }}>{chatError}</div>}
+      </section>
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
