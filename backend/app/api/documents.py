@@ -16,6 +16,7 @@ from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.file_validation import inspect_file
 from app.services.storage import get_storage
 from app.services.ocr import TESSERACT_LANG, available_ocr_languages, required_ocr_packs, extract_text
+from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -34,6 +35,7 @@ def _document_response(document: Document) -> DocumentResponse:
 async def upload_document(
     file: UploadFile = File(...),
     source_language: str = Form(default="en"),
+    paid_ocr_consent: bool = Form(default=False),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -51,11 +53,18 @@ async def upload_document(
             return _document_response(existing)
 
     filename = PurePath(file.filename or "upload").name[:255]
-    if source_language not in TESSERACT_LANG:
-        raise HTTPException(422, "OCR is not configured for this source language")
-    missing = required_ocr_packs(source_language) - available_ocr_languages()
-    if missing:
-        raise HTTPException(422, "OCR script packs missing: " + ", ".join(sorted(missing)))
+    use_sarvam_vision = source_language == "sat"
+    if use_sarvam_vision:
+        if not settings.sarvam_ready:
+            raise HTTPException(503, "Santali OCR requires SARVAM_API_KEY on the backend.")
+        if not paid_ocr_consent:
+            raise HTTPException(400, "Confirm the paid Sarvam Vision OCR charge before uploading Santali pages.")
+    else:
+        if source_language not in TESSERACT_LANG:
+            raise HTTPException(422, "OCR is not configured for this source language")
+        missing = required_ocr_packs(source_language) - available_ocr_languages()
+        if missing:
+            raise HTTPException(422, "OCR script packs missing: " + ", ".join(sorted(missing)))
 
     data = await file.read(settings.max_upload_bytes + 1)
     suffix = inspect_file(filename, file.content_type, data)
@@ -93,9 +102,16 @@ async def upload_document(
     # before production or large-document traffic.
     try:
         content = await storage.get(key)
-        extracted = await asyncio.to_thread(
-            extract_text, content, document.content_type, document.source_language
-        )
+        if use_sarvam_vision:
+            extracted = await SarvamClient().digitise_santali_document(
+                document.original_filename,
+                document.content_type,
+                content,
+            )
+        else:
+            extracted = await asyncio.to_thread(
+                extract_text, content, document.content_type, document.source_language
+            )
         if not extracted.strip():
             raise ValueError("No readable text found. Try a sharper scan or a searchable PDF.")
         document.ocr_text = extracted[:100000]
@@ -103,6 +119,11 @@ async def upload_document(
         document.error_message = None
         job.status = ProcessingStatus.completed
         job.error_message = None
+    except (SarvamNotConfigured, SarvamProviderError) as exc:
+        document.status = ProcessingStatus.failed
+        document.error_message = str(exc)[:500] or "Sarvam document OCR failed"
+        job.status = ProcessingStatus.failed
+        job.error_message = document.error_message
     except Exception as exc:
         document.status = ProcessingStatus.failed
         document.error_message = str(exc)[:500] or "OCR processing failed"
