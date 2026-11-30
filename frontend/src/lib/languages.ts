@@ -15,6 +15,20 @@ export const languageOptions = [
   { code: "te", name: "Telugu", native: "తెలుగు" },
   { code: "brx", name: "Bodo", native: "बड़ो" },
   { code: "sat", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ" },
+  { code: "gu", name: "Gujarati", native: "ગુજરાતી" },
+  { code: "kn", name: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "ml", name: "Malayalam", native: "മലയാളം" },
+  { code: "mr", name: "Marathi", native: "मराठी" },
+  { code: "pa", name: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "doi", name: "Dogri", native: "डोगरी" },
+  { code: "kok", name: "Konkani", native: "कोंकणी" },
+  { code: "ks", name: "Kashmiri", native: "कॉशुर" },
+  { code: "mai", name: "Maithili", native: "मैथिली" },
+  { code: "mni", name: "Manipuri", native: "ꯃꯤꯇꯩꯂꯣꯟ" },
+  { code: "ne", name: "Nepali", native: "नेपाली" },
+  { code: "sa", name: "Sanskrit", native: "संस्कृतम्" },
+  { code: "sd", name: "Sindhi", native: "سنڌي" },
+  { code: "ur", name: "Urdu", native: "اردو" },
 ];
 
 export const TRIBAL_FOCUS_CODES = ["gon", "unr", "kha", "grt", "trp"] as const;
