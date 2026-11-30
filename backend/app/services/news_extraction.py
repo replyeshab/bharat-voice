@@ -404,6 +404,7 @@ async def extract_news_stories(
 
     ads_result = _merge_ads(ad_candidates)
     return {
+        "schema_version": 2,
         "stories": stories_result,
         "advertisements": ads_result,
         "ad_count": len(ads_result),
