@@ -41,4 +41,4 @@ jobs:
         run: python -m pip install -e ".[dev]"
 
       - name: Run OCR regression tests
-        run: python -m pytest -q tests/test_ocr.py
+        run: python -m pytest -q tests
