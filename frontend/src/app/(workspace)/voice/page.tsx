@@ -75,6 +75,7 @@ export default function VoicePage() {
   const [notice, setNotice] = useState("");
   const [provider, setProvider] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const [recognizedCommand, setRecognizedCommand] = useState<{ label: string; href: string } | null>(null);
   const router = useRouter();
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -96,6 +97,15 @@ export default function VoicePage() {
     return () => {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
     };
+  }, [audioUrl]);
+
+  useEffect(() => {
+    if (!audioUrl || !audioRef.current) return;
+    void audioRef.current.play().then(() => {
+      setNotice("Playing generated speech audio.");
+    }).catch(() => {
+      setNotice("Audio is ready. Press Play in the audio player below.");
+    });
   }, [audioUrl]);
 
   function matchVoiceCommand(value: string): { label: string; href: string } | null {
@@ -503,7 +513,7 @@ export default function VoicePage() {
           </p>
         )}
 
-        {audioUrl && <div className="voice-audio-player"><AudioLines size={17} /><div><strong>Audio ready</strong><audio controls src={audioUrl}>Your browser does not support audio playback.</audio></div></div>}
+        {audioUrl && <div className="voice-audio-player"><AudioLines size={17} /><div><strong>Audio ready</strong><audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={() => setNotice("Playing generated speech audio.")} onEnded={() => setNotice("Playback complete.")} onError={() => setError("The generated audio could not be played. Try again or check the backend TTS service.")}>Your browser does not support audio playback.</audio></div></div>}
         {provider && <div className="voice-provider"><CheckCircle2 size={14} /> Last service: {provider}</div>}
         {notice && <div className="alert alert-info voice-feedback" role="status">{notice}</div>}
         {error && <div className="alert alert-danger voice-feedback" role="alert">{error}</div>}
