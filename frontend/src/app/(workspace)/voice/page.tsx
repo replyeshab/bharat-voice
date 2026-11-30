@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
+import { ArrowLeftRight, AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { ApiError, api, apiBlob, type DocumentRecord } from "@/lib/api";
 import { spellOutForSpeech } from "@/lib/speech";
@@ -649,19 +649,44 @@ export default function VoicePage() {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   }
 
+  function changeTranslationSource(nextSource: string) {
+    setTranslationSourceLanguage(nextSource);
+    if (nextSource !== "auto" && nextSource === translationTargetLanguage) {
+      const alternative = speechLanguages.find((item) => item.code !== nextSource);
+      if (alternative) setTranslationTargetLanguage(alternative.code);
+      setNotice("The source and destination must be different. We selected another destination language.");
+    } else {
+      setNotice("");
+    }
+    clearTranscript();
+  }
+
+  function swapTranslationLanguages() {
+    if (translationSourceLanguage === "auto") {
+      setError("Choose a spoken language manually before swapping the language direction.");
+      return;
+    }
+    const nextSource = translationTargetLanguage;
+    const nextTarget = translationSourceLanguage;
+    setTranslationSourceLanguage(nextSource);
+    setTranslationTargetLanguage(nextTarget);
+    clearTranscript();
+    setNotice("Translation direction swapped. Speak in the new source language.");
+  }
+
   const selectedLanguage = speechLanguages.find((item) => item.code === language);
 
   return (
     <>
       <PageTitle
         eyebrow="SPEAK & LISTEN"
-        title="Your voice is a way in."
-        subtitle="Ask questions about your scanned newspapers in one language and receive source-grounded answers spoken in another language of your choice."
+        title="Speak in one language. Get it in another."
+        subtitle="Translate spoken English or a supported regional language into a different language you choose. Review the translated text and listen to it; newspaper Q&A is available separately below."
         action={<StatusPill tone="info">Saaras · 105B Conversations · Bulbul</StatusPill>}
       />
 
       <div className="card voice-panel voice-experience-card">
-        <span className="eyebrow">VOICE INPUT</span>
+        <span className="eyebrow">{speechMode === "translate" ? "SPEECH TRANSLATION" : "VOICE TRANSCRIPTION"}</span>
         <div className="mic-orbit">
           <span className="mic-ring" /><span className="mic-ring" />
           <button
@@ -673,13 +698,17 @@ export default function VoicePage() {
             {listening ? <MicOff size={28} /> : <Mic size={28} />}
           </button>
         </div>
-        <h2>{listening ? "Listening…" : transcribing ? "Transcribing your voice…" : "What would you like to say?"}</h2>
+        <h2>{listening ? "Listening…" : transcribing ? (speechMode === "translate" ? "Transcribing and translating…" : "Transcribing your voice…") : speechMode === "translate" ? "What would you like translated?" : "What would you like to say?"}</h2>
         <p>
           {listening
             ? "Speak naturally. Tap the microphone again to finish early."
             : transcribing
-              ? "Your recording is being transcribed securely through your configured speech provider."
-              : "Tap the microphone to record up to 25 seconds. You can edit the transcript, run a navigation command, or listen with text-to-speech."}
+              ? speechMode === "translate"
+                ? "Your speech is being recognised, then translated into your chosen destination language."
+                : "Your recording is being transcribed securely through your configured speech provider."
+              : speechMode === "translate"
+                ? "Tap the microphone to record up to 25 seconds. Choose the language you will speak and the language you want to receive. BharatVoice will translate the recording."
+                : "Tap the microphone to record up to 25 seconds. You can edit the transcript, run a navigation command, or listen with text-to-speech."}
         </p>
 
         <div className="voice-language-control">
@@ -698,20 +727,27 @@ export default function VoicePage() {
           </select>
           {speechMode === "translate" && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:8}}>
             <div>
-              <label className="form-label" htmlFor="translation-source">Translate from</label>
-              <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>setTranslationSourceLanguage(event.target.value)}>
-                <option value="auto">Auto-detect language</option>
+              <label className="form-label" htmlFor="translation-source">I will speak in</label>
+              <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
+                <option value="auto">Auto-detect my language</option>
                 {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
               </select>
             </div>
             <div>
               <label className="form-label" htmlFor="translation-target">Translate into</label>
-              <select id="translation-target" className="field" value={translationTargetLanguage} disabled={listening||transcribing} onChange={event=>setTranslationTargetLanguage(event.target.value)}>
-                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+              <select id="translation-target" className="field" value={translationTargetLanguage} disabled={listening||transcribing} onChange={event=>{setTranslationTargetLanguage(event.target.value);clearTranscript();}}>
+                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={translationSourceLanguage !== "auto" && item.code === translationSourceLanguage}>{item.native} — {item.name}</option>)}
               </select>
             </div>
+            <div style={{display:"flex",alignItems:"end"}}>
+              <button type="button" className="btn btn-secondary" onClick={swapTranslationLanguages} disabled={listening||transcribing||translationSourceLanguage==="auto"} title={translationSourceLanguage==="auto" ? "Choose a spoken language to swap direction" : "Swap spoken and destination languages"}>
+                <ArrowLeftRight size={15}/> Swap languages
+              </button>
+            </div>
           </div>}
-          {speechMode === "translate" && <small>Saaras detects or transcribes the source language, then Sarvam Translate converts it into your chosen target. English-to-Indian and Indian-to-English directions both work.</small>}
+          {speechMode === "translate" && <small>
+            Choose any supported source and a different destination. For example, English → Bengali, Bengali → English, Tamil → Hindi, or Hindi → Marathi. Auto-detection is handled by Saaras; the browser microphone fallback needs a manually selected source language.
+          </small>}
         </div>
 
         {sourceTranscript && speechMode==="translate" && <div className="field-help" style={{width:"min(100%,620px)",marginTop:12,textAlign:"left"}}>
@@ -719,10 +755,14 @@ export default function VoicePage() {
           <p style={{whiteSpace:"pre-wrap",margin:"5px 0"}}>{sourceTranscript}</p>
         </div>}
         {detectedSpokenLanguage && speechMode==="transcribe" && <div className="field-help">Detected language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}</div>}
+        {speechMode === "translate" && <label className="form-label" htmlFor="voice-translation-output" style={{display:"block",textAlign:"left",width:"min(100%,620px)",margin:"14px auto 6px"}}>
+          Translation output · {speechLanguages.find(item=>item.code===translationTargetLanguage)?.name ?? translationTargetLanguage}
+        </label>}
         <textarea
+          id="voice-translation-output"
           className="transcript-box"
           aria-label={speechMode==="translate"?"Translated speech":"Voice transcript"}
-          placeholder="Your transcription will appear here. You can edit it before listening…"
+          placeholder={speechMode==="translate" ? "Your translated text will appear here. You can edit it before listening…" : "Your transcription will appear here. You can edit it before listening…"}
           value={transcript}
           onChange={(event) => setTranscript(event.target.value)}
           rows={5}
@@ -756,7 +796,7 @@ export default function VoicePage() {
         <div className="voice-action-row">
           <button className="btn btn-secondary" onClick={clearTranscript} disabled={listening || transcribing || (!transcript && !audioUrl)}>Clear</button>
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
-            <Volume2 size={15} /> {playbackMode === "spell" ? "Spell transcript out" : "Read transcript aloud"}
+            <Volume2 size={15} /> {playbackMode === "spell" ? "Spell text out" : speechMode === "translate" ? "Listen to translation" : "Read transcript aloud"}
           </button>
           <button
             className="btn btn-secondary"
