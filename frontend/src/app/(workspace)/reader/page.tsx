@@ -302,7 +302,7 @@ function ReaderContent() {
       </div>
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:14}}>
         <button className="btn btn-primary" onClick={()=>void findNewsStories(false)} disabled={!documentId||document?.status!=="completed"||newsDeskState==="loading"}>
-          {newsDeskState==="loading"?<><LoaderCircle size={14} className="animate-spin"/> Finding the news…</>:<><Sparkles size={14}/> Find the news & skip ads</>}
+          {newsDeskState==="loading"?<><LoaderCircle size={14} className="animate-spin"/> Finding the news…</>:<><Sparkles size={14}/> Analyse news & ads</>}
         </button>
         {newsDeskState==="ready" && <button className="btn btn-secondary" onClick={()=>void findNewsStories(true)}>Run editorial filter again</button>}
         {newsDeskResult?.cached && <StatusPill tone="success">Cached · no new model calls</StatusPill>}
