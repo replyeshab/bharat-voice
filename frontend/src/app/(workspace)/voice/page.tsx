@@ -323,7 +323,7 @@ export default function VoicePage() {
     setNotice(chatMicModeRef.current ? "Detecting your spoken language and preparing your newspaper question…" : "Sending your recording for speech recognition…");
     try {
       const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
-      const audioFile = new File([blob], \`bharat-voice-recording.\${extension}\`, { type: mimeType || "audio/webm" });
+      const audioFile = new File([blob], `bharat-voice-recording.${extension}`, { type: mimeType || "audio/webm" });
 
       if (speechMode === "translate" && !chatMicModeRef.current) {
         const form = new FormData();
@@ -335,7 +335,7 @@ export default function VoicePage() {
         setTranscript(result.translated_text);
         setDetectedSpokenLanguage(result.source_language);
         setProvider(result.provider);
-        setNotice(\`Detected \${speechLanguages.find(item => item.code.toLowerCase().startsWith(result.source_language))?.name ?? result.source_language}; translated into \${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.\`);
+        setNotice(`Detected ${speechLanguages.find(item => item.code.toLowerCase().startsWith(result.source_language))?.name ?? result.source_language}; translated into ${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.`);
         return;
       }
 
@@ -353,12 +353,12 @@ export default function VoicePage() {
       setProvider(result.provider || "Sarvam Saaras v4");
       if (chatMicModeRef.current && result.transcript.trim()) {
         const detected = result.language_code?.split("-", 1)[0] || "";
-        setNotice(\`Detected \${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected ?? "your language"}. Asking your newspaper…\`);
+        setNotice(`Detected ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected ?? "your language"}. Asking your newspaper…`);
         await askNewspaper(result.transcript, result.language_code, true);
       } else {
         const detected = result.language_code?.split("-", 1)[0] || "";
         setNotice(result.transcript.trim()
-          ? \`Transcription complete. \${detected ? \`Detected language: \${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected}.\` : "Review the transcript before listening."}\`
+          ? `Transcription complete. ${detected ? `Detected language: ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected}.` : "Review the transcript before listening."}`
           : "No speech was detected. Try a clearer or slightly longer recording.");
       }
     } catch (caught) {
@@ -581,7 +581,7 @@ export default function VoicePage() {
     const outputLanguage = speechMode === "translate"
       ? translationTargetLanguage
       : detectedSpokenLanguage
-        ? (detectedSpokenLanguage.includes("-") ? detectedSpokenLanguage : \`\${detectedSpokenLanguage}-IN\`)
+        ? (detectedSpokenLanguage.includes("-") ? detectedSpokenLanguage : `${detectedSpokenLanguage}-IN`)
         : language === "auto" ? "en-IN" : language;
 
     if (playbackMode === "spell") {
