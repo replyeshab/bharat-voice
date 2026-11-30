@@ -34,7 +34,7 @@ export default function ScanPage() {
   const [capabilityLoading,setCapabilityLoading]=useState(true);
   const [capabilityError,setCapabilityError]=useState("");
   const [uploadKey,setUploadKey]=useState("");
-  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>item.capabilities.ocr.status==="available").map(item=>item.code);setOcrLanguages(available);setLanguage(current=>available.includes(current)?current:(available[0]??""));}).catch(()=>{if(active)setCapabilityError("Could not load the server's OCR language registry. Check that the API is running.")}).finally(()=>{if(active)setCapabilityLoading(false)});return()=>{active=false}},[]);
+  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>item.capabilities.ocr.status==="available").map(item=>item.code);setOcrLanguages(available);setLanguage(current=>available.includes(current)?current:"");}).catch(()=>{if(active)setCapabilityError("Could not load the server's OCR language registry. Check that the API is running.")}).finally(()=>{if(active)setCapabilityLoading(false)});return()=>{active=false}},[]);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview]);
   function choose(next: File | null) {
     setError(""); setPreview(""); setFile(null); setUploadKey("");
