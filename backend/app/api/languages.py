@@ -75,6 +75,14 @@ async def list_languages():
         missing = packs - installed
         is_script_baseline = code in SCRIPT_BASELINE_LANGUAGES
         ocr_ready = code in TESSERACT_LANG and not missing
+        supported_ocr_modes: list[str] = []
+        if code in TESSERACT_LANG:
+            supported_ocr_modes.append("local")
+        if code in LANGUAGE_CODES:
+            supported_ocr_modes.append("enhanced")
+        if code in GOOGLE_SCENE_LANGUAGES:
+            supported_ocr_modes.append("scene")
+
         ocr_modes: list[str] = []
         if ocr_ready:
             ocr_modes.append("local")
@@ -101,6 +109,7 @@ async def list_languages():
                 "provider": " + ".join(providers),
                 "quality": quality,
                 "modes": ocr_modes,
+                "supported_modes": supported_ocr_modes,
                 "note": (
                     "Scene OCR uses Google Cloud Vision TEXT_DETECTION for sparse text in posters, "
                     "labels and signboards; document OCR uses Sarvam Parse for dense pages. "
@@ -116,6 +125,7 @@ async def list_languages():
                 "provider": "Sarvam Vision",
                 "quality": "experimental",
                 "modes": ["enhanced"],
+                "supported_modes": supported_ocr_modes,
                 "note": "Sarvam Vision Parse is available for this document language and may consume paid API credits.",
             }
         elif code in LANGUAGE_CODES:
@@ -127,6 +137,7 @@ async def list_languages():
                 "status": "provider_available_unconfigured",
                 "provider": "Sarvam Vision",
                 "modes": [],
+                "supported_modes": supported_ocr_modes,
                 "note": "Enhanced document OCR is supported but requires SARVAM_API_KEY." + missing_note,
             }
         elif packs:
@@ -134,6 +145,7 @@ async def list_languages():
                 "status": "not_configured",
                 "provider": None,
                 "modes": [],
+                "supported_modes": supported_ocr_modes,
                 "note": "Required Tesseract packs missing: " + ", ".join(sorted(missing)),
             }
         elif code in GOOGLE_SCENE_LANGUAGES:
@@ -141,6 +153,7 @@ async def list_languages():
                 "status": "provider_available_unconfigured",
                 "provider": "Google Cloud Vision",
                 "modes": [],
+                "supported_modes": supported_ocr_modes,
                 "note": "Scene-text OCR is supported but requires GOOGLE_CLOUD_VISION_API_KEY.",
             }
         else:
@@ -148,6 +161,7 @@ async def list_languages():
                 "status": "not_configured",
                 "provider": None,
                 "modes": [],
+                "supported_modes": supported_ocr_modes,
                 "note": "No OCR route configured for this language.",
             }
 
