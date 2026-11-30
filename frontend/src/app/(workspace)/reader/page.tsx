@@ -8,6 +8,28 @@ import { languageOptions, isTranslationReady } from "@/lib/languages";
 import { useAuth } from "@/components/auth-provider";
 import { spellOutForSpeech } from "@/lib/speech";
 
+type NewsStory = {
+  id: string;
+  headline: string;
+  section: string;
+  article_text: string;
+  summary: string;
+  narration: string;
+  key_points: string[];
+  people: string[];
+  places: string[];
+  dates_and_figures: string[];
+  page_numbers: number[];
+  source_quotes: string[];
+};
+type NewsDeskResult = {
+  stories: NewsStory[];
+  message: string;
+  segments_reviewed?: number;
+  candidate_stories_reviewed?: number;
+  cached?: boolean;
+};
+
 function ReaderContent() {
   const { user } = useAuth();
   const params = useSearchParams();
@@ -18,9 +40,9 @@ function ReaderContent() {
   const [source,setSource]=useState("bn");
   useEffect(()=>{if(user?.preferred_language && user.preferred_language !== source)setTarget(user.preferred_language)},[user?.preferred_language,source]);
   const [translated,setTranslated]=useState("");
-  const [summary,setSummary]=useState("");
-  const [summaryMethod,setSummaryMethod]=useState("");
-  const [summaryBusy,setSummaryBusy]=useState(false);
+  const [newsDeskResult,setNewsDeskResult]=useState<NewsDeskResult|null>(null);
+  const [newsDeskState,setNewsDeskState]=useState<"idle"|"loading"|"ready"|"failed">("idle");
+  const [selectedStoryId,setSelectedStoryId]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [speaking,setSpeaking]=useState(false);
@@ -29,6 +51,7 @@ function ReaderContent() {
   const [audioKey,setAudioKey]=useState("");
   const audioRef=useRef<HTMLAudioElement|null>(null);
   const [playbackMode,setPlaybackMode]=useState<"natural"|"spell">("natural");
+  const selectedStory = newsDeskResult?.stories.find(story=>story.id===selectedStoryId) ?? newsDeskResult?.stories[0] ?? null;
   const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
   useEffect(()=>{
@@ -56,37 +79,41 @@ function ReaderContent() {
     return()=>{active=false;window.clearInterval(timer)};
   },[documentId]);
 
+  async function findNewsStories(force=false){
+    if(!documentId){setError("Upload a newspaper and open it in the Reader before running the AI News Desk.");return;}
+    if(!document || document.status!=="completed"){setError("Wait until newspaper OCR is complete.");return;}
+    setError("");setNewsDeskState("loading");
+    try{
+      const result=await api<NewsDeskResult>("/ai/extract-news",{
+        method:"POST",
+        body:JSON.stringify({document_id:documentId,force}),
+      });
+      setNewsDeskResult(result);
+      setSelectedStoryId(result.stories[0]?.id??"");
+      setTranslated("");
+      setAudioUrl("");setAudioKey("");setSpeaking(false);
+      setNewsDeskState("ready");
+    }catch(e){
+      setNewsDeskState("failed");
+      setError(e instanceof Error?e.message:"The AI editorial desk could not separate the news stories.");
+    }
+  }
+
   async function translate(){
-    if(!sourceText.trim()){setError("Extract or paste newspaper text before translating.");return;}
+    if(!selectedStory){setError("First run the AI News Desk to extract a story.");return;}
     if(source === target){setError("Choose a different destination language from the original language.");return;}
-    if(!canTranslate){setError("A validated translation route is not integrated for this language yet. OCR text is available for review; the five focus languages still require a dedicated translation model.");return;}
+    if(!canTranslate){setError("A validated translation route is not integrated for this language yet.");return;}
     setError("");setBusy(true);
     try {
       const result=await api<{translated_text:string}>("/ai/translate",{
         method:"POST",
-        body:JSON.stringify({text:sourceText,source_language:source,target_language:target,document_id:documentId??undefined}),
+        body:JSON.stringify({text:selectedStory.article_text,source_language:source,target_language:target,document_id:documentId??undefined}),
       });
       setTranslated(result.translated_text);
       setAudioUrl("");setAudioKey("");setSpeaking(false);
-      setSummary("");setSummaryMethod("");
     } catch(e) {
       setError(e instanceof Error?e.message:"Translation could not be completed");
     } finally {setBusy(false)}
-  }
-
-  async function summarize(){
-    if(!sourceText.trim()){setError("Extract or paste the newspaper text before creating a news brief.");return;}
-    setError("");setSummary("");setSummaryMethod("");setSummaryBusy(true);
-    try{
-      const result=await api<{summary:string;method:string;is_extractive:boolean}>("/ai/summarize",{
-        method:"POST",
-        body:JSON.stringify({text:sourceText,max_sentences:3,output_language:source}),
-      });
-      setSummary(result.summary);
-      setSummaryMethod(result.method);
-    }catch(e){
-      setError(e instanceof Error?e.message:"The news brief could not be generated.");
-    }finally{setSummaryBusy(false);}
   }
 
   async function speak(text: string, language: string){
@@ -169,37 +196,153 @@ function ReaderContent() {
   function copy(text:string){void navigator.clipboard?.writeText(text).catch(()=>setError("Clipboard permission was not granted."));}
 
   return <>
-    <PageTitle eyebrow="READ & UNDERSTAND" title="Your translation reader." subtitle="Translate supported regional-language newspapers into English, or translate English text into a selected Indian language. Review OCR text before translating." action={<StatusPill tone="info">Two-way translation</StatusPill>} />
-    {documentId && <div className="alert alert-info" style={{marginBottom:14}}>Document: {document?.filename ?? "Loading…"} · Status: {document?.status ?? "checking"}{document?.detected_language ? ` · Detected: ${document.detected_language}` : " · Confirm the source language manually"}</div>}
-    {document?.status === "failed" && <div className="alert alert-danger" style={{marginBottom:14}}>{document.error_message ?? "OCR failed"}</div>}
+    <PageTitle
+      eyebrow="AI NEWS DESK"
+      title="Only the news. Not the ads."
+      subtitle="BharatVoice reads the page like an editor: identifies real stories, filters promotions and newspaper clutter, groups related fragments, then creates a clean spoken news brief."
+      action={<StatusPill tone="info">LLM editorial desk</StatusPill>}
+    />
+    {documentId && <div className="alert alert-info" style={{marginBottom:14}}>
+      Newspaper: {document?.filename ?? "Loading…"} · OCR: {document?.status ?? "checking"} · Source language: {languageOptions.find(l=>l.code===source)?.name??source}
+    </div>}
     {error && <div className="alert alert-danger" role="alert" style={{marginBottom:14}}>{error}</div>}
-    {source === target && <div className="alert alert-info" style={{marginBottom:14}}>Choose a different destination language. The source and destination must not be the same.</div>}
-    {(!isTranslationReady(source) || !isTranslationReady(target)) && <div className="alert alert-info" style={{marginBottom:14}}>Gondi, Mundari, Khasi, Garo and Kokborok are the project's primary research languages. Their OCR script baselines can be tested, but a validated translation model is not integrated yet. Do not use automatic translation for these selections.</div>}
-    <div className="card reader-toolbar">
-      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="source-select">Original language</label><select id="source-select" className="field" value={source} onChange={e=>{setSource(e.target.value);setTranslated("");setSummary("");setError("");if(e.target.value===target)setTarget(e.target.value==="en"?"bn":"en");}}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}</select></div>
-      <ArrowLeftRight size={17} color="var(--muted)" style={{marginTop:17}}/>
-      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="target-select">Translate into</label><select id="target-select" className="field" value={target} onChange={e=>{setTarget(e.target.value);setTranslated("");setSummary("");setError("");}}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}</select></div>
-      <button className="btn btn-primary" disabled={!sourceText.trim()||busy||!canTranslate} onClick={()=>void translate()} style={{alignSelf:"end"}}>{busy?<><LoaderCircle size={14} className="animate-spin"/> Working…</>:<><Languages size={14}/> Translate text</>}</button>
-    </div>
-    <div className="reader-columns">
-      <section className="card reader-panel">
-        <div className="reader-panel-head"><div><strong>Original text</strong><br/><small>Editable OCR output · Review before translating</small></div><StatusPill tone={sourceText?"success":"neutral"}>{sourceText?"Text ready":"Awaiting text"}</StatusPill></div>
-        <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>{setSourceText(e.target.value);setSummary("");setSummaryMethod("");audioRef.current?.pause();setAudioUrl("");setAudioKey("");setSpeaking(false);}}/>
-        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>void summarize()} disabled={!sourceText||summaryBusy}><Sparkles size={13}/>{summaryBusy?"Building brief…":"Create news brief"}</button><button className="reader-action" onClick={()=>void speak(sourceText,source)} disabled={!sourceText||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Read original aloud"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
-      </section>
-      <section className="card reader-panel">
-        <div className="reader-panel-head"><div><strong>Translated text</strong><br/><small>{languageOptions.find(l=>l.code===target)?.native} · {languageOptions.find(l=>l.code===target)?.name}</small></div><StatusPill tone={translated?"success":"warning"}>{translated?"Translation ready":"Not translated"}</StatusPill></div>
-        {translated?<div className="reader-content">{translated}</div>:<div className="reader-empty"><ScanText size={25}/><strong>Your translated story will appear here.</strong><p>Choose a supported source and target language to translate.</p></div>}
-        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");audioRef.current?.pause();if("speechSynthesis" in window)window.speechSynthesis.cancel();setSpeaking(false);}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={()=>void speak(translated,target)} disabled={!translated||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Read translation aloud"}</button></div>
-      </section>
-    </div>
+    {!documentId && <div className="alert alert-info" style={{marginBottom:14}}>Upload a newspaper from Scan, then open it here to run intelligent news extraction.</div>}
+
+    <section className="card" style={{padding:18,marginBottom:16}}>
+      <div className="section-head">
+        <div>
+          <h2 style={{margin:"0 0 6px"}}>The AI editorial desk</h2>
+          <p style={{margin:0}}>It excludes advertisements, sponsored content, classifieds, weather widgets, stock tickers, mastheads and page furniture. It also tries to join article fragments without merging unrelated stories.</p>
+        </div>
+        <StatusPill tone={newsDeskState==="ready"?"success":newsDeskState==="failed"?"danger":"neutral"}>
+          {newsDeskState==="loading"?"Analysing page":newsDeskState==="ready"?"Editorial pass complete":newsDeskState==="failed"?"Needs retry":"Not analysed"}
+        </StatusPill>
+      </div>
+      <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:14}}>
+        <button className="btn btn-primary" onClick={()=>void findNewsStories(false)} disabled={!documentId||document?.status!=="completed"||newsDeskState==="loading"}>
+          {newsDeskState==="loading"?<><LoaderCircle size={14} className="animate-spin"/> Finding the news…</>:<><Sparkles size={14}/> Find the news & skip ads</>}
+        </button>
+        {newsDeskState==="ready" && <button className="btn btn-secondary" onClick={()=>void findNewsStories(true)} disabled={newsDeskState==="loading"}>Run editorial filter again</button>}
+        {newsDeskResult?.cached && <StatusPill tone="success">Cached · no new model calls</StatusPill>}
+      </div>
+      <p className="field-help" style={{marginTop:10}}>
+        This uses Sarvam LLM credits. One pass can make up to 9 model calls for 8 text segments. The result is cached for this upload; rerunning it makes new calls. AI filtering can still miss a story or misclassify a promotion, so source excerpts remain available.
+      </p>
+    </section>
+
+    {newsDeskResult && newsDeskResult.stories.length===0 && <section className="card" style={{padding:18,marginBottom:16}}>
+      <h2 style={{marginTop:0}}>No verified news stories found</h2>
+      <p>{newsDeskResult.message}</p>
+      <p className="field-help">This can happen when a page is mostly advertisements, OCR is fragmented, or the article text did not contain a verifiable source excerpt.</p>
+    </section>}
+
+    {newsDeskResult && newsDeskResult.stories.length>0 && <>
+      <div className="section-head" style={{marginBottom:12}}>
+        <div>
+          <h2 style={{margin:"0 0 4px"}}>Today's news desk</h2>
+          <p style={{margin:0}}>{newsDeskResult.stories.length} stories identified · {newsDeskResult.segments_reviewed??"—"} page-text segments reviewed</p>
+        </div>
+        <StatusPill tone="success">Ads and clutter filtered</StatusPill>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:12,marginBottom:16}}>
+        {newsDeskResult.stories.map((story,index)=><button
+          key={story.id}
+          type="button"
+          onClick={()=>{setSelectedStoryId(story.id);setTranslated("");setAudioUrl("");setAudioKey("");setSpeaking(false);}}
+          aria-pressed={selectedStory?.id===story.id}
+          className="card"
+          style={{padding:16,textAlign:"left",cursor:"pointer",border:selectedStory?.id===story.id?"1px solid var(--accent)":"1px solid var(--line)",background:selectedStory?.id===story.id?"var(--surface-2)":"var(--surface)"}}
+        >
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:9}}>
+            <StatusPill tone="info">{story.section}</StatusPill>
+            <span className="field-help">Story {index+1}</span>
+          </div>
+          <strong style={{display:"block",fontSize:15,lineHeight:1.45}}>{story.headline}</strong>
+          <p style={{fontSize:12,lineHeight:1.65,margin:"9px 0"}}>{story.summary}</p>
+          <span className="field-help">Page {story.page_numbers.length?story.page_numbers.join(", "):"not identified"}</span>
+        </button>)}
+      </div>
+
+      {selectedStory && <section className="card" style={{padding:20,marginBottom:16}}>
+        <div className="section-head">
+          <div>
+            <StatusPill tone="info">{selectedStory.section}</StatusPill>
+            <h2 style={{fontSize:21,lineHeight:1.4,margin:"10px 0 4px"}}>{selectedStory.headline}</h2>
+            <p className="field-help">Pages {selectedStory.page_numbers.length?selectedStory.page_numbers.join(", "):"not identified"}</p>
+          </div>
+          <StatusPill tone="success">Selected story</StatusPill>
+        </div>
+        <p style={{fontSize:15,lineHeight:1.8}}>{selectedStory.summary}</p>
+        {selectedStory.key_points.length>0 && <>
+          <h3 style={{fontSize:13,marginBottom:8}}>What matters</h3>
+          <ul style={{paddingLeft:20,marginTop:0,lineHeight:1.8}}>{selectedStory.key_points.map((point,index)=><li key={index}>{point}</li>)}</ul>
+        </>}
+        {(selectedStory.people.length>0||selectedStory.places.length>0||selectedStory.dates_and_figures.length>0) && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginTop:14}}>
+          {selectedStory.people.length>0 && <div><strong style={{fontSize:12}}>People / organisations</strong><p className="field-help">{selectedStory.people.join(" · ")}</p></div>}
+          {selectedStory.places.length>0 && <div><strong style={{fontSize:12}}>Places</strong><p className="field-help">{selectedStory.places.join(" · ")}</p></div>}
+          {selectedStory.dates_and_figures.length>0 && <div><strong style={{fontSize:12}}>Dates / figures</strong><p className="field-help">{selectedStory.dates_and_figures.join(" · ")}</p></div>}
+        </div>}
+        <div className="reader-actions" style={{marginTop:14}}>
+          <button className="reader-action" onClick={()=>void speak(selectedStory.narration,source)} disabled={audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":"Read news aloud"}</button>
+          <button className="reader-action" onClick={()=>void speak(selectedStory.article_text,source)} disabled={audioLoading}><Volume2 size={13}/>Read full article</button>
+          <button className="reader-action" onClick={()=>void translate()} disabled={busy||!canTranslate}><Languages size={13}/>{busy?"Translating…":"Translate this story"}</button>
+          <button className="reader-action" onClick={()=>copy(selectedStory.article_text)}><Copy size={13}/>Copy clean article</button>
+        </div>
+        {translated && <section style={{marginTop:16,padding:14,borderRadius:12,background:"var(--surface-2)"}}>
+          <div className="section-head"><strong>Translated story · {languageOptions.find(l=>l.code===target)?.name}</strong><button className="reader-action" onClick={()=>void speak(translated,target)}><Volume2 size={13}/>Read translation aloud</button></div>
+          <div style={{whiteSpace:"pre-wrap",fontSize:13,lineHeight:1.8}}>{translated}</div>
+        </section>}
+        <details style={{marginTop:16}}>
+          <summary style={{cursor:"pointer",fontWeight:600,fontSize:13}}>Read full clean article and source evidence</summary>
+          <div style={{marginTop:12,whiteSpace:"pre-wrap",fontSize:13,lineHeight:1.8}}>{selectedStory.article_text}</div>
+          <h3 style={{fontSize:12,marginTop:18}}>Matched excerpts from the original OCR</h3>
+          {selectedStory.source_quotes.map((quote,index)=><blockquote key={index} style={{margin:"8px 0",padding:"10px 12px",borderLeft:"3px solid var(--accent)",background:"var(--surface-2)",fontSize:12,lineHeight:1.7}}>{quote}</blockquote>)}
+        </details>
+      </section>}
+    </>}
+
+    <details className="card" style={{padding:16,marginBottom:16}}>
+      <summary style={{cursor:"pointer",fontWeight:600}}>Show original OCR text (includes advertisements and page clutter)</summary>
+      <p className="field-help">This is the raw recognition output. It is kept for transparency and correction, but BharatVoice does not use this entire text as the default narration.</p>
+      <textarea aria-label="Original newspaper OCR text" className="field" style={{resize:"vertical",minHeight:220}} placeholder="Original OCR text will appear here after processing…" value={sourceText} onChange={e=>{setSourceText(e.target.value);setTranslated("");audioRef.current?.pause();setAudioUrl("");setAudioKey("");setSpeaking(false);}}/>
+      <button className="reader-action" style={{marginTop:8}} onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/>Copy raw OCR text</button>
+    </details>
+
+    <section className="card" style={{padding:16}}>
+      <div className="section-head">
+        <div><strong>Language and reading controls</strong><p className="field-help">Choose the language printed in the newspaper and the language you want for translation.</p></div>
+      </div>
+      <div className="reader-toolbar" style={{marginTop:12}}>
+        <div style={{flex:1,minWidth:150}}>
+          <label className="form-label" htmlFor="source-select">Original language</label>
+          <select id="source-select" className="field" value={source} onChange={e=>{setSource(e.target.value);setTranslated("");if(e.target.value===target)setTarget(e.target.value==="en"?"bn":"en");}}>
+            {languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}
+          </select>
+        </div>
+        <ArrowLeftRight size={17} color="var(--muted)" style={{marginTop:17}}/>
+        <div style={{flex:1,minWidth:150}}>
+          <label className="form-label" htmlFor="target-select">Translate into</label>
+          <select id="target-select" className="field" value={target} onChange={e=>{setTarget(e.target.value);setTranslated("");}}>
+            {languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}
+          </select>
+        </div>
+      </div>
+      <div style={{paddingTop:12}}>
+        <label className="form-label" htmlFor="reader-playback-mode">Reading style</label>
+        <select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");audioRef.current?.pause();if("speechSynthesis" in window)window.speechSynthesis.cancel();setSpeaking(false);}}>
+          <option value="natural">Read naturally</option>
+          <option value="spell">Spell out character by character</option>
+        </select>
+        <small className="field-help">Natural reading uses server-generated speech. Spelling mode depends on a browser voice installed for the selected script.</small>
+      </div>
+    </section>
+
     {audioUrl && <div className="card" style={{padding:14,marginTop:14}}>
       <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><Volume2 size={15}/><strong>Generated speech audio</strong><span className="field-help">Server voice · Sarvam Bulbul</span></div>
       <audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={()=>setSpeaking(true)} onPause={()=>setSpeaking(false)} onEnded={()=>setSpeaking(false)} onError={()=>{setSpeaking(false);setError("The generated audio could not be decoded by this browser. Try generating it again.");}} style={{width:"100%"}}>Your browser does not support audio playback.</audio>
     </div>}
-    {translated && <div className="field-help" style={{marginTop:12}}>Machine translation can miss context, dialect and named entities. Review names, places and numbers against the source before sharing or acting on the information.</div>}
-    {summary && <section className="card" style={{padding:18,marginTop:14}}><div className="section-head"><div><h2>News brief</h2><p>Key facts, people, places, numbers and what remains unclear. Check every detail against the original.</p></div><StatusPill tone={summaryMethod.startsWith("extractive")?"warning":"success"}>{summaryMethod.startsWith("extractive")?"Extractive fallback":"AI news analysis"}</StatusPill></div><div style={{fontSize:13,lineHeight:1.85,whiteSpace:"pre-wrap"}}>{summary}</div></section>}
   </>;
+;
 }
 
 export default function ReaderPage() {
