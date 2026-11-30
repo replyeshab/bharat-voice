@@ -196,7 +196,7 @@ async def extract_news_stories(
         return {"stories": [], "message": "No readable page text was found."}
     if len(segments) > 8:
         raise SarvamProviderError(
-            "This newspaper is too long for one editorial pass. Process fewer pages or select a smaller section."
+            "This AI editorial pass is capped at 8 text segments to control provider cost. Process fewer pages or select a smaller section."
         )
 
     language_code = source_language.lower().split("-", 1)[0]
