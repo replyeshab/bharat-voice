@@ -40,6 +40,20 @@ LANGUAGES = [
     {"code": "te", "name": "Telugu", "native": "తెలుగు", "script": "Telugu", "group": "major"},
     {"code": "brx", "name": "Bodo", "native": "बड़ो", "script": "Devanagari", "group": "tribal"},
     {"code": "sat", "name": "Santali", "native": "ᱥᱟᱱᱛᱟᱲᱤ", "script": "Ol Chiki", "group": "tribal"},
+    {"code": "gu", "name": "Gujarati", "native": "ગુજરાતી", "script": "Gujarati", "group": "major"},
+    {"code": "kn", "name": "Kannada", "native": "ಕನ್ನಡ", "script": "Kannada", "group": "major"},
+    {"code": "ml", "name": "Malayalam", "native": "മലയാളം", "script": "Malayalam", "group": "major"},
+    {"code": "mr", "name": "Marathi", "native": "मराठी", "script": "Devanagari", "group": "major"},
+    {"code": "pa", "name": "Punjabi", "native": "ਪੰਜਾਬੀ", "script": "Gurmukhi", "group": "major"},
+    {"code": "doi", "name": "Dogri", "native": "डोगरी", "script": "Devanagari", "group": "major"},
+    {"code": "kok", "name": "Konkani", "native": "कोंकणी", "script": "Devanagari", "group": "major"},
+    {"code": "ks", "name": "Kashmiri", "native": "कॉशुर", "script": "Perso-Arabic/Devanagari", "group": "major"},
+    {"code": "mai", "name": "Maithili", "native": "मैथिली", "script": "Devanagari", "group": "major"},
+    {"code": "mni", "name": "Manipuri", "native": "ꯃꯤꯇꯩꯂꯣꯟ", "script": "Meitei Mayek", "group": "northeast"},
+    {"code": "ne", "name": "Nepali", "native": "नेपाली", "script": "Devanagari", "group": "major"},
+    {"code": "sa", "name": "Sanskrit", "native": "संस्कृतम्", "script": "Devanagari", "group": "major"},
+    {"code": "sd", "name": "Sindhi", "native": "سنڌي", "script": "Perso-Arabic", "group": "major"},
+    {"code": "ur", "name": "Urdu", "native": "اردو", "script": "Perso-Arabic", "group": "major"},
 ]
 
 
@@ -105,11 +119,15 @@ async def list_languages():
                 "note": "Sarvam Vision Parse is available for this document language and may consume paid API credits.",
             }
         elif code in LANGUAGE_CODES:
+            missing_note = (
+                " Local Tesseract packs missing: " + ", ".join(sorted(missing)) + "."
+                if packs and missing else ""
+            )
             ocr_capability = {
                 "status": "provider_available_unconfigured",
                 "provider": "Sarvam Vision",
                 "modes": [],
-                "note": "Enhanced document OCR is supported but requires SARVAM_API_KEY.",
+                "note": "Enhanced document OCR is supported but requires SARVAM_API_KEY." + missing_note,
             }
         elif packs:
             ocr_capability = {
