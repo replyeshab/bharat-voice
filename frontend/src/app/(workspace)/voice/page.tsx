@@ -98,7 +98,7 @@ type BrowserRecognitionConstructor = new () => BrowserRecognition;
 
 export default function VoicePage() {
   const [language, setLanguage] = useState("auto");
-  const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("transcribe");
+  const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("translate");
   const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
   const [sourceTranscript, setSourceTranscript] = useState("");
