@@ -1,0 +1,81 @@
+/*
+ * Bharat Voice — cinematic hero video layering fix
+ * The previous negative z-index put the backdrop behind the isolated hero section.
+ * Keep the video inside the hero stacking context, below the content and overlays.
+ */
+.cinematic-hero {
+  position: relative;
+  isolation: isolate;
+  background: #0d090b;
+}
+
+.cinematic-video-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0 !important;
+  display: block;
+  overflow: hidden;
+  background: #0d090b;
+  pointer-events: none;
+}
+
+.cinematic-video {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  opacity: 0.78;
+  filter: saturate(0.88) contrast(1.08) brightness(0.78);
+}
+
+.cinematic-video-wash {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(90deg,
+      rgba(10, 7, 9, 0.78) 0%,
+      rgba(15, 8, 11, 0.58) 38%,
+      rgba(26, 8, 15, 0.26) 72%,
+      rgba(10, 7, 9, 0.48) 100%),
+    linear-gradient(0deg,
+      rgba(10, 7, 9, 0.68) 0%,
+      rgba(10, 7, 9, 0.04) 38%,
+      rgba(10, 7, 9, 0.30) 100%);
+}
+
+.cinematic-video-wash::after {
+  content: "";
+  position: absolute;
+  width: 58vw;
+  height: 58vw;
+  border-radius: 50%;
+  top: 8%;
+  right: -7%;
+  background: radial-gradient(circle, rgba(178, 20, 49, 0.22), rgba(178, 20, 49, 0) 68%);
+  filter: blur(8px);
+}
+
+.cinematic-grain {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cinematic-hero-inner,
+.cinematic-bottomline {
+  position: relative;
+  z-index: 3;
+}
+
+/* Keep a still-image fallback only for devices explicitly requesting reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-video {
+    display: none !important;
+  }
+}
