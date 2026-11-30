@@ -67,6 +67,7 @@ class NewsChatRequest(BaseModel):
     document_id: UUID
     question: str = Field(min_length=2, max_length=1200)
     response_language: str = Field(default="en", min_length=2, max_length=12)
+    detected_language: str | None = Field(default=None, max_length=20)
     history: list[NewsChatTurn] = Field(default_factory=list, max_length=8)
 
 
@@ -86,6 +87,7 @@ class NewsChatResponse(BaseModel):
     sources: list[NewsChatSource]
     model: str
     grounded: bool
+    response_language: str
 
 
 def _provider_http_error(exc: Exception) -> HTTPException:
@@ -344,7 +346,15 @@ async def news_chat(
         raise HTTPException(404, "That newspaper was not found in your account.")
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for OCR to finish and review the extracted text before asking questions.")
-    response_language = payload.response_language.lower().split("-", 1)[0]
+    requested_response_language = payload.response_language.lower().split("-", 1)[0]
+    detected_language = (payload.detected_language or "").lower().split("-", 1)[0]
+    # For voice queries, mirror the detected spoken language when the chat model supports it.
+    # Typed queries continue to use the user's selected answer language.
+    response_language = (
+        detected_language
+        if detected_language in CHAT_RESPONSE_LANGUAGES
+        else requested_response_language
+    )
     if response_language not in CHAT_RESPONSE_LANGUAGES:
         raise HTTPException(
             422,
@@ -382,6 +392,7 @@ async def news_chat(
             sources=[],
             model="BharatVoice retrieval check",
             grounded=True,
+            response_language=response_language,
         )
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for the BharatVoice newspaper assistant.")
@@ -453,6 +464,7 @@ async def news_chat(
             sources=[],
             model=settings.sarvam_conversation_model,
             grounded=True,
+            response_language=response_language,
         )
 
     return NewsChatResponse(
