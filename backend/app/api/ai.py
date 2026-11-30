@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
+import re
 from typing import Literal
 from uuid import UUID
 from fastapi.responses import Response
@@ -39,6 +40,20 @@ CHAT_LANGUAGE_NAMES = {
     "en": "English", "hi": "Hindi", "bn": "Bengali", "mr": "Marathi",
     "te": "Telugu", "ta": "Tamil", "gu": "Gujarati", "kn": "Kannada",
     "ml": "Malayalam", "or": "Odia", "pa": "Punjabi",
+}
+
+CHAT_ABSTENTIONS = {
+    "en": "I couldn't verify an answer from the relevant passages in this newspaper. Try rephrasing the question or checking the source excerpts.",
+    "hi": "मुझे इस अख़बार के संबंधित अंशों से आपके सवाल का सत्यापित जवाब नहीं मिला। सवाल को दूसरे तरीके से पूछें या स्रोत अंश देखें।",
+    "bn": "এই সংবাদপত্রের প্রাসঙ্গিক অংশ থেকে আপনার প্রশ্নের নিশ্চিত উত্তর যাচাই করতে পারিনি। প্রশ্নটি অন্যভাবে করুন অথবা উৎসের অংশগুলো দেখুন।",
+    "mr": "या वर्तमानपत्रातील संबंधित उताऱ्यांमधून तुमच्या प्रश्नाचे उत्तर पडताळता आले नाही. प्रश्न वेगळ्या पद्धतीने विचारा किंवा स्रोत उतारे पाहा.",
+    "te": "ఈ వార్తాపత్రికలోని సంబంధిత భాగాల నుంచి మీ ప్రశ్నకు ధృవీకరించిన సమాధానాన్ని నిర్ధారించలేకపోయాను. ప్రశ్నను మరో విధంగా అడగండి లేదా మూల భాగాలను చూడండి.",
+    "ta": "இந்தச் செய்தித்தாளின் தொடர்புடைய பகுதிகளில் இருந்து உங்கள் கேள்விக்கான பதிலை உறுதிப்படுத்த முடியவில்லை. கேள்வியை வேறு விதமாகக் கேளுங்கள் அல்லது மூலப் பகுதிகளைப் பாருங்கள்.",
+    "gu": "આ અખબારના સંબંધિત ભાગોમાંથી તમારા પ્રશ્નનો જવાબ ચકાસી શકાયો નથી. પ્રશ્નને બીજી રીતે પૂછો અથવા સ્ત્રોતના અંશો જુઓ.",
+    "kn": "ಈ ಪತ್ರಿಕೆಯ ಸಂಬಂಧಿತ ಭಾಗಗಳಿಂದ ನಿಮ್ಮ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರವನ್ನು ದೃಢೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಪ್ರಶ್ನೆಯನ್ನು ಬೇರೆ ರೀತಿಯಲ್ಲಿ ಕೇಳಿ ಅಥವಾ ಮೂಲ ಭಾಗಗಳನ್ನು ನೋಡಿ.",
+    "ml": "ഈ പത്രത്തിലെ ബന്ധപ്പെട്ട ഭാഗങ്ങളിൽ നിന്ന് നിങ്ങളുടെ ചോദ്യത്തിന് സ്ഥിരീകരിച്ച ഉത്തരം കണ്ടെത്താനായില്ല. ചോദ്യം മറ്റൊരു രീതിയിൽ ചോദിക്കുകയോ ഉറവിട ഭാഗങ്ങൾ പരിശോധിക്കുകയോ ചെയ്യുക.",
+    "or": "ଏହି ଖବରକାଗଜର ସମ୍ପର୍କିତ ଅଂଶରୁ ଆପଣଙ୍କ ପ୍ରଶ୍ନର ଉତ୍ତର ଯାଞ୍ଚ କରିପାରିଲି ନାହିଁ। ପ୍ରଶ୍ନଟିକୁ ଅନ୍ୟ ଭାବରେ ପଚାରନ୍ତୁ କିମ୍ବା ମୂଳ ଅଂଶଗୁଡ଼ିକୁ ଦେଖନ୍ତୁ।",
+    "pa": "ਇਸ ਅਖ਼ਬਾਰ ਦੇ ਸੰਬੰਧਿਤ ਹਿੱਸਿਆਂ ਤੋਂ ਤੁਹਾਡੇ ਸਵਾਲ ਦਾ ਜਵਾਬ ਪੱਕਾ ਨਹੀਂ ਕਰ ਸਕਿਆ। ਸਵਾਲ ਨੂੰ ਹੋਰ ਤਰੀਕੇ ਨਾਲ ਪੁੱਛੋ ਜਾਂ ਸਰੋਤ ਦੇ ਹਿੱਸੇ ਵੇਖੋ।",
 }
 
 
@@ -241,32 +256,16 @@ async def news_chat(
             422,
             "The current conversational model is configured for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi responses.",
         )
-    if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for the BharatVoice newspaper assistant.")
-
     evidence = retrieve_evidence(document.ocr_text, payload.question, limit=5)
     if not evidence:
-        abstentions = {
-            "en": "I couldn't find a relevant passage in this newspaper to answer that. Try asking about a person, place, date, decision or event mentioned in the article.",
-            "hi": "मुझे इस अख़बार में आपके सवाल का जवाब देने वाला कोई संबंधित अंश नहीं मिला। लेख में बताए गए किसी व्यक्ति, स्थान, तारीख़ या घटना के बारे में पूछें।",
-            "bn": "এই সংবাদপত্রে আপনার প্রশ্নের উত্তর দেওয়ার মতো প্রাসঙ্গিক অংশ খুঁজে পাইনি। লেখায় উল্লেখ থাকা কোনো ব্যক্তি, স্থান, তারিখ বা ঘটনা সম্পর্কে জিজ্ঞেস করুন।",
-            "mr": "या वर्तमानपत्रात तुमच्या प्रश्नाचे उत्तर देणारा संबंधित मजकूर सापडला नाही. लेखात उल्लेख केलेल्या व्यक्ती, ठिकाण, तारीख किंवा घटनेबद्दल विचारा.",
-            "te": "ఈ వార్తాపత్రికలో మీ ప్రశ్నకు సమాధానం ఇచ్చే సంబంధిత భాగం దొరకలేదు. కథనంలో ప్రస్తావించిన వ్యక్తి, ప్రదేశం, తేదీ లేదా సంఘటన గురించి అడగండి.",
-            "ta": "இந்தச் செய்தித்தாளில் உங்கள் கேள்விக்குப் பதிலளிக்கும் பகுதி கிடைக்கவில்லை. கட்டுரையில் குறிப்பிடப்பட்ட நபர், இடம், தேதி அல்லது நிகழ்வு குறித்து கேளுங்கள்.",
-            "gu": "આ અખબારમાં તમારા પ્રશ્નનો જવાબ આપતો સંબંધિત ભાગ મળ્યો નથી. લેખમાં ઉલ્લેખિત વ્યક્તિ, સ્થળ, તારીખ અથવા ઘટના વિશે પૂછો.",
-            "kn": "ಈ ಪತ್ರಿಕೆಯಲ್ಲಿ ನಿಮ್ಮ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸುವ ಸಂಬಂಧಿತ ಭಾಗ ಕಂಡುಬಂದಿಲ್ಲ. ಲೇಖನದಲ್ಲಿ ಉಲ್ಲೇಖಿಸಿರುವ ವ್ಯಕ್ತಿ, ಸ್ಥಳ, ದಿನಾಂಕ ಅಥವಾ ಘಟನೆಯ ಬಗ್ಗೆ ಕೇಳಿ.",
-            "ml": "ഈ പത്രത്തിൽ നിങ്ങളുടെ ചോദ്യത്തിന് ഉത്തരം നൽകുന്ന ഭാഗം കണ്ടെത്താനായില്ല. ലേഖനത്തിൽ പറയുന്ന വ്യക്തി, സ്ഥലം, തീയതി അല്ലെങ്കിൽ സംഭവത്തെക്കുറിച്ച് ചോദിക്കുക.",
-            "or": "ଏହି ଖବରକାଗଜରେ ଆପଣଙ୍କ ପ୍ରଶ୍ନର ଉତ୍ତର ଦେବା ଭଳି ଅଂଶ ମିଳିଲା ନାହିଁ। ଲେଖାରେ ଉଲ୍ଲେଖ ଥିବା ବ୍ୟକ୍ତି, ସ୍ଥାନ, ତାରିଖ କିମ୍ବା ଘଟଣା ବିଷୟରେ ପଚାରନ୍ତୁ।",
-            "pa": "ਇਸ ਅਖ਼ਬਾਰ ਵਿੱਚ ਤੁਹਾਡੇ ਸਵਾਲ ਦਾ ਜਵਾਬ ਦੇਣ ਵਾਲਾ ਹਿੱਸਾ ਨਹੀਂ ਮਿਲਿਆ। ਲੇਖ ਵਿੱਚ ਦਰਜ ਕਿਸੇ ਵਿਅਕਤੀ, ਥਾਂ, ਤਾਰੀਖ ਜਾਂ ਘਟਨਾ ਬਾਰੇ ਪੁੱਛੋ।",
-        }
-        abstention = abstentions[response_language]
-        # Keep the abstention explicit; do not let a general model fill the retrieval gap.
         return NewsChatResponse(
-            answer=abstention,
+            answer=CHAT_ABSTENTIONS[response_language],
             sources=[],
             model="BharatVoice retrieval check",
             grounded=True,
         )
+    if not settings.sarvam_ready:
+        raise HTTPException(503, "SARVAM_API_KEY is required for the BharatVoice newspaper assistant.")
 
     evidence_block = "\n\n".join(
         f"[S{item.reference_id}]"
@@ -318,6 +317,25 @@ async def news_chat(
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         raise _provider_http_error(exc) from exc
 
+    available_ids = {item.reference_id for item in evidence}
+    cited_ids = {
+        int(value)
+        for value in re.findall(r"\[S(\d+)\]", answer)
+        if int(value) in available_ids
+    }
+    answer = re.sub(
+        r"\[S(\d+)\]",
+        lambda match: match.group(0) if int(match.group(1)) in available_ids else "",
+        answer,
+    ).strip()
+    if not cited_ids:
+        return NewsChatResponse(
+            answer=CHAT_ABSTENTIONS[response_language],
+            sources=[],
+            model=settings.sarvam_conversation_model,
+            grounded=True,
+        )
+
     return NewsChatResponse(
         answer=answer,
         sources=[
@@ -327,6 +345,7 @@ async def news_chat(
                 excerpt=item.text[:650],
             )
             for item in evidence
+            if item.reference_id in cited_ids
         ],
         model=settings.sarvam_conversation_model,
         grounded=True,
