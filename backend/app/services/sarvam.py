@@ -174,6 +174,7 @@ class SarvamClient:
         max_tokens: int = 650,
         temperature: float = 0.35,
         timeout: float = 90.0,
+        response_format: dict[str, Any] | None = None,
     ) -> str:
         selected_model = model or settings.sarvam_chat_model
         payload: dict[str, Any] = {
@@ -182,6 +183,8 @@ class SarvamClient:
             "temperature": temperature,
             "max_tokens": max(64, min(max_tokens, 3000)),
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
         # The conversations variant is optimized for spoken dialogue and runs
         # with reasoning disabled; the flagship 105B accepts explicit null.
         if selected_model == "sarvam-105b":
