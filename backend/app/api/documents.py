@@ -1,5 +1,7 @@
 import asyncio
 import re
+
+import fitz
 from pathlib import PurePath
 from uuid import UUID
 
@@ -92,6 +94,16 @@ async def upload_document(
 
     data = await file.read(settings.max_upload_bytes + 1)
     suffix = inspect_file(filename, file.content_type, data)
+    if use_sarvam_vision and file.content_type == "application/pdf":
+        try:
+            with fitz.open(stream=data, filetype="pdf") as pdf:
+                if pdf.page_count > 20:
+                    raise HTTPException(
+                        413,
+                        "Sarvam Vision Parse accepts up to 20 pages per request. Split this PDF into smaller files.",
+                    )
+        except fitz.FileDataError as exc:
+            raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
     storage = get_storage()
     key = await storage.put(data, suffix)
     document = Document(
