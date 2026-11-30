@@ -3,6 +3,7 @@ import base64
 import io
 import re
 import zipfile
+import wave
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
@@ -515,28 +516,83 @@ class SarvamClient:
         """Backward-compatible alias for the original Santali upload path."""
         return await self.parse_document(filename, content_type, document, "sat")
 
+    @staticmethod
+    def _merge_wav_chunks(chunks: list[bytes]) -> bytes:
+        """Join PCM WAV chunks without corrupting their headers or frame boundaries."""
+        if not chunks:
+            raise SarvamProviderError("Sarvam TTS returned no audio chunks.")
+        frames: list[bytes] = []
+        expected = None
+        for index, chunk in enumerate(chunks):
+            try:
+                with wave.open(io.BytesIO(chunk), "rb") as audio:
+                    params = audio.getparams()
+                    signature = (
+                        params.nchannels,
+                        params.sampwidth,
+                        params.framerate,
+                        params.comptype,
+                        params.compname,
+                    )
+                    if expected is None:
+                        expected = signature
+                    elif signature != expected:
+                        raise SarvamProviderError(
+                            "Sarvam TTS returned incompatible audio formats across text chunks."
+                        )
+                    frames.append(audio.readframes(audio.getnframes()))
+            except (wave.Error, EOFError) as exc:
+                raise SarvamProviderError(
+                    f"Sarvam TTS returned an invalid WAV audio chunk ({index + 1})."
+                ) from exc
+
+        output = io.BytesIO()
+        try:
+            with wave.open(output, "wb") as merged:
+                assert expected is not None
+                channels, sample_width, sample_rate, compression, compression_name = expected
+                merged.setnchannels(channels)
+                merged.setsampwidth(sample_width)
+                merged.setframerate(sample_rate)
+                merged.setcomptype(compression, compression_name)
+                for frame_data in frames:
+                    merged.writeframes(frame_data)
+        except (wave.Error, OSError) as exc:
+            raise SarvamProviderError("Could not merge the generated speech audio.") from exc
+        return output.getvalue()
+
     async def text_to_speech(self, text: str, language: str) -> bytes:
         normalized = self.normalize_language(language)
         if normalized not in TTS_LANGUAGES:
             raise SarvamProviderError(
-                f"Sarvam Bulbul TTS does not document support for '{normalized}'. "
-                "Use a device voice where available."
+                f"Sarvam Bulbul v3 does not list '{normalized}' for text-to-speech. "
+                "Use an installed browser voice if one is available."
             )
-        data = await self._post_json(
-            "/text-to-speech",
-            {
-                "text": text[:2500],
-                "language_code": LANGUAGE_CODES[normalized],
-                "model": "bulbul:v3",
-                "speaker": "shubh",
-                "output_audio_codec": "wav",
-            },
-            timeout=90.0,
-        )
-        audios = data.get("audios")
-        if not isinstance(audios, list) or not audios or not isinstance(audios[0], str):
-            raise SarvamProviderError("Sarvam TTS did not return audio")
-        try:
-            return base64.b64decode(audios[0], validate=True)
-        except (ValueError, base64.binascii.Error) as exc:
-            raise SarvamProviderError("Sarvam TTS returned invalid audio data") from exc
+        if not text.strip():
+            raise SarvamProviderError("Text-to-speech input is empty.")
+
+        # The provider has a per-request text limit. Split on paragraph/sentence
+        # boundaries and return one playable WAV file to the frontend.
+        pieces = self._split_text(text, limit=1800)
+        audio_chunks: list[bytes] = []
+        for piece in pieces:
+            data = await self._post_json(
+                "/text-to-speech",
+                {
+                    "text": piece,
+                    "language_code": LANGUAGE_CODES[normalized],
+                    "model": "bulbul:v3",
+                    "speaker": "shubh",
+                    "output_audio_codec": "wav",
+                },
+                timeout=90.0,
+            )
+            audios = data.get("audios")
+            if not isinstance(audios, list) or not audios or not isinstance(audios[0], str):
+                raise SarvamProviderError("Sarvam TTS did not return audio")
+            try:
+                audio_chunks.append(base64.b64decode(audios[0], validate=True))
+            except (ValueError, base64.binascii.Error) as exc:
+                raise SarvamProviderError("Sarvam TTS returned invalid audio data") from exc
+
+        return self._merge_wav_chunks(audio_chunks)
