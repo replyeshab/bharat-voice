@@ -65,6 +65,7 @@ async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(mo
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        source_language="en",
         ocr_text=(
             "--- Page 1 ---\n"
             "The Kolkata Municipal Corporation approved a new water project. "
@@ -111,6 +112,7 @@ async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monk
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
 
@@ -154,3 +156,48 @@ async def test_news_chat_rejects_documents_not_owned_by_the_user():
             FakeDatabase(),
         )
     assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_news_chat_translates_question_into_document_language_for_retrieval(monkeypatch):
+    document_id = uuid4()
+    user_id = uuid4()
+    document = SimpleNamespace(
+        id=document_id,
+        user_id=user_id,
+        status=ProcessingStatus.completed,
+        source_language="bn",
+        ocr_text="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা। প্রকল্পটি ৪২টি এলাকায় জল সরবরাহ করবে।",
+    )
+
+    class FakeDatabase:
+        async def scalar(self, statement):
+            return document
+
+    captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_translate(self, text, source_language, target_language):
+        captured["translation"] = (text, source_language, target_language)
+        return "কলকাতা জল প্রকল্প"
+
+    async def fake_chat(self, messages, **kwargs):
+        captured["chat"] = messages[-1]["content"]
+        return "The article says the municipal body approved a new water project [S1]."
+
+    monkeypatch.setattr(SarvamClient, "translate", fake_translate)
+    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+
+    result = await ai.news_chat(
+        NewsChatRequest(
+            document_id=document_id,
+            question="What did the city approve?",
+            response_language="en",
+        ),
+        SimpleNamespace(id=user_id),
+        FakeDatabase(),
+    )
+
+    assert captured["translation"] == ("What did the city approve?", "en", "bn")
+    assert result.sources
+    assert "approved a new water project" in result.answer
