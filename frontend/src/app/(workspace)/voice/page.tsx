@@ -399,6 +399,7 @@ export default function VoicePage() {
       recorder.onerror = () => {
         setError("The browser could not record microphone audio. Check permissions and try again.");
         setListening(false);
+        setChatMicListening(false);
       };
       recorder.onstop = () => {
         const actualMime = recorder.mimeType || chunksRef.current[0]?.type || "audio/webm";
@@ -407,12 +408,14 @@ export default function VoicePage() {
         streamRef.current = null;
         recorderRef.current = null;
         setListening(false);
+        setChatMicListening(false);
         if (timerRef.current) clearTimeout(timerRef.current);
         void transcribeRecording(blob, actualMime);
       };
       recorder.start(250);
       setListening(true);
-      setNotice("Listening… Speak clearly. This recording will stop automatically after 25 seconds.");
+      if (chatMicModeRef.current) setChatMicListening(true);
+      setNotice(chatMicModeRef.current ? "Listening for your newspaper question. Speak naturally in your language." : "Listening… Speak clearly. This recording will stop automatically after 25 seconds.");
       timerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
       }, 25_000);
@@ -420,6 +423,8 @@ export default function VoicePage() {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
       setListening(false);
+      setChatMicListening(false);
+      chatMicModeRef.current = false;
       const message = caught instanceof Error ? caught.message : "Microphone permission was not granted.";
       setError(message.includes("Permission") || message.includes("denied")
         ? "Microphone access was denied. Allow microphone access for this Vercel site in your browser settings."
@@ -427,6 +432,22 @@ export default function VoicePage() {
     }
   }
 
+
+  async function startChatRecording() {
+    if (chatMicListening || listening) {
+      stopRecording();
+      return;
+    }
+    if (!selectedDocument) {
+      setChatError("Choose a completed newspaper before asking a voice question.");
+      return;
+    }
+    chatMicModeRef.current = true;
+    setChatMicListening(true);
+    setChatError("");
+    setChatQuestion("");
+    await startRecording();
+  }
 
   function startBrowserRecognition() {
     setError("");
@@ -536,6 +557,7 @@ export default function VoicePage() {
 
   function stopRecording() {
     if (timerRef.current) clearTimeout(timerRef.current);
+    setChatMicListening(false);
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     if (browserRecognitionRef.current) {
       browserRecognitionRef.current.stop();
