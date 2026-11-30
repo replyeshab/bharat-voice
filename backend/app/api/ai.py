@@ -72,6 +72,7 @@ class NewsChatRequest(BaseModel):
 
 class ExtractNewsRequest(BaseModel):
     document_id: UUID
+    force: bool = False
 
 
 class NewsChatSource(BaseModel):
@@ -255,7 +256,7 @@ async def extract_news(
         raise HTTPException(404, "That newspaper was not found in your account.")
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for OCR to finish before asking the AI editorial desk to find the news.")
-    if document.news_stories is not None:
+    if document.news_stories is not None and not payload.force:
         return {**document.news_stories, "cached": True}
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for intelligent news extraction.")
