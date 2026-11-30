@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
+import { useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
+  Menu,
+  X,
   AudioLines,
   BookOpenText,
   FileScan,
@@ -43,21 +46,33 @@ const languageWords = ["বাংলা", "हिन्दी", "ଓଡ଼ିଆ
 
 export default function LandingPage() {
   const reduceMotion = useReducedMotion();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   return (
     <div className="public-page public-page--cinematic">
       <LanguageSplash autoDismiss />
-      <header className="cinematic-nav">
+      <header className={`cinematic-nav ${mobileNavOpen ? "cinematic-nav--open" : ""}`}>
         <Link href="/" className="cinematic-brand" aria-label="Bharat Voice home">
           <span className="cinematic-brand-mark"><AudioLines size={21} strokeWidth={2.1} /></span>
           <span className="cinematic-brand-type">bharat<span>voice</span><small>NEWS, IN YOUR LANGUAGE</small></span>
         </Link>
-        <nav className="cinematic-nav-links" aria-label="Main navigation">
-          <a href="#how-it-works">How it works</a>
-          <a href="#languages">Language inclusion</a>
-          <a href="#about">Our idea</a>
+        <nav className="cinematic-nav-links" id="public-navigation" aria-label="Main navigation">
+          <a href="#how-it-works" onClick={() => setMobileNavOpen(false)}>How it works</a>
+          <a href="#languages" onClick={() => setMobileNavOpen(false)}>Language inclusion</a>
+          <a href="#about" onClick={() => setMobileNavOpen(false)}>Our idea</a>
+          <Link className="cinematic-nav-mobile-cta" href="/login" onClick={() => setMobileNavOpen(false)}>Enter workspace <ArrowRight size={15} /></Link>
         </nav>
         <Link className="cinematic-nav-cta" href="/login">Enter workspace <ArrowRight size={15} /></Link>
+        <button
+          type="button"
+          className="cinematic-menu-toggle"
+          aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileNavOpen}
+          aria-controls="public-navigation"
+          onClick={() => setMobileNavOpen((open) => !open)}
+        >
+          {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
+        </button>
       </header>
 
       <main>
