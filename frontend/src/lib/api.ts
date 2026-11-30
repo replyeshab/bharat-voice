@@ -75,6 +75,7 @@ export type LanguageCapability = {
   note?: string;
   quality?: "validated" | "experimental" | "research";
   modes?: Array<"local" | "enhanced" | "scene">;
+  supported_modes?: Array<"local" | "enhanced" | "scene">;
 };
 export type LanguageRecord = {
   code: string;
