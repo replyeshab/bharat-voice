@@ -342,7 +342,6 @@ function ReaderContent() {
       <audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={()=>setSpeaking(true)} onPause={()=>setSpeaking(false)} onEnded={()=>setSpeaking(false)} onError={()=>{setSpeaking(false);setError("The generated audio could not be decoded by this browser. Try generating it again.");}} style={{width:"100%"}}>Your browser does not support audio playback.</audio>
     </div>}
   </>;
-;
 }
 
 export default function ReaderPage() {
