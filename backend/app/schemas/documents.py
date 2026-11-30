@@ -42,8 +42,9 @@ class TranslationHistoryItem(BaseModel):
     provider: str
     created_at: datetime
 class SummarizeRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=12000)
+    text: str = Field(min_length=1, max_length=100000)
     max_sentences: int = Field(default=3, ge=1, le=5)
+    output_language: str | None = Field(default=None, min_length=2, max_length=40)
 class SummarizeResponse(BaseModel):
     summary: str
     method: str
