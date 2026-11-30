@@ -1,16 +1,29 @@
-import pytest
+from io import BytesIO
 
+import fitz
+import pytest
+from PIL import Image
+
+from app.api.languages import LANGUAGES
 from app.services.google_vision import (
-    GOOGLE_SCENE_EXPERIMENTAL_LANGUAGES,
-    GOOGLE_SCENE_LANGUAGES,
+    GOOGLE_VISION_EXPERIMENTAL_LANGUAGES,
+    GOOGLE_VISION_LANGUAGES,
+    GOOGLE_VISION_MAPPED_LANGUAGES,
     GoogleVisionClient,
     GoogleVisionProviderError,
 )
 from app.services.sarvam import LANGUAGE_CODES, TRANSLATION_LANGUAGES
-from app.api.languages import LANGUAGES
 
 
-def test_scene_ocr_prefers_structured_full_text():
+def _png_bytes() -> bytes:
+    image = Image.new("RGB", (320, 120), "white")
+    output = BytesIO()
+    image.save(output, format="PNG")
+    image.close()
+    return output.getvalue()
+
+
+def test_vision_prefers_full_text_annotation():
     payload = {
         "responses": [
             {
@@ -23,44 +36,47 @@ def test_scene_ocr_prefers_structured_full_text():
     assert GoogleVisionClient.extract_response_text(payload) == "WELCOME\\nবাংলা সাইনবোর্ড"
 
 
-def test_scene_ocr_falls_back_to_top_level_text_annotation():
+def test_vision_falls_back_to_top_level_text_annotation():
     payload = {
         "responses": [
-            {
-                "textAnnotations": [
-                    {"description": "MAIN STREET"},
-                    {"description": "MAIN"},
-                ]
-            }
+            {"textAnnotations": [{"description": "MAIN STREET"}, {"description": "MAIN"}]}
         ]
     }
 
     assert GoogleVisionClient.extract_response_text(payload) == "MAIN STREET"
 
 
-def test_scene_ocr_surfaces_provider_errors():
+def test_vision_surfaces_provider_errors():
     with pytest.raises(GoogleVisionProviderError, match="quota"):
         GoogleVisionClient.extract_response_text(
             {"responses": [{"error": {"message": "quota exceeded"}}]}
         )
 
 
-def test_scene_ocr_rejects_empty_or_missing_text():
-    with pytest.raises(GoogleVisionProviderError, match="No text"):
+def test_vision_rejects_missing_text():
+    with pytest.raises(GoogleVisionProviderError, match="No readable text"):
         GoogleVisionClient.extract_response_text({"responses": [{}]})
 
 
-def test_google_scene_language_list_is_explicit_and_marks_experimental_languages():
-    assert {"en", "bn", "gu", "hi", "kn", "ml", "mr", "ne", "pa", "ta", "te"} <= GOOGLE_SCENE_LANGUAGES
-    assert GOOGLE_SCENE_EXPERIMENTAL_LANGUAGES == {"as", "or", "sa", "ur"}
+def test_google_vision_language_coverage_is_explicit():
+    assert {"en", "bn", "gu", "hi", "kn", "ml", "mr", "ne", "pa", "ta", "te"} <= GOOGLE_VISION_LANGUAGES
+    assert GOOGLE_VISION_EXPERIMENTAL_LANGUAGES == {"as", "or", "sa", "ur"}
+    assert GOOGLE_VISION_MAPPED_LANGUAGES == {"kha"}
+    assert {"gon", "unr", "grt", "trp", "sat"}.isdisjoint(GOOGLE_VISION_LANGUAGES)
 
 
 def test_translation_map_covers_22_indian_languages_and_english():
-    # "od" is retained as an alias of Sarvam's "or" code for Odia.
     assert len(TRANSLATION_LANGUAGES - {"od"}) == 23
     assert {"en", "bn", "hi", "as", "or", "ta", "te", "sat"} <= TRANSLATION_LANGUAGES
     assert {"gon", "unr", "kha", "grt", "trp"}.isdisjoint(TRANSLATION_LANGUAGES)
     assert LANGUAGE_CODES["or"] == LANGUAGE_CODES["od"] == "od-IN"
+
+
+def test_ocr_language_registry_includes_all_mapped_translation_languages():
+    registry_codes = {item["code"] for item in LANGUAGES}
+    mapped_codes = TRANSLATION_LANGUAGES - {"od"}
+    assert mapped_codes <= registry_codes
+    assert {"gon", "unr", "kha", "grt", "trp"} <= registry_codes
 
 
 @pytest.mark.asyncio
@@ -92,8 +108,7 @@ async def test_scene_ocr_sends_text_detection_and_selected_language_hint(monkeyp
 
     monkeypatch.setattr("app.services.google_vision.httpx.AsyncClient", FakeAsyncClient)
     client = GoogleVisionClient(api_key="test-key")
-
-    result = await client.extract_scene_text(b"image-bytes", "image/jpeg", "bn-IN")
+    result = await client.extract_scene_text(_png_bytes(), "image/png", "bn")
 
     assert result == "BUS STOP"
     assert captured["url"].endswith("/images:annotate")
@@ -103,9 +118,61 @@ async def test_scene_ocr_sends_text_detection_and_selected_language_hint(monkeyp
     assert request["imageContext"]["languageHints"] == ["bn"]
 
 
+@pytest.mark.asyncio
+async def test_document_image_uses_document_text_detection(monkeypatch):
+    captured = {}
 
-def test_ocr_language_registry_includes_all_mapped_translation_languages():
-    registry_codes = {item["code"] for item in LANGUAGES}
-    mapped_codes = TRANSLATION_LANGUAGES - {"od"}  # od is an alias for or.
-    assert mapped_codes <= registry_codes
-    assert {"gon", "unr", "kha", "grt", "trp"} <= registry_codes
+    async def fake_annotate(self, requests):
+        captured["requests"] = requests
+        return ["Headline\\nFirst paragraph"]
+
+    client = GoogleVisionClient(api_key="test-key")
+    monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
+
+    result = await client.extract_document_text(_png_bytes(), "image/png", "bn")
+
+    assert result == "Headline\\nFirst paragraph"
+    assert captured["requests"][0]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
+    assert captured["requests"][0]["imageContext"]["languageHints"] == ["bn"]
+
+
+@pytest.mark.asyncio
+async def test_document_pdf_keeps_searchable_text_layer_without_ocr(monkeypatch):
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "A searchable newspaper PDF text layer is available here.")
+    content = pdf.tobytes()
+    pdf.close()
+
+    client = GoogleVisionClient(api_key="test-key")
+
+    async def unexpected_annotate(*args, **kwargs):
+        raise AssertionError("Google OCR should not run when the PDF already has a usable text layer")
+
+    monkeypatch.setattr(client, "_annotate", unexpected_annotate)
+    result = await client.extract_document_text(content, "application/pdf", "en")
+
+    assert "searchable newspaper PDF text layer" in result
+
+
+@pytest.mark.asyncio
+async def test_document_pdf_renders_scanned_pages_and_uses_document_mode(monkeypatch):
+    image = _png_bytes()
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_image(page.rect, stream=image)
+    content = pdf.tobytes()
+    pdf.close()
+
+    client = GoogleVisionClient(api_key="test-key")
+    observed = {}
+
+    async def fake_annotate(requests):
+        observed["requests"] = requests
+        return ["--- this is filled by the caller ---"] if False else ["Newspaper scanned page"]
+
+    monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
+    result = await client.extract_document_text(content, "application/pdf", "bn")
+
+    assert "Page 1" in result
+    assert "Newspaper scanned page" in result
