@@ -205,8 +205,8 @@ async def text_to_speech(
     language = payload.get("language", "en")
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(422, "text is required")
-    if len(text) > 2500:
-        raise HTTPException(413, "Text exceeds Sarvam Bulbul's 2,500-character limit")
+    if len(text) > 30000:
+        raise HTTPException(413, "Text exceeds the 30,000-character read-aloud limit")
     try:
         audio = await SarvamClient().text_to_speech(text, str(language))
     except (SarvamNotConfigured, SarvamProviderError) as exc:
