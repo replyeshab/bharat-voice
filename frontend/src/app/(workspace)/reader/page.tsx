@@ -280,8 +280,8 @@ function ReaderContent() {
   return <>
     <PageTitle
       eyebrow="AI NEWS DESK"
-      title="Only the news. Not the ads."
-      subtitle="BharatVoice reads the page like an editor: identifies real stories, filters promotions and newspaper clutter, groups related fragments, then creates a clean spoken news brief."
+      title="Your newspaper, understood."
+      subtitle="After OCR, BharatVoice uses an LLM editorial desk to find the news, keep ads in a separate short directory, translate the brief into your preferred language and read the selected story aloud."
       action={<StatusPill tone="info">LLM editorial desk</StatusPill>}
     />
     {documentId && <div className="alert alert-info" style={{marginBottom:14}}>
@@ -294,7 +294,7 @@ function ReaderContent() {
       <div className="section-head">
         <div>
           <h2 style={{margin:"0 0 6px"}}>The AI editorial desk</h2>
-          <p style={{margin:0}}>It excludes advertisements, sponsored content, classifieds, weather widgets, stock tickers, mastheads and page furniture. It also tries to join article fragments without merging unrelated stories.</p>
+          <p style={{margin:0}}>It separates reported news from commercial ads. News gets a clear summary and narration; advertisements are counted and described briefly, with company and contact details where the OCR actually contains them. Weather, stock widgets and page furniture are omitted.</p>
         </div>
         <StatusPill tone={newsDeskState==="ready"?"success":newsDeskState==="failed"?"danger":"neutral"}>
           {newsDeskState==="loading"?"Analysing page":newsDeskState==="ready"?"Editorial pass complete":newsDeskState==="failed"?"Needs retry":"Not analysed"}
@@ -308,14 +308,14 @@ function ReaderContent() {
         {newsDeskResult?.cached && <StatusPill tone="success">Cached · no new model calls</StatusPill>}
       </div>
       <p className="field-help" style={{marginTop:10}}>
-        This uses Sarvam LLM credits. One pass can make up to 9 model calls for 8 text segments. The result is cached for this upload; rerunning it makes new calls. AI filtering can still miss a story or misclassify a promotion, so source excerpts remain available.
+        The editorial pass starts automatically when OCR completes. It uses Sarvam LLM credits (up to 9 extraction/consolidation calls plus one preferred-language brief translation). Results are cached per upload. A rerun makes fresh calls. OCR or the LLM can still miss text or misclassify content, so source excerpts remain available.
       </p>
     </section>
 
     {newsDeskResult && newsDeskResult.stories.length===0 && <section className="card" style={{padding:18,marginBottom:16}}>
-      <h2 style={{marginTop:0}}>No verified news stories found</h2>
+      <h2 style={{marginTop:0}}>No verifiable news stories found</h2>
       <p>{newsDeskResult.message}</p>
-      <p className="field-help">This can happen when a page is mostly advertisements, OCR is fragmented, or the article text did not contain a verifiable source excerpt.</p>
+      <p className="field-help">Advertisements, when detected, are still listed separately below. A page may be mostly ads or have OCR that is too fragmented to support a reliable story.</p>
     </section>}
 
     {newsDeskResult && newsDeskResult.stories.length>0 && <>
@@ -324,7 +324,7 @@ function ReaderContent() {
           <h2 style={{margin:"0 0 4px"}}>Today's news desk</h2>
           <p style={{margin:0}}>{newsDeskResult.stories.length} stories identified · {newsDeskResult.segments_reviewed??"—"} page-text segments reviewed</p>
         </div>
-        <StatusPill tone="success">Ads and clutter filtered</StatusPill>
+        <StatusPill tone="success">News and ads separated</StatusPill>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:12,marginBottom:16}}>
         {newsDeskResult.stories.map((story,index)=><button
