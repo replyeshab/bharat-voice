@@ -30,7 +30,8 @@ GOOGLE_SCENE_MODES = {"scene"}
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_PDF_PAGES = 30
 PDF_RENDER_SCALE = 3.0
-VISION_BATCH_SIZE = 8
+VISION_BATCH_SIZE = 1
+MAX_VISION_IMAGE_BYTES = 6_000_000
 
 
 class GoogleVisionNotConfigured(RuntimeError):
@@ -99,6 +100,34 @@ class GoogleVisionClient:
         )
 
     @staticmethod
+    def _encode_jpeg(image: Image.Image) -> bytes:
+        """Keep one base64 image small enough for Vision's 10 MB JSON request cap."""
+        working = image.convert("RGB")
+        qualities = (96, 94, 92, 90, 88, 86)
+        while True:
+            for quality in qualities:
+                output = io.BytesIO()
+                working.save(
+                    output,
+                    format="JPEG",
+                    quality=quality,
+                    optimize=True,
+                    progressive=True,
+                )
+                encoded = output.getvalue()
+                if len(encoded) <= MAX_VISION_IMAGE_BYTES:
+                    return encoded
+            width, height = working.size
+            if min(width, height) <= 1200:
+                raise GoogleVisionProviderError(
+                    "This image is too large for a safe Vision request. Crop the text area or upload a smaller image."
+                )
+            working = working.resize(
+                (max(1, round(width * 0.88)), max(1, round(height * 0.88))),
+                Image.Resampling.LANCZOS,
+            )
+
+    @staticmethod
     def _image_bytes(content: bytes, content_type: str) -> tuple[bytes, str]:
         if not content:
             raise GoogleVisionProviderError("The uploaded image is empty.")
@@ -117,13 +146,14 @@ class GoogleVisionClient:
                     image = Image.alpha_composite(background, rgba).convert("RGB")
                 else:
                     image = image.convert("RGB")
-                output = io.BytesIO()
-                # Keep PNG lossless; normalize JPEG/WEBP after applying EXIF orientation.
                 if content_type == "image/png":
+                    output = io.BytesIO()
                     image.save(output, format="PNG", optimize=True)
-                    return output.getvalue(), "image/png"
-                image.save(output, format="JPEG", quality=96, optimize=True, progressive=True)
-                return output.getvalue(), "image/jpeg"
+                    lossless = output.getvalue()
+                    if len(lossless) <= MAX_VISION_IMAGE_BYTES:
+                        return lossless, "image/png"
+                # JPEG normalization prevents base64 JSON requests from exceeding 10 MB.
+                return GoogleVisionClient._encode_jpeg(image), "image/jpeg"
         except GoogleVisionProviderError:
             raise
         except (OSError, ValueError) as exc:
@@ -290,16 +320,15 @@ class GoogleVisionClient:
                             f"PDF page {page_index + 1} is too large to render safely."
                         )
                     with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
-                        image = rendered.convert("RGB")
-                        optimized = io.BytesIO()
-                        image.save(optimized, format="JPEG", quality=96, optimize=True)
-                        page_images.append((page_index, optimized.getvalue()))
+                        page_images.append(
+                            (page_index, self._encode_jpeg(rendered.convert("RGB")))
+                        )
         except GoogleVisionProviderError:
             raise
         except (fitz.FileDataError, RuntimeError, ValueError, OSError) as exc:
             raise GoogleVisionProviderError("The uploaded PDF could not be rendered for OCR.") from exc
 
-        # Vision accepts batches of up to 16 image annotations; smaller batches keep requests bounded.
+        # Keep one image per JSON request to stay well below Vision's 10 MB JSON body limit.
         for offset in range(0, len(page_images), VISION_BATCH_SIZE):
             batch = page_images[offset : offset + VISION_BATCH_SIZE]
             requests = [
