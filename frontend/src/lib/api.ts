@@ -74,6 +74,7 @@ export type LanguageCapability = {
   provider: string | null;
   note?: string;
   quality?: "validated" | "experimental" | "research";
+  modes?: Array<"local" | "enhanced" | "scene">;
 };
 export type LanguageRecord = {
   code: string;
