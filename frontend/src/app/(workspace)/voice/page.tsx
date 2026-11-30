@@ -375,7 +375,7 @@ export default function VoicePage() {
           </select>
           <small>{speechMode === "translate" ? "Saaras will translate supported speech into English. English audio playback is available." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are available for this language." : "Saaras transcription is available, but Bulbul does not provide a voice for this language. Bharat Voice will try your device's installed voice."}</small>
           <label className="form-label" htmlFor="speech-mode">Voice result</label>
-          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => setSpeechMode(event.target.value as "transcribe" | "translate")}>
+          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
             <option value="translate">Translate spoken language into English</option>
           </select>
