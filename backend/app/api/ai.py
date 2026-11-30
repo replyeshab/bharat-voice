@@ -558,16 +558,17 @@ async def speech_translate(
             raise HTTPException(422, "No speech was recognised. Please try recording again.")
 
         detected_code = recognition.get("language_code")
-        if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
-            source = SarvamClient.normalize_language(str(detected_code))
-        elif auto_detect:
-            prediction = await client.detect_language(transcript)
-            if prediction is None:
-                raise HTTPException(
-                    422,
-                    "Speech was transcribed, but its language could not be identified reliably. Select the spoken language manually and retry.",
-                )
-            source = prediction[0]
+        if auto_detect:
+            if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
+                source = SarvamClient.normalize_language(str(detected_code))
+            else:
+                prediction = await client.detect_language(transcript)
+                if prediction is None:
+                    raise HTTPException(
+                        422,
+                        "Speech was transcribed, but its language could not be identified reliably. Select the spoken language manually and retry.",
+                    )
+                source = prediction[0]
 
         if source == "unknown" or source not in TRANSLATION_LANGUAGES:
             raise HTTPException(
