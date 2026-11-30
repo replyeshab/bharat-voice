@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     s3_use_path_style: bool = True
     sarvam_api_key: str | None = None
     sarvam_api_base_url: str = "https://api.sarvam.ai"
+    google_cloud_vision_api_key: str | None = None
     sarvam_chat_model: str = "sarvam-105b"
     tesseract_cmd: str = "/usr/bin/tesseract"
     resend_api_key: str | None = None
@@ -66,6 +67,10 @@ class Settings(BaseSettings):
     @property
     def sarvam_ready(self) -> bool:
         return bool(self.sarvam_api_key)
+
+    @property
+    def google_vision_ready(self) -> bool:
+        return bool(self.google_cloud_vision_api_key)
 
     @property
     def password_reset_email_ready(self) -> bool:
