@@ -79,16 +79,16 @@ function ReaderContent() {
     } finally {setBusy(false)}
   }
 
-  function speak(){
-    if(!translated){setError("Translate some text before listening.");return;}
+  function speak(text: string, language: string){
+    if(!text.trim()){setError("There is no text to read yet.");return;}
     if(!("speechSynthesis" in window)){setError("Speech synthesis is not available in this browser.");return;}
     if(speaking){window.speechSynthesis.cancel();setSpeaking(false);return;}
-    const spokenText=playbackMode==="spell"?spellOutForSpeech(translated,target):translated;
+    const spokenText=playbackMode==="spell"?spellOutForSpeech(text,language):text;
     const utterance=new SpeechSynthesisUtterance(spokenText);
-    utterance.lang=target;
+    utterance.lang=language;
     utterance.rate=playbackMode==="spell"?0.78:1;
-    const voice=window.speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith(target.toLowerCase()));
-    if(!voice){setError(`No installed speech voice was found for ${languageOptions.find(l=>l.code===target)?.name??target}. Install or select a voice for this language in your operating system.`);return;}
+    const voice=window.speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith(language.toLowerCase()));
+    if(!voice){setError(`No installed speech voice was found for ${languageOptions.find(l=>l.code===language)?.name??language}. Install or select a voice for this language in your operating system.`);return;}
     utterance.voice=voice;
     utterance.onend=()=>setSpeaking(false);
     utterance.onerror=()=>{setSpeaking(false);setError("The installed voice could not play this text. Try a different voice or reading style.");};
@@ -115,12 +115,12 @@ function ReaderContent() {
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Original text</strong><br/><small>Editable OCR output · Review before translating</small></div><StatusPill tone={sourceText?"success":"neutral"}>{sourceText?"Text ready":"Awaiting text"}</StatusPill></div>
         <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>setSourceText(e.target.value)}/>
-        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
+        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>speak(sourceText,source)} disabled={!sourceText}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Listen to original"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
       </section>
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Translated text</strong><br/><small>{languageOptions.find(l=>l.code===target)?.native} · {languageOptions.find(l=>l.code===target)?.name}</small></div><StatusPill tone={translated?"success":"warning"}>{translated?"Translation ready":"Not translated"}</StatusPill></div>
         {translated?<div className="reader-content">{translated}</div>:<div className="reader-empty"><ScanText size={25}/><strong>Your translated story will appear here.</strong><p>Choose a supported source and target language to translate.</p></div>}
-        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");if(speaking){window.speechSynthesis.cancel();setSpeaking(false);}}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={speak} disabled={!translated}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Listen"}</button></div>
+        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");if(speaking){window.speechSynthesis.cancel();setSpeaking(false);}}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={()=>speak(translated,target)} disabled={!translated}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Listen"}</button></div>
       </section>
     </div>
     {translated && <div className="field-help" style={{marginTop:12}}>Machine translation can miss context, dialect and named entities. Review names, places and numbers against the source before sharing or acting on the information.</div>}
