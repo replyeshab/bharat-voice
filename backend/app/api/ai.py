@@ -504,6 +504,85 @@ async def speech_to_text(
         raise _provider_http_error(exc) from exc
 
 
+@router.post("/speech-translate")
+async def speech_translate(
+    file: UploadFile = File(...),
+    source_language: str = Form(default="unknown"),
+    target_language: str = Form(...),
+    user: User = Depends(get_current_user),
+):
+    """Transcribe speech with optional language auto-detection, then translate to any configured target."""
+    audio = await file.read(15 * 1024 * 1024 + 1)
+    if len(audio) > 15 * 1024 * 1024:
+        raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
+    if not audio:
+        raise HTTPException(422, "Audio file is empty")
+
+    try:
+        target = SarvamClient.normalize_language(target_language)
+        if target not in TRANSLATION_LANGUAGES:
+            raise HTTPException(422, f"Translation is not configured for '{target_language}'")
+        requested_source = source_language.strip().lower()
+        auto_detect = requested_source in {"", "auto", "unknown"}
+        if not auto_detect:
+            source = SarvamClient.normalize_language(requested_source)
+            if source not in SPEECH_LANGUAGES or source not in TRANSLATION_LANGUAGES:
+                raise HTTPException(422, f"Speech translation is not configured for '{source_language}'")
+            speech_code = LANGUAGE_CODES[source]
+        else:
+            source = "unknown"
+            speech_code = "unknown"
+
+        client = SarvamClient()
+        recognition = await client.speech_to_text(
+            file.filename or "bharat-voice-translation",
+            file.content_type or "application/octet-stream",
+            audio,
+            speech_code,
+            "transcribe",
+        )
+        transcript = recognition.get("transcript", "").strip()
+        if not transcript:
+            raise HTTPException(422, "No speech was recognised. Please try recording again.")
+
+        detected_code = recognition.get("language_code")
+        if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
+            source = SarvamClient.normalize_language(str(detected_code))
+        elif auto_detect:
+            prediction = await client.detect_language(transcript)
+            if prediction is None:
+                raise HTTPException(
+                    422,
+                    "Speech was transcribed, but its language could not be identified reliably. Select the spoken language manually and retry.",
+                )
+            source = prediction[0]
+
+        if source == "unknown" or source not in TRANSLATION_LANGUAGES:
+            raise HTTPException(
+                422,
+                "The detected spoken language is not available for translation. Select the source language manually and retry.",
+            )
+
+        translated_text = transcript if source == target else await client.translate(
+            transcript,
+            source,
+            target,
+        )
+        return {
+            "transcript": transcript,
+            "translated_text": translated_text,
+            "source_language": source,
+            "target_language": target,
+            "language_probability": recognition.get("language_probability"),
+            "provider": "Sarvam Saaras v4 + Sarvam Translate",
+            "auto_detected": auto_detect,
+        }
+    except HTTPException:
+        raise
+    except (SarvamNotConfigured, SarvamProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+
+
 @router.post("/text-to-speech")
 async def text_to_speech(
     payload: dict,
