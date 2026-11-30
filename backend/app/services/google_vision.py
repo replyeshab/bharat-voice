@@ -334,11 +334,11 @@ class GoogleVisionClient:
             raise GoogleVisionProviderError("The uploaded PDF could not be rendered for OCR.") from exc
 
         pages = [
-            f"--- Page {index + 1} ---\\n{value}" if len(page_results) > 1 else value
+            f"--- Page {index + 1} ---\n{value}" if len(page_results) > 1 else value
             for index, value in enumerate(page_results)
             if value
         ]
-        result = _clean_text("\\n\\n".join(pages))
+        result = _clean_text("\n\n".join(pages))
         if not result:
             raise GoogleVisionProviderError(
                 "No readable text was found in the PDF. Try a sharper scan or upload individual page images."
