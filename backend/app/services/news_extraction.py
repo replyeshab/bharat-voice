@@ -26,11 +26,11 @@ SECTIONS = {
 
 def _normalise(value: str) -> str:
     value = unicodedata.normalize("NFC", value or "")
-    return re.sub(r"\\s+", " ", value).strip().casefold()
+    return re.sub(r"\s+", " ", value).strip().casefold()
 
 
 def split_segments(text: str, max_chars: int = 5600) -> list[dict[str, Any]]:
-    marker = re.compile(r"---\\s*Page\\s+(\\d+)\\s*---", re.IGNORECASE)
+    marker = re.compile(r"---\s*Page\s+(\d+)\s*---", re.IGNORECASE)
     parts = marker.split(text or "")
     pages: list[tuple[int | None, str]] = []
     if len(parts) == 1:
@@ -47,7 +47,7 @@ def split_segments(text: str, max_chars: int = 5600) -> list[dict[str, Any]]:
 
     result: list[dict[str, Any]] = []
     for page, page_text in pages:
-        paragraphs = [p.strip() for p in re.split(r"\\n\\s*\\n", page_text) if p.strip()]
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", page_text) if p.strip()]
         if not paragraphs and page_text.strip():
             paragraphs = [page_text.strip()]
         current: list[str] = []
@@ -59,12 +59,12 @@ def split_segments(text: str, max_chars: int = 5600) -> list[dict[str, Any]]:
                 result.append({
                     "segment_id": len(result) + 1,
                     "page_number": page,
-                    "text": "\\n\\n".join(current),
+                    "text": "\n\n".join(current),
                 })
             current, current_len = [], 0
 
         for paragraph in paragraphs:
-            sentences = re.split(r"(?<=[।.!?])\\s+", paragraph)
+            sentences = re.split(r"(?<=[।.!?])\s+", paragraph)
             for sentence in sentences:
                 sentence = sentence.strip()
                 if not sentence:
@@ -91,8 +91,6 @@ def split_segments(text: str, max_chars: int = 5600) -> list[dict[str, Any]]:
 
 def _parse_json(raw: str) -> dict[str, Any]:
     value = raw.strip()
-    value = re.sub(r"^\`\`\`(?:json)?\\s*", "", value, flags=re.IGNORECASE)
-    value = re.sub(r"\\s*\`\`\`$", "", value)
     start, end = value.find("{"), value.rfind("}")
     if start < 0 or end < start:
         raise SarvamProviderError("The editorial model returned no structured story data.")
@@ -174,16 +172,16 @@ def _segment_messages(segment: dict[str, Any], language_name: str) -> list[dict[
         f"Write all story fields in {language_name}. Return only valid JSON."
     )
     user = (
-        f"Page: {segment['page_number'] if segment['page_number'] else 'unknown'}.\\n"
-        "Return JSON with key stories. Extract at most 8 genuine stories. If none, return an empty array.\\n"
+        f"Page: {segment['page_number'] if segment['page_number'] else 'unknown'}.\n"
+        "Return JSON with key stories. Extract at most 8 genuine stories. If none, return an empty array.\n"
         "Each story must contain headline, section, article_text, summary, narration, key_points, people, "
         "places, dates_and_figures and evidence_quotes. Section must be one of: local, national, politics, "
-        "world, business, economy, sports, education, health, science, technology, environment, crime, culture, other.\\n"
+        "world, business, economy, sports, education, health, science, technology, environment, crime, culture, other.\n"
         "Summary: 1-2 factual sentences. Narration: a natural 45-75 second spoken news brief, without a greeting, "
         "filler or invented background. Article text may fix OCR ordering only where the connection is clear. "
         "Evidence quotes: 1-3 verbatim excerpts copied from this segment, each at least 24 characters. "
-        "Never invent a quotation; omit any candidate without source evidence.\\n\\n"
-        f"<ocr_segment>\\n{segment['text']}\\n</ocr_segment>"
+        "Never invent a quotation; omit any candidate without source evidence.\n\n"
+        f"<ocr_segment>\n{segment['text']}\n</ocr_segment>"
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
@@ -261,7 +259,7 @@ async def extract_news_stories(
                 "Return JSON with key stories. Every story must contain headline, section, article_text, summary, "
                 "narration, key_points, people, places, dates_and_figures and candidate_ids. Candidate IDs must "
                 "refer only to the supplied IDs. Keep at most 12 distinct stories, ordered by editorial importance. "
-                "If no news remains, return an empty array.\\n\\nCandidates:\\n"
+                "If no news remains, return an empty array.\n\nCandidates:\n"
                 + json.dumps(compact, ensure_ascii=False)
             ),
         },
