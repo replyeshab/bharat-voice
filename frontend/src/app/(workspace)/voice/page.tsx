@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { ApiError, api, apiBlob } from "@/lib/api";
+import { spellOutForSpeech } from "@/lib/speech";
 
 const speechLanguages = [
   { code: "en-IN", name: "English (India)", native: "English", tts: true },
@@ -66,6 +67,7 @@ type BrowserRecognitionConstructor = new () => BrowserRecognition;
 export default function VoicePage() {
   const [language, setLanguage] = useState("en-IN");
   const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("transcribe");
+  const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -289,9 +291,29 @@ export default function VoicePage() {
   async function readAloud() {
     if (!transcript.trim()) return;
     setError("");
-    setNotice("Preparing audio…");
+    setNotice("");
     setAudioUrl("");
     const outputLanguage = speechMode === "translate" ? "en" : language;
+
+    if (playbackMode === "spell") {
+      if (!("speechSynthesis" in window)) {
+        setError("This browser does not support character-by-character speech playback.");
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const spelling = spellOutForSpeech(transcript, outputLanguage);
+      const utterance = new SpeechSynthesisUtterance(spelling);
+      utterance.lang = outputLanguage;
+      utterance.rate = 0.78;
+      utterance.onend = () => setNotice("Character-by-character playback complete.");
+      utterance.onerror = () => setError("The installed browser voice could not spell this script. Try another voice or language.");
+      window.speechSynthesis.speak(utterance);
+      setProvider("Browser speech voice · spelling mode");
+      setNotice("Spelling text character by character with your device's voice. Pronunciation depends on the installed voice.");
+      return;
+    }
+
+    setNotice("Preparing audio…");
     try {
       const audioBlob = await apiBlob("/ai/text-to-speech", {
         method: "POST",
@@ -302,14 +324,12 @@ export default function VoicePage() {
       setNotice("Audio is ready. Press play below to listen.");
       setProvider("Sarvam Bulbul v3");
     } catch (caught) {
-      // Bulbul TTS covers a smaller set than Saaras STT; use a device voice when available.
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(transcript);
         utterance.lang = outputLanguage;
         utterance.onend = () => setNotice("Playback complete.");
         utterance.onerror = () => setError("Your browser could not play this speech. Check its installed language voices.");
-        // Let the browser choose its default voice when the voice list has not loaded yet.
         window.speechSynthesis.speak(utterance);
         setNotice("Playing with your browser's installed speech voice. Availability depends on your device and selected language.");
         setProvider("Device speech voice");
@@ -391,6 +411,15 @@ export default function VoicePage() {
           rows={5}
         />
 
+        <div className="voice-language-control" style={{marginTop:12}}>
+          <label className="form-label" htmlFor="playback-mode">Reading style</label>
+          <select id="playback-mode" className="field" value={playbackMode} onChange={(event) => {setPlaybackMode(event.target.value as "natural"|"spell");setAudioUrl("");setError("");setNotice("");}}>
+            <option value="natural">Read naturally</option>
+            <option value="spell">Spell out character by character</option>
+          </select>
+          <small>{playbackMode === "spell" ? "English letters are spoken by name. Other scripts are separated into visible character clusters; pronunciation depends on your device voice." : "Read the transcript as normal sentences using the selected language."}</small>
+        </div>
+
         {recognizedCommand && (
           <div className="voice-command-detected" role="status">
             <div>
@@ -410,7 +439,7 @@ export default function VoicePage() {
         <div className="voice-action-row">
           <button className="btn btn-secondary" onClick={clearTranscript} disabled={listening || transcribing || (!transcript && !audioUrl)}>Clear</button>
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
-            <Volume2 size={15} /> Read transcript aloud
+            <Volume2 size={15} /> {playbackMode === "spell" ? "Spell transcript out" : "Read transcript aloud"}
           </button>
           <button className="btn btn-secondary" onClick={startBrowserRecognition} disabled={listening || transcribing}>
             Use browser microphone instead
