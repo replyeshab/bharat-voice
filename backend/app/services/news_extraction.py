@@ -194,7 +194,7 @@ async def extract_news_stories(
     segments = split_segments(document_text)
     if not segments:
         return {"stories": [], "message": "No readable page text was found."}
-    if len(segments) > 16:
+    if len(segments) > 8:
         raise SarvamProviderError(
             "This newspaper is too long for one editorial pass. Process fewer pages or select a smaller section."
         )
@@ -223,6 +223,8 @@ async def extract_news_stories(
     if not candidates:
         return {
             "stories": [],
+            "segments_reviewed": len(segments),
+            "candidate_stories_reviewed": 0,
             "message": "No verifiable news stories were identified. This page may contain mostly ads, non-news panels or fragmented OCR.",
         }
 
