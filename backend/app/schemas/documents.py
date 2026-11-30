@@ -7,6 +7,7 @@ class DocumentResponse(BaseModel):
     original_filename: str
     content_type: str
     size_bytes: int
+    ocr_mode: str
     status: str
     detected_language: str | None
     language_confidence: float | None
