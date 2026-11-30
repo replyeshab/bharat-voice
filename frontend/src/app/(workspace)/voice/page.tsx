@@ -672,6 +672,7 @@ export default function VoicePage() {
           {documents.map((item) => <option key={item.id} value={item.id}>{item.original_filename}</option>)}
         </select>
         <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
+        <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open this newspaper in the AI News Desk (filters ads)</button>
         <label className="form-label" htmlFor="news-chat-response-language" style={{marginTop:12}}>Answer language</label>
         <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
           {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
