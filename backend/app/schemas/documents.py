@@ -20,7 +20,8 @@ class JobResponse(BaseModel):
     attempts: int
     error_message: str | None
 class TranslateRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=12000)
+    # OCR stores up to 100,000 characters; the Sarvam client splits this into <=1,900-char requests.
+    text: str = Field(min_length=1, max_length=100000)
     source_language: str = Field(min_length=2, max_length=12)
     target_language: str = Field(min_length=2, max_length=12)
     document_id: UUID | None = None
