@@ -166,11 +166,14 @@ async def test_document_pdf_renders_scanned_pages_and_preserves_page_order(monke
     pdf.close()
 
     client = GoogleVisionClient(api_key="test-key")
-    observed = {}
+    observed = {"calls": 0}
 
     async def fake_annotate(self, requests):
+        assert len(requests) == 1
         observed["requests"] = requests
-        return ["Newspaper first page", "Newspaper second page"]
+        page_label = "first" if observed["calls"] == 0 else "second"
+        observed["calls"] += 1
+        return [f"Newspaper {page_label} page"]
 
     monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
     result = await client.extract_document_text(content, "application/pdf", "bn")
@@ -178,3 +181,4 @@ async def test_document_pdf_renders_scanned_pages_and_preserves_page_order(monke
     assert result.index("Page 1") < result.index("Newspaper first page")
     assert result.index("Page 2") < result.index("Newspaper second page")
     assert observed["requests"][0]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
+    assert observed["calls"] == 2
