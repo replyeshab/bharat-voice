@@ -36,6 +36,7 @@ async def upload_document(
     file: UploadFile = File(...),
     source_language: str = Form(default="en"),
     paid_ocr_consent: bool = Form(default=False),
+    ocr_mode: str = Form(default="local"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -53,15 +54,22 @@ async def upload_document(
             return _document_response(existing)
 
     filename = PurePath(file.filename or "upload").name[:255]
-    use_sarvam_vision = source_language == "sat"
+    if ocr_mode not in {"local", "enhanced"}:
+        raise HTTPException(422, "OCR mode must be 'local' or 'enhanced'.")
+
+    # Santali has no local Tesseract route in this project; it always uses Vision.
+    use_sarvam_vision = source_language == "sat" or ocr_mode == "enhanced"
     if use_sarvam_vision:
+        from app.services.sarvam import LANGUAGE_CODES
+        if source_language not in LANGUAGE_CODES:
+            raise HTTPException(422, "Enhanced OCR is not supported for this source language.")
         if not settings.sarvam_ready:
-            raise HTTPException(503, "Santali OCR requires SARVAM_API_KEY on the backend.")
+            raise HTTPException(503, "Enhanced OCR requires SARVAM_API_KEY on the backend.")
         if not paid_ocr_consent:
-            raise HTTPException(400, "Confirm the paid Sarvam Vision OCR charge before uploading Santali pages.")
+            raise HTTPException(400, "Confirm that enhanced OCR may use Sarvam Document AI credits before uploading.")
     else:
         if source_language not in TESSERACT_LANG:
-            raise HTTPException(422, "OCR is not configured for this source language")
+            raise HTTPException(422, "Local OCR is not configured for this source language")
         missing = required_ocr_packs(source_language) - available_ocr_languages()
         if missing:
             raise HTTPException(422, "OCR script packs missing: " + ", ".join(sorted(missing)))
@@ -103,10 +111,11 @@ async def upload_document(
     try:
         content = await storage.get(key)
         if use_sarvam_vision:
-            extracted = await SarvamClient().digitise_santali_document(
+            extracted = await SarvamClient().parse_document(
                 document.original_filename,
                 document.content_type,
                 content,
+                document.source_language,
             )
         else:
             extracted = await asyncio.to_thread(
