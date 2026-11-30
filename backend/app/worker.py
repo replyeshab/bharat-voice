@@ -1,4 +1,3 @@
-import asyncio
 from uuid import UUID
 
 from arq import Retry
@@ -8,8 +7,8 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.entities import Document, Job, ProcessingStatus
-from app.services.ocr import extract_text
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
+from app.services.google_vision import GoogleVisionClient
 from app.services.storage import StorageError, get_storage
 
 
@@ -37,7 +36,15 @@ async def run_ocr(ctx, document_id: str, user_id: str):
         await db.commit()
         try:
             content = await get_storage().get(document.storage_key)
-            text = await asyncio.to_thread(extract_text, content, document.content_type, document.source_language)
+            vision = GoogleVisionClient()
+            if document.ocr_mode == "scene":
+                text = await vision.extract_scene_text(
+                    content, document.content_type, document.source_language
+                )
+            else:
+                text = await vision.extract_document_text(
+                    content, document.content_type, document.source_language
+                )
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
             document.ocr_text = text[:100000]
