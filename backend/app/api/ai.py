@@ -257,7 +257,11 @@ async def extract_news(
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for OCR to finish before asking the AI editorial desk to analyse this newspaper.")
 
-    extraction_was_cached = document.news_stories is not None and not payload.force
+    extraction_was_cached = (
+        isinstance(document.news_stories, dict)
+        and document.news_stories.get("schema_version") == 2
+        and not payload.force
+    )
     if not extraction_was_cached:
         if not settings.sarvam_ready:
             raise HTTPException(503, "SARVAM_API_KEY is required for intelligent news and advertisement extraction.")
