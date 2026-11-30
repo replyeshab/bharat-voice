@@ -22,11 +22,35 @@ type NewsStory = {
   page_numbers: number[];
   source_quotes: string[];
 };
+type NewsAdvertisement = {
+  id: string;
+  ad_type: string;
+  advertiser: string | null;
+  product_or_service: string;
+  offer: string | null;
+  short_summary: string;
+  ad_text: string;
+  contact_details: { phone: string[]; email: string[]; website: string[]; address: string[] };
+  evidence_quotes: string[];
+  page_numbers: number[];
+};
+type LocalizedNews = {
+  stories: { id: string; headline: string; summary: string; narration: string; key_points: string[] }[];
+  advertisements: { id: string; short_summary: string }[];
+  target_language: string;
+};
 type NewsDeskResult = {
   stories: NewsStory[];
+  advertisements: NewsAdvertisement[];
+  ad_count: number;
+  ad_pages: number[];
   message: string;
   segments_reviewed?: number;
   candidate_stories_reviewed?: number;
+  candidate_ads_reviewed?: number;
+  localized?: LocalizedNews;
+  source_language?: string;
+  target_language?: string;
   cached?: boolean;
 };
 
@@ -50,27 +74,63 @@ function ReaderContent() {
   const [audioUrl,setAudioUrl]=useState("");
   const [audioKey,setAudioKey]=useState("");
   const audioRef=useRef<HTMLAudioElement|null>(null);
+  const autoExtractionDocumentRef=useRef<string|null>(null);
+  const autoExtractionStartedRef=useRef(false);
+  const [adTranslations,setAdTranslations]=useState<Record<string,string>>({});
+  const [adTranslationBusy,setAdTranslationBusy]=useState<Record<string,boolean>>({});
   const [playbackMode,setPlaybackMode]=useState<"natural"|"spell">("natural");
   const selectedStory = newsDeskResult?.stories.find(story=>story.id===selectedStoryId) ?? newsDeskResult?.stories[0] ?? null;
+  const selectedStoryTranslation = selectedStory
+    ? newsDeskResult?.localized?.stories.find(item=>item.id===selectedStory.id) ?? null
+    : null;
   const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
   useEffect(()=>{
     if(!documentId)return;
+    if(autoExtractionDocumentRef.current!==documentId){
+      autoExtractionDocumentRef.current=documentId;
+      autoExtractionStartedRef.current=false;
+      setDocument(null);
+      setSourceText("");
+      setNewsDeskResult(null);
+      setNewsDeskState("idle");
+      setSelectedStoryId("");
+      setAdTranslations({});
+      setTranslated("");
+    }
     let active=true;
     let terminal=false;
     const load=async()=>{
-      if (terminal) return;
-      try {
-        const result=await api<typeof document>("/documents/" + documentId);
-        if(active&&result){
-          setDocument(result);
-          if (result.ocr_text) setSourceText(current => current || result.ocr_text || "");
-          const detectedSource = result.detected_language || result.source_language || "en";
-          setSource(detectedSource);
-          setTarget(current => current === detectedSource ? (detectedSource === "en" ? "bn" : "en") : current);
-          if (result.status === "completed" || result.status === "failed") terminal = true;
+      if(terminal)return;
+      try{
+        const result=await api<typeof document>("/documents/"+documentId);
+        if(!active||!result)return;
+        setDocument(result);
+        if(result.ocr_text)setSourceText(current=>current||result.ocr_text||"");
+        const detectedSource=result.detected_language||result.source_language||"en";
+        setSource(detectedSource);
+        if(result.status==="completed"||result.status==="failed"){
+          terminal=true;
+          if(result.status==="completed"&&!autoExtractionStartedRef.current){
+            autoExtractionStartedRef.current=true;
+            setNewsDeskState("loading");
+            setError("");
+            void api<NewsDeskResult>("/ai/extract-news",{
+              method:"POST",
+              body:JSON.stringify({document_id:documentId,force:false}),
+            }).then(news=>{
+              if(!active)return;
+              setNewsDeskResult(news);
+              setSelectedStoryId(news.stories[0]?.id??"");
+              setNewsDeskState("ready");
+            }).catch(e=>{
+              if(!active)return;
+              setNewsDeskState("failed");
+              setError(e instanceof Error?e.message:"The AI editorial desk could not analyse this newspaper.");
+            });
+          }
         }
-      } catch(e) {
+      }catch(e){
         if(active)setError(e instanceof Error?e.message:"Could not load document");
       }
     };
@@ -96,6 +156,28 @@ function ReaderContent() {
     }catch(e){
       setNewsDeskState("failed");
       setError(e instanceof Error?e.message:"The AI editorial desk could not separate the news stories.");
+    }
+  }
+
+  async function translateAdvertisement(ad: NewsAdvertisement){
+    if(!canTranslate){setError("Choose a supported translation language different from the newspaper's original language.");return;}
+    setError("");
+    setAdTranslationBusy(current=>({...current,[ad.id]:true}));
+    try{
+      const result=await api<{translated_text:string}>("/ai/translate",{
+        method:"POST",
+        body:JSON.stringify({
+          text:ad.ad_text,
+          source_language:source,
+          target_language:target,
+          document_id:documentId??undefined,
+        }),
+      });
+      setAdTranslations(current=>({...current,[ad.id]:result.translated_text}));
+    }catch(e){
+      setError(e instanceof Error?e.message:"This advertisement could not be translated.");
+    }finally{
+      setAdTranslationBusy(current=>({...current,[ad.id]:false}));
     }
   }
 
