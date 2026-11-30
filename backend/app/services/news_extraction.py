@@ -286,9 +286,9 @@ async def extract_news_stories(
     segments = split_segments(document_text)
     if not segments:
         return {"stories": [], "advertisements": [], "ad_count": 0, "ad_pages": [], "message": "No readable page text was found."}
-    if len(segments) > 8:
+    if len(segments) > 24:
         raise SarvamProviderError(
-            "This AI editorial pass is capped at 8 text segments to control provider cost. Process fewer pages or select a smaller section."
+            "This AI editorial pass is capped at 24 text segments to control provider cost. Split the PDF or select a smaller section."
         )
 
     language_code = source_language.lower().split("-", 1)[0]
