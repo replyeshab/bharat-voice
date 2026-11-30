@@ -59,6 +59,7 @@ type NewsChatMessage = {
   content: string;
   sources?: NewsChatSource[];
   responseLanguage?: string;
+  languageNote?: string;
 };
 type NewsChatResult = {
   answer: string;
@@ -218,10 +219,16 @@ export default function VoicePage() {
         }),
       });
       const answerLanguage = result.response_language || responseLanguage;
+      const detectedCode = detectedLanguage?.toLowerCase().split("-", 1)[0];
+      const languageName = (code: string) =>
+        speechLanguages.find((item) => item.code.toLowerCase().startsWith(code))?.name ?? code;
+      const languageNote = detectedCode && detectedCode !== answerLanguage
+        ? `Your speech was detected as ${languageName(detectedCode)}. The conversation model does not yet support replies in that language, so this answer is in ${languageName(answerLanguage)}.`
+        : undefined;
       setChatMessages((current) => [
         ...current,
         { role: "user", content: question },
-        { role: "assistant", content: result.answer, sources: result.sources, responseLanguage: answerLanguage },
+        { role: "assistant", content: result.answer, sources: result.sources, responseLanguage: answerLanguage, languageNote },
       ]);
       setChatModel(result.model);
       setChatDetectedLanguage(detectedLanguage || "");
@@ -790,6 +797,7 @@ export default function VoicePage() {
           {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
             <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
             <p style={{ margin:"6px 0 0", whiteSpace:"pre-wrap", lineHeight:1.7, fontSize:13 }}>{message.content}</p>
+            {message.role==="assistant" && message.languageNote && <small className="field-help" style={{display:"block",marginTop:7}}>{message.languageNote}</small>}
             {message.role==="assistant" && message.sources && (() => {
               const cited = new Set(Array.from(message.content.matchAll(/\[S(\d+)\]/g), (match) => Number(match[1])));
               const sources = message.sources.filter((source) => cited.has(source.reference_id));
