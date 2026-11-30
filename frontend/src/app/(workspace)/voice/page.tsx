@@ -220,36 +220,74 @@ export default function VoicePage() {
     }
   }
 
+
   function startBrowserRecognition() {
     setError("");
     setNotice("");
-    if (speechMode === "translate") {
-      setNotice("Browser recognition only creates a transcript in the selected language. To translate speech into English, use the main Sarvam microphone button.");
-      return;
-    }
     setProvider("");
+    setAudioUrl("");
     setTranscript("");
     setRecognizedCommand(null);
+
+    if (speechMode === "translate" && language.toLowerCase().startsWith("en")) {
+      setError("Choose a non-English spoken language to translate into English, or switch to transcription mode.");
+      return;
+    }
+
     const browserWindow = window as unknown as {
       SpeechRecognition?: BrowserRecognitionConstructor;
       webkitSpeechRecognition?: BrowserRecognitionConstructor;
     };
     const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      setError("This browser does not provide built-in speech recognition. Use Chrome or Edge, or enable microphone access and try Sarvam recording.");
+      setError("This browser does not provide built-in speech recognition. Use the main Sarvam microphone button, or open Bharat Voice in Chrome or Edge.");
       return;
     }
+
     try {
       const recognition = new Recognition();
       recognition.lang = language;
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.onresult = (event) => {
-        const spoken = Array.from(event.results).map((part) => part[0]?.transcript ?? "").join(" ").trim();
+        const spoken = Array.from(event.results)
+          .map((part) => part[0]?.transcript ?? "")
+          .join(" ")
+          .trim();
+
         if (!spoken) {
           setError("The browser did not detect any speech. Try speaking closer to the microphone.");
           return;
         }
+
+        if (speechMode === "translate") {
+          setTranscribing(true);
+          setNotice("Speech captured. Translating it into English…");
+          setProvider("Browser speech recognition");
+          void api<{ translated_text: string; provider?: string }>("/ai/translate", {
+            method: "POST",
+            body: JSON.stringify({
+              text: spoken,
+              source_language: language,
+              target_language: "en",
+            }),
+          }).then((result) => {
+            setTranscript(result.translated_text);
+            setProvider("Browser speech recognition + Sarvam Translate");
+            setNotice("Speech recognized in the selected language and translated into English. Review the result before listening.");
+          }).catch((caught) => {
+            setTranscript(spoken);
+            setProvider("Browser speech recognition");
+            setError(caught instanceof ApiError
+              ? `Speech was captured, but translation failed: ${caught.message}`
+              : "Speech was captured, but it could not be translated. Your original transcript is available above.");
+            setNotice("");
+          }).finally(() => {
+            setTranscribing(false);
+          });
+          return;
+        }
+
         setTranscript(spoken);
         setProvider("Browser speech recognition");
         const command = matchVoiceCommand(spoken);
@@ -258,10 +296,11 @@ export default function VoicePage() {
           ? `Command understood: ${command.label}. Select Run command to continue.`
           : "Browser speech recognition completed. Review the transcript before using it.");
       };
+
       recognition.onerror = (event) => {
         setError(event.error === "not-allowed"
-          ? "Microphone permission was denied. Allow microphone access for this site in Chrome."
-          : `Browser speech recognition failed (${event.error || "unknown error"}). Try Sarvam recording instead.`);
+          ? "Microphone permission was denied. Allow microphone access for this site in your browser settings."
+          : `Browser speech recognition failed (${event.error || "unknown error"}). Try the main Sarvam microphone button instead.`);
       };
       recognition.onend = () => {
         setListening(false);
@@ -270,7 +309,9 @@ export default function VoicePage() {
       browserRecognitionRef.current = recognition;
       recognition.start();
       setListening(true);
-      setNotice("Using your browser's microphone speech recognition…");
+      setNotice(speechMode === "translate"
+        ? "Listening with your browser. The captured transcript will be translated into English."
+        : "Using your browser's microphone speech recognition…");
     } catch {
       setListening(false);
       browserRecognitionRef.current = null;
@@ -444,15 +485,15 @@ export default function VoicePage() {
           <button
             className="btn btn-secondary"
             onClick={startBrowserRecognition}
-            disabled={listening || transcribing || speechMode === "translate"}
-            title={speechMode === "translate" ? "Browser speech recognition cannot translate. Use the main Sarvam microphone button." : "Use your browser's built-in speech recognition."}
+            disabled={listening || transcribing || (speechMode === "translate" && language.toLowerCase().startsWith("en"))}
+            title={speechMode === "translate" ? "Recognize the selected language, then translate the transcript into English." : "Use your browser's built-in speech recognition."}
           >
-            {speechMode === "translate" ? "Browser mic · transcription only" : "Use browser microphone instead"}
+            Use browser microphone instead
           </button>
         </div>
         {speechMode === "translate" && (
           <p className="field-help" style={{ width: "min(100%, 620px)", textAlign: "center", marginTop: 2 }}>
-            Browser speech recognition cannot translate. Use the large microphone button above for Sarvam speech-to-English translation.
+            Browser fallback first recognizes speech in the selected language, then translates the transcript into English. This requires browser speech recognition and a configured Sarvam Translate route. Choose a non-English spoken language.
           </p>
         )}
 
