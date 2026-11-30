@@ -1,0 +1,87 @@
+/* Bharat Voice cinematic hero: keep video visible in the hero stacking context. */
+.cinematic-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0d090b;
+}
+
+.cinematic-video-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0 !important;
+  display: block !important;
+  overflow: hidden;
+  background: #0d090b;
+  pointer-events: none;
+}
+
+.cinematic-video {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block !important;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  opacity: 0.78;
+  filter: saturate(0.88) contrast(1.08) brightness(0.78);
+}
+
+.cinematic-video-wash {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(10,7,9,.78) 0%, rgba(15,8,11,.58) 38%, rgba(26,8,15,.26) 72%, rgba(10,7,9,.48) 100%),
+    linear-gradient(0deg, rgba(10,7,9,.68) 0%, rgba(10,7,9,.04) 38%, rgba(10,7,9,.30) 100%);
+}
+
+.cinematic-video-wash::after {
+  content: "";
+  position: absolute;
+  width: 58vw;
+  height: 58vw;
+  border-radius: 50%;
+  top: 8%;
+  right: -7%;
+  background: radial-gradient(circle, rgba(178,20,49,.22), rgba(178,20,49,0) 68%);
+  filter: blur(8px);
+}
+
+.cinematic-grain {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cinematic-hero-inner,
+.cinematic-bottomline {
+  position: relative;
+  z-index: 3;
+}
+
+/* This rule follows visual-refresh.css and overrides its older reduced-motion hide rule. */
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-video { display: block !important; }
+}
+
+.voice-experience-card { max-width: 920px; margin-inline: auto; }
+.voice-language-control { width: min(100%, 620px); text-align: left; margin: 0 0 14px; }
+.voice-language-control > small { display: block; color: var(--muted); font-size: 9px; line-height: 1.55; margin-top: 7px; }
+.voice-action-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 13px; }
+.voice-audio-player { width: min(100%, 620px); display: flex; gap: 11px; align-items: flex-start; text-align: left; padding: 13px; margin-top: 15px; border: 1px solid var(--line); background: var(--surface-2); border-radius: 12px; color: var(--brand); }
+.voice-audio-player > svg { flex: 0 0 auto; margin-top: 3px; }
+.voice-audio-player > div { min-width: 0; flex: 1; }
+.voice-audio-player strong { display: block; color: var(--ink); font-size: 10px; margin-bottom: 7px; }
+.voice-audio-player audio { display: block; width: 100%; height: 38px; }
+.voice-provider { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--success); font-size: 9px; font-weight: 750; }
+.voice-feedback { width: min(100%, 620px); margin-top: 12px; text-align: left; }
+.voice-info-note { line-height: 1.7; }
+
+@media (max-width: 620px) {
+  .voice-action-row { width: 100%; }
+  .voice-action-row .btn { flex: 1; }
+}
