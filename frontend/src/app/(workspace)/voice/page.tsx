@@ -58,12 +58,23 @@ type NewsChatMessage = {
   role: "user" | "assistant";
   content: string;
   sources?: NewsChatSource[];
+  responseLanguage?: string;
 };
 type NewsChatResult = {
   answer: string;
   sources: NewsChatSource[];
   model: string;
   grounded: boolean;
+  response_language: string;
+};
+type SpeechTranslationResult = {
+  transcript: string;
+  translated_text: string;
+  source_language: string;
+  target_language: string;
+  language_probability?: number | null;
+  provider: string;
+  auto_detected: boolean;
 };
 const CHAT_RESPONSE_LANGUAGES = new Set([
   "en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa",
@@ -85,10 +96,14 @@ type BrowserRecognition = {
 type BrowserRecognitionConstructor = new () => BrowserRecognition;
 
 export default function VoicePage() {
-  const [language, setLanguage] = useState("en-IN");
+  const [language, setLanguage] = useState("auto");
   const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("transcribe");
   const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
+  const [sourceTranscript, setSourceTranscript] = useState("");
+  const [detectedSpokenLanguage, setDetectedSpokenLanguage] = useState("");
+  const [translationSourceLanguage, setTranslationSourceLanguage] = useState("auto");
+  const [translationTargetLanguage, setTranslationTargetLanguage] = useState("hi-IN");
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState("");
@@ -100,7 +115,8 @@ export default function VoicePage() {
   const [selectedDocument, setSelectedDocument] = useState("");
   const [chatQuestion, setChatQuestion] = useState("");
   const [chatResponseLanguage, setChatResponseLanguage] = useState("en-IN");
-  const [voiceChatEnabled, setVoiceChatEnabled] = useState(false);
+  const [chatMicListening, setChatMicListening] = useState(false);
+  const [chatDetectedLanguage, setChatDetectedLanguage] = useState("");
   const [chatMessages, setChatMessages] = useState<NewsChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -114,6 +130,7 @@ export default function VoicePage() {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browserRecognitionRef = useRef<BrowserRecognition | null>(null);
+  const chatMicModeRef = useRef(false);
 
   useEffect(() => {
     return () => {
