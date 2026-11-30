@@ -1,12 +1,6 @@
 from fastapi import APIRouter
 
 from app.core.config import settings
-from app.services.ocr import (
-    SCRIPT_BASELINE_LANGUAGES,
-    TESSERACT_LANG,
-    available_ocr_languages,
-    required_ocr_packs,
-)
 from app.services.sarvam import (
     DETECTION_LANGUAGES,
     LANGUAGE_CODES,
@@ -15,8 +9,9 @@ from app.services.sarvam import (
     TTS_LANGUAGES,
 )
 from app.services.google_vision import (
-    GOOGLE_SCENE_EXPERIMENTAL_LANGUAGES,
-    GOOGLE_SCENE_LANGUAGES,
+    GOOGLE_VISION_EXPERIMENTAL_LANGUAGES,
+    GOOGLE_VISION_LANGUAGES,
+    GOOGLE_VISION_MAPPED_LANGUAGES,
 )
 
 router = APIRouter(prefix="/languages", tags=["language capabilities"])
@@ -67,102 +62,48 @@ def _provider_capability(supported: bool, provider_ready: bool, provider: str):
 
 @router.get("")
 async def list_languages():
-    installed = available_ocr_languages()
     langs = []
     for item in LANGUAGES:
         code = item["code"]
-        packs = required_ocr_packs(code) if code in TESSERACT_LANG else set()
-        missing = packs - installed
-        is_script_baseline = code in SCRIPT_BASELINE_LANGUAGES
-        ocr_ready = code in TESSERACT_LANG and not missing
-        supported_ocr_modes: list[str] = []
-        if code in TESSERACT_LANG:
-            supported_ocr_modes.append("local")
-        if code in LANGUAGE_CODES:
-            supported_ocr_modes.append("enhanced")
-        if code in GOOGLE_SCENE_LANGUAGES:
-            supported_ocr_modes.append("scene")
-
-        ocr_modes: list[str] = []
-        if ocr_ready:
-            ocr_modes.append("local")
-        if code in LANGUAGE_CODES and settings.sarvam_ready:
-            ocr_modes.append("enhanced")
-        if code in GOOGLE_SCENE_LANGUAGES and settings.google_vision_ready:
-            ocr_modes.append("scene")
+        supported_ocr_modes = ["document", "scene"] if code in GOOGLE_VISION_LANGUAGES else []
+        ocr_modes = supported_ocr_modes if settings.google_vision_ready else []
 
         if ocr_modes:
-            providers = []
-            if "local" in ocr_modes:
-                providers.append("Tesseract")
-            if "enhanced" in ocr_modes:
-                providers.append("Sarvam Vision")
-            if "scene" in ocr_modes:
-                providers.append("Google Cloud Vision")
-            quality = (
-                "experimental"
-                if is_script_baseline or code in GOOGLE_SCENE_EXPERIMENTAL_LANGUAGES or "enhanced" in ocr_modes or "scene" in ocr_modes
-                else "validated"
+            ocr_quality = (
+                "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
+                else "experimental" if code in GOOGLE_VISION_EXPERIMENTAL_LANGUAGES
+                else "supported"
             )
             ocr_capability = {
                 "status": "available",
-                "provider": " + ".join(providers),
-                "quality": quality,
+                "provider": "Google Cloud Vision",
+                "quality": ocr_quality,
                 "modes": ocr_modes,
                 "supported_modes": supported_ocr_modes,
                 "note": (
-                    "Scene OCR uses Google Cloud Vision TEXT_DETECTION for sparse text in posters, "
-                    "labels and signboards; document OCR uses Sarvam Parse for dense pages. "
-                    "Review output before sharing."
-                    if "scene" in ocr_modes or "enhanced" in ocr_modes
-                    else SCRIPT_BASELINE_LANGUAGES.get(code, "Installed Tesseract language pack.")
+                    "Google Vision maps this language to a general Latin model; accuracy may be lower."
+                    if code in GOOGLE_VISION_MAPPED_LANGUAGES
+                    else "Google Vision document and scene text recognition are configured. Review names, numbers and low-resolution text."
                 ),
             }
-        elif code in LANGUAGE_CODES and settings.sarvam_ready:
-            # Defensive fallback: Sarvam can parse documents even without a local traineddata pack.
-            ocr_capability = {
-                "status": "available",
-                "provider": "Sarvam Vision",
-                "quality": "experimental",
-                "modes": ["enhanced"],
-                "supported_modes": supported_ocr_modes,
-                "note": "Sarvam Vision Parse is available for this document language and may consume paid API credits.",
-            }
-        elif code in LANGUAGE_CODES:
-            missing_note = (
-                " Local Tesseract packs missing: " + ", ".join(sorted(missing)) + "."
-                if packs and missing else ""
-            )
-            ocr_capability = {
-                "status": "provider_available_unconfigured",
-                "provider": "Sarvam Vision",
-                "modes": [],
-                "supported_modes": supported_ocr_modes,
-                "note": "Enhanced document OCR is supported but requires SARVAM_API_KEY." + missing_note,
-            }
-        elif packs:
-            ocr_capability = {
-                "status": "not_configured",
-                "provider": None,
-                "modes": [],
-                "supported_modes": supported_ocr_modes,
-                "note": "Required Tesseract packs missing: " + ", ".join(sorted(missing)),
-            }
-        elif code in GOOGLE_SCENE_LANGUAGES:
+        elif supported_ocr_modes:
             ocr_capability = {
                 "status": "provider_available_unconfigured",
                 "provider": "Google Cloud Vision",
                 "modes": [],
                 "supported_modes": supported_ocr_modes,
-                "note": "Scene-text OCR is supported but requires GOOGLE_CLOUD_VISION_API_KEY.",
+                "note": "Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment to enable Google Vision OCR.",
             }
         else:
             ocr_capability = {
-                "status": "not_configured",
+                "status": "research_required",
                 "provider": None,
                 "modes": [],
-                "supported_modes": supported_ocr_modes,
-                "note": "No OCR route configured for this language.",
+                "supported_modes": [],
+                "note": (
+                    "Google Cloud Vision does not list this language/script in its OCR language support table. "
+                    "Do not assume that a related script baseline is equivalent."
+                ),
             }
 
         # Do not claim Sarvam supports the five focus languages. The current
@@ -193,9 +134,9 @@ async def list_languages():
     return {
         "languages": langs,
         "note": (
-            "The five hackathon focus languages are Gondi, Mundari, Khasi, Garo and Kokborok. "
-            "Their current OCR route is script-level Tesseract baseline and must be reviewed; it is not a language-finetuned model. "
-            "Translation, ASR and TTS for those five are marked research_required until separately trained/integrated and evaluated. "
-            "Sarvam is retained only for language codes its own service map supports."
+            "Google Cloud Vision is the only OCR provider. Document mode uses DOCUMENT_TEXT_DETECTION; scene mode uses TEXT_DETECTION. "
+            "Khasi is mapped to Google's Latin recognition model and should be treated as lower-confidence. "
+            "Gondi, Mundari, Garo, Kokborok and Santali are not listed by Google in its OCR language support table. "
+            "Translation, speech recognition and TTS are separate capabilities and continue to use their configured language services."
         ),
     }
