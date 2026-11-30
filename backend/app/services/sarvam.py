@@ -264,7 +264,7 @@ class SarvamClient:
 
             parser = TextExtractor()
             parser.feed(value)
-            return "\\n".join(parser.parts)
+            return "\n".join(parser.parts)
 
         text_parts: list[str] = []
         if zipfile.is_zipfile(io.BytesIO(payload)):
@@ -297,7 +297,7 @@ class SarvamClient:
                                     for child in value:
                                         collect(child)
                             collect(parsed)
-                            decoded = "\\n".join(found) if found else ""
+                            decoded = "\n".join(found) if found else ""
                         except ValueError:
                             decoded = ""
                     if decoded:
@@ -320,15 +320,15 @@ class SarvamClient:
                             for child in value:
                                 collect_plain(child)
                     collect_plain(parsed)
-                    decoded = "\\n".join(found) if found else decoded
+                    decoded = "\n".join(found) if found else decoded
                 except ValueError:
                     pass
             if "<html" in decoded.lower() or "<body" in decoded.lower():
                 decoded = clean_html(decoded)
             if decoded:
                 text_parts.append(decoded)
-        result = "\\n\\n".join(part for part in text_parts if part).strip()
-        result = unescape(re.sub(r"\\n{3,}", "\\n\\n", result))
+        result = "\n\n".join(part for part in text_parts if part).strip()
+        result = unescape(re.sub(r"\n{3,}", "\n\n", result))
         if not result:
             raise SarvamProviderError("Sarvam Vision completed but returned no readable document text.")
         return result[:100000]
