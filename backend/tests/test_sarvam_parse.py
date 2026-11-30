@@ -29,8 +29,8 @@ def test_parse_document_text_preserves_page_and_reading_order():
     result = SarvamClient._extract_parse_result_text(payload)
 
     assert result == (
-        "--- Page 1 ---\\nFirst page, first column\\n\\nFirst page, second column"
-        "\\n\\n--- Page 2 ---\\nSecond page, first section\\n\\nSecond page, second section"
+        "--- Page 1 ---\nFirst page, first column\n\nFirst page, second column"
+        "\n\n--- Page 2 ---\nSecond page, first section\n\nSecond page, second section"
     )
 
 
@@ -55,4 +55,4 @@ def test_parse_document_text_accepts_nested_result_envelope():
 
     result = SarvamClient._extract_parse_result_text(payload)
 
-    assert result == "Headline\\n\\n<table><tr><td>News</td></tr></table>"
+    assert result == "Headline\n\n<table><tr><td>News</td></tr></table>"
