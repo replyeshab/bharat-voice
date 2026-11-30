@@ -116,13 +116,32 @@ class GoogleVisionClient:
             raise
         except httpx.HTTPStatusError as exc:
             status_code = exc.response.status_code
+            detail = ""
+            reason = ""
+            service = ""
             try:
-                detail_payload = exc.response.json()
-                detail = str(
-                    detail_payload.get("error", {}).get("message", "")
-                )[:240]
-            except (ValueError, AttributeError):
-                detail = ""
+                payload = exc.response.json()
+                error_payload = payload.get("error", {}) if isinstance(payload, dict) else {}
+                if isinstance(error_payload, dict):
+                    detail = str(error_payload.get("message", ""))[:240]
+                    error_details = error_payload.get("details", [])
+                    if isinstance(error_details, list):
+                        for item in error_details:
+                            if not isinstance(item, dict):
+                                continue
+                            reason = reason or str(item.get("reason", ""))
+                            metadata = item.get("metadata", {})
+                            if isinstance(metadata, dict):
+                                service = service or str(metadata.get("service", ""))
+                            error_info = item.get("errorInfo", {})
+                            if isinstance(error_info, dict):
+                                reason = reason or str(error_info.get("reason", ""))
+                                metadata = error_info.get("metadata", {})
+                                if isinstance(metadata, dict):
+                                    service = service or str(metadata.get("service", ""))
+            except (ValueError, AttributeError, TypeError):
+                pass
+
             message = (
                 "Google Cloud Vision rejected the key or API permissions."
                 if status_code in {401, 403}
@@ -130,8 +149,20 @@ class GoogleVisionClient:
                 if status_code in {402, 429}
                 else f"Google Cloud Vision returned HTTP {status_code}."
             )
+            if reason == "SERVICE_DISABLED":
+                message += " Enable Cloud Vision API in the same Google Cloud project that owns this API key."
+            elif reason in {"API_KEY_SERVICE_BLOCKED", "API_KEY_INVALID"}:
+                message += " Check that this is the API key string and that its API restrictions allow Cloud Vision API."
+            elif reason in {"API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED"}:
+                message += " The key's application restriction is blocking the Render backend; remove the restriction for testing or allow the backend's static outbound IP."
+            elif reason == "BILLING_DISABLED":
+                message += " Attach an active billing account to the Google Cloud project that owns this API key."
+            if service:
+                message += f" Google service: {service}."
+            if reason:
+                message += f" Google reason: {reason}."
             if detail:
-                message = f"{message} {detail}"
+                message += f" Provider detail: {detail}"
             raise GoogleVisionProviderError(message) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise GoogleVisionProviderError(
