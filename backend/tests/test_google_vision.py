@@ -7,6 +7,7 @@ from app.services.google_vision import (
     GoogleVisionProviderError,
 )
 from app.services.sarvam import LANGUAGE_CODES, TRANSLATION_LANGUAGES
+from app.api.languages import LANGUAGES
 
 
 def test_scene_ocr_prefers_structured_full_text():
@@ -100,3 +101,11 @@ async def test_scene_ocr_sends_text_detection_and_selected_language_hint(monkeyp
     request = captured["body"]["requests"][0]
     assert request["features"][0]["type"] == "TEXT_DETECTION"
     assert request["imageContext"]["languageHints"] == ["bn"]
+
+
+
+def test_ocr_language_registry_includes_all_mapped_translation_languages():
+    registry_codes = {item["code"] for item in LANGUAGES}
+    mapped_codes = TRANSLATION_LANGUAGES - {"od"}  # od is an alias for or.
+    assert mapped_codes <= registry_codes
+    assert {"gon", "unr", "kha", "grt", "trp"} <= registry_codes
