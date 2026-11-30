@@ -28,6 +28,7 @@ from app.services.sarvam import (
 )
 from app.services.summarizer import extractive_summary
 from app.services.news_assistant import retrieve_evidence
+from app.services.news_extraction import extract_news_stories
 
 
 router = APIRouter(prefix="/ai", tags=["language services"])
@@ -67,6 +68,10 @@ class NewsChatRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1200)
     response_language: str = Field(default="en", min_length=2, max_length=12)
     history: list[NewsChatTurn] = Field(default_factory=list, max_length=8)
+
+
+class ExtractNewsRequest(BaseModel):
+    document_id: UUID
 
 
 class NewsChatSource(BaseModel):
@@ -232,6 +237,41 @@ async def summarize(payload: SummarizeRequest, user: User = Depends(get_current_
         method="sarvam-105b-news-brief",
         is_extractive=False,
     )
+
+
+@router.post("/extract-news")
+async def extract_news(
+    payload: ExtractNewsRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    document = await db.scalar(
+        select(Document).where(
+            Document.id == payload.document_id,
+            Document.user_id == user.id,
+        )
+    )
+    if not document:
+        raise HTTPException(404, "That newspaper was not found in your account.")
+    if document.status.value != "completed" or not (document.ocr_text or "").strip():
+        raise HTTPException(409, "Wait for OCR to finish before asking the AI editorial desk to find the news.")
+    if document.news_stories is not None:
+        return {**document.news_stories, "cached": True}
+    if not settings.sarvam_ready:
+        raise HTTPException(503, "SARVAM_API_KEY is required for intelligent news extraction.")
+    try:
+        result = await extract_news_stories(
+            SarvamClient(),
+            document.ocr_text,
+            document.source_language or "en",
+        )
+    except (SarvamNotConfigured, SarvamProviderError) as exc:
+        raise _provider_http_error(exc) from exc
+
+    result["cached"] = False
+    document.news_stories = result
+    await db.commit()
+    return result
 
 
 @router.post("/news-chat", response_model=NewsChatResponse)
