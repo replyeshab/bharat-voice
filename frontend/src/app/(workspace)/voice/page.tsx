@@ -45,10 +45,27 @@ type SpeechResult = {
   language_code?: string | null;
   language_probability?: number | null;
   provider: string;
+  mode?: "transcribe" | "translate";
 };
+
+type BrowserRecognitionEvent = {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+};
+type BrowserRecognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: BrowserRecognitionEvent) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+};
+type BrowserRecognitionConstructor = new () => BrowserRecognition;
 
 export default function VoicePage() {
   const [language, setLanguage] = useState("en-IN");
+  const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("transcribe");
   const [transcript, setTranscript] = useState("");
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -62,6 +79,7 @@ export default function VoicePage() {
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const browserRecognitionRef = useRef<BrowserRecognition | null>(null);
 
   useEffect(() => {
     return () => {
@@ -111,6 +129,7 @@ export default function VoicePage() {
       const form = new FormData();
       form.append("file", audioFile);
       form.append("language_code", language);
+      form.append("mode", speechMode);
       const result = await api<SpeechResult>("/ai/speech-to-text", { method: "POST", body: form });
       setTranscript(result.transcript);
       setProvider(result.provider || "Sarvam Saaras v4");
@@ -119,7 +138,9 @@ export default function VoicePage() {
       setNotice(command
         ? `Command understood: ${command.label}. Select Run command to continue.`
         : result.transcript.trim()
-          ? "Transcription complete. You can edit the text before listening."
+          ? speechMode === "translate"
+            ? "Your speech has been translated into English. You can edit it before listening."
+            : "Transcription complete. You can edit the text before listening."
           : "No speech was detected. Try a clearer or slightly longer recording.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
@@ -192,9 +213,68 @@ export default function VoicePage() {
     }
   }
 
+  function startBrowserRecognition() {
+    setError("");
+    setNotice("");
+    setProvider("");
+    setTranscript("");
+    setRecognizedCommand(null);
+    const browserWindow = window as unknown as {
+      SpeechRecognition?: BrowserRecognitionConstructor;
+      webkitSpeechRecognition?: BrowserRecognitionConstructor;
+    };
+    const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setError("This browser does not provide built-in speech recognition. Use Chrome or Edge, or enable microphone access and try Sarvam recording.");
+      return;
+    }
+    try {
+      const recognition = new Recognition();
+      recognition.lang = speechMode === "translate" ? language : language;
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const spoken = Array.from(event.results).map((part) => part[0]?.transcript ?? "").join(" ").trim();
+        if (!spoken) {
+          setError("The browser did not detect any speech. Try speaking closer to the microphone.");
+          return;
+        }
+        setTranscript(spoken);
+        setProvider("Browser speech recognition");
+        const command = matchVoiceCommand(spoken);
+        setRecognizedCommand(command);
+        setNotice(command
+          ? `Command understood: ${command.label}. Select Run command to continue.`
+          : "Browser speech recognition completed. Review the transcript before using it.");
+      };
+      recognition.onerror = (event) => {
+        setError(event.error === "not-allowed"
+          ? "Microphone permission was denied. Allow microphone access for this site in Chrome."
+          : `Browser speech recognition failed (${event.error || "unknown error"}). Try Sarvam recording instead.`);
+      };
+      recognition.onend = () => {
+        setListening(false);
+        browserRecognitionRef.current = null;
+      };
+      browserRecognitionRef.current = recognition;
+      recognition.start();
+      setListening(true);
+      setNotice("Using your browser's microphone speech recognition…");
+    } catch {
+      setListening(false);
+      browserRecognitionRef.current = null;
+      setError("The browser could not start speech recognition. Check microphone permission and try again.");
+    }
+  }
+
   function stopRecording() {
     if (timerRef.current) clearTimeout(timerRef.current);
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    if (browserRecognitionRef.current) {
+      browserRecognitionRef.current.stop();
+      browserRecognitionRef.current = null;
+      setListening(false);
+    }
   }
 
   async function readAloud() {
@@ -202,10 +282,11 @@ export default function VoicePage() {
     setError("");
     setNotice("Preparing audio…");
     setAudioUrl("");
+    const outputLanguage = speechMode === "translate" ? "en" : language;
     try {
       const audioBlob = await apiBlob("/ai/text-to-speech", {
         method: "POST",
-        body: JSON.stringify({ text: transcript.slice(0, 2500), language }),
+        body: JSON.stringify({ text: transcript.slice(0, 2500), language: outputLanguage }),
       });
       const nextUrl = URL.createObjectURL(audioBlob);
       setAudioUrl(nextUrl);
@@ -213,16 +294,15 @@ export default function VoicePage() {
       setProvider("Sarvam Bulbul v3");
     } catch (caught) {
       // Bulbul TTS covers a smaller set than Saaras STT; use a device voice when available.
-      const baseLanguage = language.split("-")[0].toLowerCase();
-      const browserVoices = "speechSynthesis" in window ? window.speechSynthesis.getVoices() : [];
-      const matchingVoice = browserVoices.find((voice) => voice.lang.toLowerCase().startsWith(baseLanguage));
-      if (matchingVoice && "speechSynthesis" in window) {
+      if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(transcript);
-        utterance.lang = language;
-        utterance.voice = matchingVoice;
+        utterance.lang = outputLanguage;
+        utterance.onend = () => setNotice("Playback complete.");
+        utterance.onerror = () => setError("Your browser could not play this speech. Check its installed language voices.");
+        // Let the browser choose its default voice when the voice list has not loaded yet.
         window.speechSynthesis.speak(utterance);
-        setNotice("Playing with your device’s installed speech voice. Voice availability depends on your browser and operating system.");
+        setNotice("Playing with your browser's installed speech voice. Availability depends on your device and selected language.");
         setProvider("Device speech voice");
       } else {
         setError(caught instanceof Error ? caught.message : "Text-to-speech is not available for this language on this device.");
@@ -284,7 +364,13 @@ export default function VoicePage() {
               {researchLanguages.map((item) => <option key={item.code} value={item.code} disabled>{item.label}</option>)}
             </optgroup>
           </select>
-          <small>{selectedLanguage?.tts ? "Speech recognition and server-generated audio are available for this language." : "Speech recognition is provider-listed. For listening, Bharat Voice will try a matching voice installed on your device."}</small>
+          <small>{selectedLanguage?.tts ? "Sarvam speech recognition is available; Bulbul audio is available for this language." : "Sarvam speech recognition is available, but Bulbul does not provide a voice for this language. Bharat Voice will try your device's installed voice."}</small>
+          <label className="form-label" htmlFor="speech-mode">Voice result</label>
+          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => setSpeechMode(event.target.value as "transcribe" | "translate")}>
+            <option value="transcribe">Transcribe in the original language</option>
+            <option value="translate">Translate spoken language into English</option>
+          </select>
+          <small>Translate mode is useful for supported Indian languages, including Santali. The result appears in English.</small>
         </div>
 
         <textarea
@@ -317,6 +403,9 @@ export default function VoicePage() {
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
             <Volume2 size={15} /> Read transcript aloud
           </button>
+          <button className="btn btn-secondary" onClick={startBrowserRecognition} disabled={listening || transcribing}>
+            Use browser microphone instead
+          </button>
         </div>
 
         {audioUrl && <div className="voice-audio-player"><AudioLines size={17} /><div><strong>Audio ready</strong><audio controls src={audioUrl}>Your browser does not support audio playback.</audio></div></div>}
@@ -327,7 +416,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to your configured Sarvam API for transcription. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for transcription or translation into English. A browser speech-recognition fallback is also available. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
