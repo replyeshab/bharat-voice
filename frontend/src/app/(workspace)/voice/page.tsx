@@ -382,6 +382,8 @@ export default function VoicePage() {
     setRecognizedCommand(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("This browser cannot record microphone audio. Open Bharat Voice in the latest Chrome or Edge over HTTPS.");
+      chatMicModeRef.current = false;
+      setChatMicListening(false);
       return;
     }
     try {
@@ -628,6 +630,8 @@ export default function VoicePage() {
 
   function clearTranscript() {
     setTranscript("");
+    setSourceTranscript("");
+    setDetectedSpokenLanguage("");
     setAudioUrl("");
     setRecognizedCommand(null);
     setError("");
@@ -679,9 +683,9 @@ export default function VoicePage() {
           </select>
           <small>{speechMode === "translate" ? "Choose source and target languages below. Use Auto-detect to let Saaras identify the spoken language." : language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
           <label className="form-label" htmlFor="speech-mode">Voice result</label>
-          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
+          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
-            <option value="translate">Translate spoken language into English</option>
+            <option value="translate">Translate speech into a language you choose</option>
           </select>
           {speechMode === "translate" && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:8}}>
             <div>
@@ -825,7 +829,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation into your selected target language. A browser speech-recognition fallback is also available. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
