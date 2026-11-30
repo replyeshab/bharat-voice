@@ -55,6 +55,7 @@ async def test_text_to_speech_chunks_long_text_and_merges_audio(monkeypatch):
     assert all(path == "/text-to-speech" for path, _, _ in calls)
     assert all(len(payload["text"]) <= 1800 for _, payload, _ in calls)
     assert all(payload["language_code"] == "hi-IN" for _, payload, _ in calls)
+    assert all(payload["speaker"] == "priya" for _, payload, _ in calls)
     with wave.open(io.BytesIO(result), "rb") as audio:
         assert audio.getnframes() == len(calls) * 10
 
