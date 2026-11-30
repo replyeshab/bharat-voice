@@ -62,7 +62,7 @@ function ReaderContent() {
   const [sourceText,setSourceText]=useState("");
   const [target,setTarget]=useState("en");
   const [source,setSource]=useState("bn");
-  useEffect(()=>{if(user?.preferred_language && user.preferred_language !== source)setTarget(user.preferred_language)},[user?.preferred_language,source]);
+  useEffect(()=>{if(user?.preferred_language)setTarget(user.preferred_language)},[user?.preferred_language]);
   const [translated,setTranslated]=useState("");
   const [newsDeskResult,setNewsDeskResult]=useState<NewsDeskResult|null>(null);
   const [newsDeskState,setNewsDeskState]=useState<"idle"|"loading"|"ready"|"failed">("idle");
