@@ -484,3 +484,108 @@ button, input, textarea, select { font-family: inherit; }
   .topbar-actions .help-button { display: none; }
   .topbar { gap: 8px; }
 }
+
+
+/* Voice assistant controls and explicit command confirmation. */
+.voice-panel {
+  gap: 12px;
+  min-width: 0;
+}
+.voice-language-control {
+  width: min(100%, 600px);
+  display: grid;
+  gap: 7px;
+  text-align: left;
+}
+.voice-language-control .form-label { margin: 0; }
+.voice-language-control small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.voice-command-detected {
+  width: min(100%, 600px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+  border: 1px solid rgba(39, 119, 78, .22);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--success) 7%, var(--surface));
+  text-align: left;
+}
+.voice-command-detected > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.voice-command-detected strong {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 850;
+}
+.voice-command-detected span {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.voice-action-row {
+  width: min(100%, 600px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.voice-audio-player {
+  width: min(100%, 600px);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  text-align: left;
+}
+.voice-audio-player > svg {
+  flex: 0 0 auto;
+  color: var(--brand);
+}
+.voice-audio-player > div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+.voice-audio-player strong,
+.voice-provider {
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 800;
+}
+.voice-audio-player audio { width: 100%; max-width: 100%; }
+.voice-provider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.voice-provider svg { color: var(--success); }
+.voice-feedback,
+.voice-info-note {
+  width: min(100%, 720px);
+  text-align: left;
+}
+@media (max-width: 480px) {
+  .voice-panel { padding: 21px 15px; }
+  .voice-command-detected {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .voice-command-detected .btn { width: 100%; }
+  .voice-action-row { flex-direction: column; }
+  .voice-action-row .btn { width: 100%; }
+}
