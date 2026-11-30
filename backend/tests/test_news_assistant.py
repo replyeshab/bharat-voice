@@ -1,0 +1,156 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+
+from app.api import ai
+from app.api.ai import NewsChatRequest
+from app.models.entities import ProcessingStatus
+from app.services.news_assistant import chunk_article, retrieve_evidence
+from app.services.sarvam import SarvamClient
+
+
+def test_article_chunking_retains_pdf_page_numbers_and_paragraphs():
+    source = (
+        "--- Page 1 ---\n"
+        "The Kolkata Municipal Corporation approved a new water project.\n\n"
+        "The project will serve 42 neighbourhoods.\n"
+        "--- Page 2 ---\n"
+        "Construction is expected to begin in April 2027."
+    )
+
+    chunks = chunk_article(source, max_chars=80)
+
+    assert chunks
+    assert chunks[0][0] == 1
+    assert any(page == 1 and "42 neighbourhoods" in text for page, text in chunks)
+    assert any(page == 2 and "April 2027" in text for page, text in chunks)
+
+
+def test_bm25_retrieval_finds_the_passage_with_matching_news_facts():
+    source = (
+        "--- Page 1 ---\n"
+        "The Kolkata Municipal Corporation approved a new water project for the eastern wards. "
+        "The project will serve 42 neighbourhoods and construction will begin in April 2027.\n\n"
+        "A separate report said the local football club won its match on Sunday."
+    )
+
+    evidence = retrieve_evidence(source, "When will the Kolkata water project begin?", limit=3)
+
+    assert evidence
+    assert evidence[0].page_number == 1
+    assert "April 2027" in evidence[0].text
+    assert "football club" not in evidence[0].text
+
+
+def test_bm25_retrieval_returns_no_evidence_for_unmatched_query():
+    source = "The district announced a new public hospital in the northern block."
+    assert retrieve_evidence(source, "What was the cricket score in the final?") == []
+
+
+def test_unicode_tokenization_retrieves_bengali_passages():
+    source = "কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা।"
+    evidence = retrieve_evidence(source, "কলকাতায় জল প্রকল্প")
+
+    assert evidence
+    assert "জল প্রকল্প" in evidence[0].text
+
+
+@pytest.mark.asyncio
+async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(monkeypatch):
+    document_id = uuid4()
+    user_id = uuid4()
+    document = SimpleNamespace(
+        id=document_id,
+        user_id=user_id,
+        status=ProcessingStatus.completed,
+        ocr_text=(
+            "--- Page 1 ---\n"
+            "The Kolkata Municipal Corporation approved a new water project. "
+            "The project will serve 42 neighbourhoods and construction will begin in April 2027."
+        ),
+    )
+
+    class FakeDatabase:
+        async def scalar(self, statement):
+            return document
+
+    captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_chat(self, messages, **kwargs):
+        captured["messages"] = messages
+        captured["kwargs"] = kwargs
+        return "Construction is expected to begin in April 2027 [S1]."
+
+    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    result = await ai.news_chat(
+        NewsChatRequest(
+            document_id=document_id,
+            question="When will construction begin?",
+            response_language="en",
+        ),
+        SimpleNamespace(id=user_id),
+        FakeDatabase(),
+    )
+
+    assert "April 2027" in result.answer
+    assert result.model == ai.settings.sarvam_conversation_model
+    assert result.sources and result.sources[0].reference_id == 1
+    assert result.sources[0].page_number == 1
+    assert captured["kwargs"]["model"] == "sarvam-105b-conversations"
+    assert "[S1]" in captured["messages"][-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monkeypatch):
+    document_id = uuid4()
+    user_id = uuid4()
+    document = SimpleNamespace(
+        id=document_id,
+        user_id=user_id,
+        status=ProcessingStatus.completed,
+        ocr_text="The district announced a new public hospital in the northern block.",
+    )
+
+    class FakeDatabase:
+        async def scalar(self, statement):
+            return document
+
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def unexpected_chat(*args, **kwargs):
+        raise AssertionError("The LLM must not be called without retrieved evidence.")
+
+    monkeypatch.setattr(SarvamClient, "chat_completion", unexpected_chat)
+    result = await ai.news_chat(
+        NewsChatRequest(
+            document_id=document_id,
+            question="What was the cricket score?",
+            response_language="en",
+        ),
+        SimpleNamespace(id=user_id),
+        FakeDatabase(),
+    )
+
+    assert not result.sources
+    assert "couldn't find" in result.answer.lower()
+
+
+@pytest.mark.asyncio
+async def test_news_chat_rejects_documents_not_owned_by_the_user():
+    class FakeDatabase:
+        async def scalar(self, statement):
+            return None
+
+    with pytest.raises(HTTPException) as error:
+        await ai.news_chat(
+            NewsChatRequest(
+                document_id=uuid4(),
+                question="What happened?",
+            ),
+            SimpleNamespace(id=uuid4()),
+            FakeDatabase(),
+        )
+    assert error.value.status_code == 404
