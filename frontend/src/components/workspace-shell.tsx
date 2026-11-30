@@ -11,7 +11,7 @@ const links = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/scan", label: "Scan a newspaper", icon: FileScan },
   { href: "/reader", label: "Translation reader", icon: BookOpenText },
-  { href: "/voice", label: "Voice assistant", icon: AudioLines },
+  { href: "/voice", label: "Voice Edition", icon: AudioLines },
   { href: "/languages", label: "Language library", icon: Globe2 },
   { href: "/history", label: "Your history", icon: Clock3 },
 ];
