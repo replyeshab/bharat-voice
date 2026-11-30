@@ -63,14 +63,43 @@ Gondi, Mundari, Khasi, Garo and Kokborok are not included in the current transla
 
 Machine translation may miss dialect, idioms, names and context. Compare names, places, dates and figures with the source text.
 
+## AI newspaper companion
+
+The Voice Edition includes document-grounded, multi-turn Q&A powered by **Sarvam-105B Conversations** (\`sarvam-105b-conversations\`).
+
+- Users select one of their own completed newspaper uploads and ask typed questions or send a question captured by the voice input flow.
+- OCR text is split into page-aware paragraph chunks. A BM25 lexical retrieval pass selects the most relevant passages before the LLM is called.
+- Answers are instructed to use only those retrieved excerpts, preserve attribution, distinguish reported claims from facts, and cite passages as \`[S1]\`, \`[S2]\`, etc.
+- The backend validates citation IDs against the passages it actually retrieved. The UI displays the cited excerpt and page number when the OCR text contains page markers.
+- If retrieval finds no matching passage, or the LLM does not cite a valid passage, BharatVoice abstains rather than allowing a general model to fill the gap.
+- Short conversation history is passed for follow-up questions, but the newest newspaper evidence remains the source of truth.
+- Answers can be read aloud with the configured Bulbul v3 server voice.
+
+The first retrieval implementation is **BM25 keyword retrieval**, not a vector embedding or semantic-search system. It works best when the question shares useful terms with the newspaper text. It does not search the live web, other documents, or external news sources, and it cannot guarantee that OCR itself was correct. Citations identify retrieved OCR excerpts, not independently verified facts. Q&A responses are enabled for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi. Language-specific speech availability is a separate capability.
+
+## More useful newspaper briefs
+
+The Reader's **Create news brief** action summarizes the original OCR text, not its translation. The LLM brief uses four structured sections:
+
+- **IN SHORT** — the central event, main actors and reported outcome.
+- **KEY DETAILS** — concrete facts, dates, quantities, decisions and reported consequences.
+- **NAMES, PLACES & NUMBERS** — important entities and figures.
+- **WHAT REMAINS UNCLEAR** — material uncertainties left unresolved by the article.
+
+For OCR text longer than one model prompt, the summarizer uses a map/reduce pass: it extracts a factual ledger from each article segment, then synthesizes one brief from those ledgers so the later part of the article is not silently dropped. The prompt emphasizes exact names, dates, figures, attribution and uncertainty, and forbids guessing damaged OCR or adding outside background.
+
+When Sarvam is not configured or the model call fails, the endpoint returns a visibly labeled extractive fallback. That fallback is intentionally simpler and should not be mistaken for the enhanced LLM brief.
+
 ## Voice assistant and read-aloud
 
 - The Voice Assistant records audio and sends it to the configured Sarvam Saaras speech service for supported languages.
 - The browser microphone fallback recognizes speech in the selected language. In translate mode, the transcript is then sent to the text translation route.
-- Natural read-aloud uses **Sarvam Bulbul v3 server-generated WAV audio**, not a browser-installed Hindi voice.
+- The Voice Edition can use that transcript as a question to the selected newspaper and speaks grounded answers through Sarvam Bulbul v3.
+- The browser microphone fallback recognizes speech in the selected language. In translate mode, the transcript is then sent to the text translation route.
+- Natural read-aloud uses **Sarvam Bulbul v3 server-generated WAV audio**, not a browser-installed Hindi voice. Q&A uses the separate **Sarvam-105B Conversations** model for natural dialogue.
 - Long passages are split into provider-sized chunks and merged into a single WAV response.
 - The backend chooses a language-specific Bulbul v3 speaker rather than using the same speaker for every language.
-- The Reader includes a playable audio control if browser autoplay is blocked.
+- The Reader and Voice Edition include a playable audio control if browser autoplay is blocked.
 - Character-by-character spelling remains a separate browser speech feature and still depends on an installed voice for the selected script.
 
 Bulbul v3 documents speech for 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. Sarvam TTS requires `SARVAM_API_KEY` and provider access/credits. Gondi, Mundari, Khasi, Garo and Kokborok are not integrated for speech or TTS.
@@ -120,6 +149,8 @@ Create a backend `.env` file:
     ALLOWED_HOSTS=localhost,127.0.0.1
     GOOGLE_CLOUD_VISION_API_KEY=your_google_vision_key
     SARVAM_API_KEY=your_sarvam_key
+    SARVAM_CHAT_MODEL=sarvam-105b
+    SARVAM_CONVERSATION_MODEL=sarvam-105b-conversations
     SARVAM_API_BASE_URL=https://api.sarvam.ai
     STORAGE_BACKEND=local
     LOCAL_STORAGE_PATH=./var/uploads
@@ -154,9 +185,9 @@ From `backend/`:
 
     python -m pytest -q tests
 
-The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene OCR requests, document OCR requests, searchable PDF extraction, scanned multi-page PDF ordering, language coverage and chunked WAV audio generation.
+The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations and multi-pass news summarization.
 
-Passing unit tests verifies the code paths and mocked provider responses. It does **not** certify real-world OCR accuracy on every newspaper, poster, camera, font or supported language. That requires a benchmark set of real images with human-transcribed ground truth and metrics such as character error rate (CER) and word error rate (WER).
+Passing unit tests verifies the code paths and mocked provider responses. It does **not** certify real-world OCR accuracy, semantic-retrieval recall, factual completeness of every generated brief, or answer quality on every newspaper, camera, font or language. That requires a benchmark set of real images with human-transcribed ground truth and metrics such as character error rate (CER) and word error rate (WER).
 
 ## Upload guidance
 
