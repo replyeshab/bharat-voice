@@ -6,9 +6,9 @@
 
 1. Upload a newspaper, poster, signboard or photo.
 2. Choose the OCR task: dense document text or scene text.
-3. Review and correct the extracted original text.
-4. Translate between supported Indian languages.
-5. Listen to the original or translated text using server-generated speech where supported.
+3. Run the AI News Desk to identify genuine stories and filter advertisements/page clutter.
+4. Select a story, inspect its source excerpts, then translate it if needed.
+5. Listen to a short editorial narration or the clean article using server-generated speech where supported.
 
 > **Accuracy note:** OCR and machine translation can make mistakes. No system can guarantee zero errors on every photograph, print style, dialect or language. Verify people, place names, dates, numbers, prices and other important facts against the source before sharing or acting on the result.
 
@@ -78,6 +78,19 @@ The Voice Edition includes document-grounded, multi-turn Q&A powered by **Sarvam
 - Answers can be read aloud with the configured Bulbul v3 server voice.
 
 The first retrieval implementation is **BM25 keyword retrieval**, not a vector embedding or semantic-search system. It works best when the question shares useful terms with the newspaper text. It does not search the live web, other documents, or external news sources, and it cannot guarantee that OCR itself was correct. Citations identify retrieved OCR excerpts, not independently verified facts. Q&A responses are enabled for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi. Language-specific speech availability is a separate capability.
+
+## AI News Desk: stories, not the whole printed page
+
+The Reader has an explicit **Find the news & skip ads** action. It sends the completed OCR text to a two-stage editorial LLM pipeline:
+
+1. **Segment-level editorial pass:** the model identifies candidate news stories and is instructed to exclude advertisements, sponsored content, advertorials, classifieds, recruitment/property/product offers, promotions, weather widgets, stock tickers, schedules, mastheads, page furniture and unrelated captions.
+2. **Evidence check:** a candidate is kept only if the model supplies at least one quote that can be found in the original OCR segment after Unicode and whitespace normalization. Candidates without verifiable source text are discarded.
+3. **Story consolidation:** a second LLM pass removes duplicates and joins fragments only when they clearly refer to the same event. It returns a headline, section, clean article text, a short summary, key points, entities, page references and a spoken narration.
+4. **Story-first Reader:** the UI presents story cards and narrates the selected editorial brief by default. The raw OCR—including ads and clutter—remains available in a collapsed source-review section. Users can inspect evidence excerpts before relying on a story.
+
+The extraction is deliberately user-triggered because it uses multiple model calls and may consume Sarvam credits. One pass is capped at eight text segments (up to nine model calls: one per segment plus consolidation). The result is cached against the uploaded document; reopening the Reader does not repeat the model calls. Users can explicitly rerun the editorial pass, which makes fresh calls.
+
+This is an LLM editorial filter, not a perfect ad blocker or a trained news-classification model. It can mistakenly exclude small stories or retain advertorial-like content. A story's displayed quotes are checked against OCR, but that does not prove the OCR is correct or independently verify the reporting. Always review the source excerpts; test with varied newspaper layouts and maintain a labelled editorial benchmark.
 
 ## More useful newspaper briefs
 
@@ -187,7 +200,7 @@ From `backend/`:
 
     python -m pytest -q tests
 
-The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations and multi-pass news summarization.
+The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations, multi-pass news summarization, ad-candidate rejection and source-quote verification in the AI News Desk.
 
 Passing unit tests verifies the code paths and mocked provider responses. It does **not** certify real-world OCR accuracy, semantic-retrieval recall, factual completeness of every generated brief, or answer quality on every newspaper, camera, font or language. That requires a benchmark set of real images with human-transcribed ground truth and metrics such as character error rate (CER) and word error rate (WER).
 
