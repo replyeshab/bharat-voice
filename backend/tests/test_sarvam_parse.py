@@ -1,3 +1,5 @@
+"""Regression tests for Sarvam Vision Parse output ordering and text extraction."""
+
 from app.services.sarvam import SarvamClient
 
 
