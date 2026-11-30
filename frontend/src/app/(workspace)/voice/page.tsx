@@ -81,7 +81,7 @@ export default function VoicePage() {
     const normalized = value
       .toLowerCase()
       .replace(/[.,!?]/g, " ")
-      .replace(/\\s+/g, " ")
+      .replace(/\s+/g, " ")
       .trim();
 
     const commands: Array<{ pattern: RegExp; label: string; href: string }> = [
@@ -177,7 +177,7 @@ export default function VoicePage() {
       };
       recorder.start(250);
       setListening(true);
-      setNotice("Listening… Speak clearly. This recording will stop automatically after 28 seconds.");
+      setNotice("Listening… Speak clearly. This recording will stop automatically after 25 seconds.");
       timerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
       }, 25_000);
