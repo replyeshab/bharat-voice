@@ -26,22 +26,25 @@ function ReaderContent() {
   useEffect(()=>{
     if(!documentId)return;
     let active=true;
+    let terminal=false;
     const load=async()=>{
+      if (terminal) return;
       try {
-        const result=await api<typeof document>(`/documents/${documentId}`);
+        const result=await api<typeof document>(\`/documents/\${documentId}\`);
         if(active&&result){
           setDocument(result);
-          setSourceText(result.ocr_text??"");
+          if (result.ocr_text) setSourceText(current => current || result.ocr_text || "");
           const detectedSource = result.detected_language || result.source_language || "en";
           setSource(detectedSource);
           setTarget(current => current === detectedSource ? (detectedSource === "en" ? "bn" : "en") : current);
+          if (result.status === "completed" || result.status === "failed") terminal = true;
         }
       } catch(e) {
         if(active)setError(e instanceof Error?e.message:"Could not load document");
       }
     };
     void load();
-    const timer=window.setInterval(()=>{void load()},4000);
+    const timer=window.setInterval(()=>{if(!terminal)void load()},4000);
     return()=>{active=false;window.clearInterval(timer)};
   },[documentId]);
 
