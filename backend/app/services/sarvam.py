@@ -333,68 +333,136 @@ class SarvamClient:
             raise SarvamProviderError("Sarvam Vision completed but returned no readable document text.")
         return result[:100000]
 
-    async def digitise_santali_document(
+    @staticmethod
+    def _extract_parse_result_text(payload: dict[str, Any]) -> str:
+        """Flatten Sarvam Document AI blocks in their declared page/reading order."""
+        documents = payload.get("documents")
+        if not isinstance(documents, list):
+            documents = [payload]
+
+        page_parts: list[str] = []
+        for document in documents:
+            if not isinstance(document, dict):
+                continue
+            pages = document.get("pages")
+            if not isinstance(pages, list):
+                continue
+
+            ordered_pages = sorted(
+                enumerate(pages),
+                key=lambda item: (
+                    int(item[1].get("page_num", item[0] + 1))
+                    if isinstance(item[1], dict) else item[0] + 1
+                ),
+            )
+            for page_index, page in ordered_pages:
+                if not isinstance(page, dict):
+                    continue
+                blocks = page.get("blocks")
+                if not isinstance(blocks, list):
+                    continue
+                ordered_blocks = sorted(
+                    enumerate(blocks),
+                    key=lambda item: (
+                        int(item[1].get("reading_order", item[0] + 1))
+                        if isinstance(item[1], dict) else item[0] + 1
+                    ),
+                )
+                lines = [
+                    str(block.get("text", "")).strip()
+                    for _, block in ordered_blocks
+                    if isinstance(block, dict) and str(block.get("text", "")).strip()
+                ]
+                if lines:
+                    page_num = page.get("page_num", page_index + 1)
+                    page_parts.append(
+                        "\\n\\n".join(lines) if len(pages) == 1
+                        else f"--- Page {page_num} ---\\n" + "\\n\\n".join(lines)
+                    )
+
+        result = "\\n\\n".join(page_parts).strip()
+        if not result:
+            raise SarvamProviderError(
+                "Sarvam Document AI completed but returned no readable text blocks."
+            )
+        return result[:100000]
+
+    async def parse_document(
         self,
         filename: str,
         content_type: str,
         document: bytes,
+        language: str,
     ) -> str:
+        """Run Sarvam Vision's current Document AI Parse workflow."""
         if not document:
             raise SarvamProviderError("The newspaper file is empty.")
+        normalized = self.normalize_language(language)
+        provider_language = LANGUAGE_CODES[normalized]
         timeout = httpx.Timeout(150.0, connect=15.0)
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=timeout) as client:
                 created = await client.post(
-                    "/doc-ai/v1/job/digitise",
+                    "/doc-ai/v1/job/parse",
                     headers=self.headers,
                     data={
-                        "language": "sat-IN",
-                        "output_format": "md",
+                        "language": provider_language,
+                        "output_format": "json",
                         "content_type": "printed",
-                        "auto_orient": "true",
                         "model": "sarvam-vision-v1",
                     },
-                    files={"file": (filename, document, content_type or "application/octet-stream")},
+                    files={
+                        "file": (
+                            filename,
+                            document,
+                            content_type or "application/octet-stream",
+                        )
+                    },
                 )
                 created.raise_for_status()
                 job = created.json()
                 job_id = job.get("job_id") if isinstance(job, dict) else None
                 if not isinstance(job_id, str) or not job_id:
-                    raise SarvamProviderError("Sarvam Vision did not return a document job ID.")
+                    raise SarvamProviderError(
+                        "Sarvam Document AI did not return a parse job ID."
+                    )
 
                 state = ""
-                status_payload: dict[str, Any] = {}
-                for _ in range(45):
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 145
+                while loop.time() < deadline:
                     status_response = await client.get(
                         f"/doc-ai/v1/job/{job_id}/status",
                         headers=self.headers,
                     )
                     status_response.raise_for_status()
-                    candidate = status_response.json()
-                    status_payload = candidate if isinstance(candidate, dict) else {}
-                    state = str(status_payload.get("status", "")).lower()
+                    status_payload = status_response.json()
+                    state = (
+                        str(status_payload.get("status", "")).lower()
+                        if isinstance(status_payload, dict) else ""
+                    )
                     if state in {"completed", "partially_completed", "failed", "rejected"}:
                         break
                     await asyncio.sleep(2)
+
                 if state not in {"completed", "partially_completed"}:
                     raise SarvamProviderError(
-                        f"Sarvam Vision OCR did not complete successfully (status: {state or 'timeout'})."
+                        "Sarvam Document AI did not finish successfully "
+                        f"(status: {state or 'timeout'})."
                     )
 
-                link_response = await client.get(
-                    f"/doc-ai/v1/job/{job_id}/download-url",
+                results_response = await client.get(
+                    f"/doc-ai/v1/job/{job_id}/results",
                     headers=self.headers,
                 )
-                link_response.raise_for_status()
-                link = link_response.json()
-                url = link.get("url") if isinstance(link, dict) else None
-                method = str(link.get("method", "GET")).upper() if isinstance(link, dict) else "GET"
-                download_headers = link.get("headers", {}) if isinstance(link, dict) else {}
-                if not isinstance(url, str) or not url:
-                    raise SarvamProviderError("Sarvam Vision did not return a document download URL.")
-                downloaded = await client.request(method, url, headers=download_headers)
-                downloaded.raise_for_status()
-                return self._extract_digitised_text(downloaded.content)
+                results_response.raise_for_status()
+                results = results_response.json()
+                if not isinstance(results, dict):
+                    raise SarvamProviderError(
+                        "Sarvam Document AI returned an unexpected results payload."
+                    )
+                return self._extract_parse_result_text(results)
+
         except SarvamProviderError:
             raise
         except httpx.HTTPStatusError as exc:
@@ -402,23 +470,34 @@ class SarvamClient:
             detail = ""
             try:
                 data = exc.response.json()
-                detail = str(data.get("message") or data.get("detail") or data.get("error") or "")[:220]
+                detail = str(
+                    data.get("message") or data.get("detail") or data.get("error") or ""
+                )[:220]
             except ValueError:
                 pass
             message = (
                 "Sarvam Vision rejected the request. Check your API key and Document AI access."
                 if code in {401, 403}
                 else "Sarvam Vision requires account credits or billing; check your Sarvam dashboard."
-                if code == 402
-                else f"Sarvam Vision returned HTTP {code} while digitising the newspaper."
+                if code in {402, 429}
+                else f"Sarvam Vision returned HTTP {code} while parsing the newspaper."
             )
             if detail:
                 message = f"{message} Provider detail: {detail}"
             raise SarvamProviderError(message) from exc
-        except (httpx.HTTPError, ValueError, zipfile.BadZipFile) as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             raise SarvamProviderError(
-                "Could not complete Santali document OCR through Sarvam Vision. Check the provider status and try again."
+                "Could not complete Sarvam Vision OCR. Check the provider status and try again."
             ) from exc
+
+    async def digitise_santali_document(
+        self,
+        filename: str,
+        content_type: str,
+        document: bytes,
+    ) -> str:
+        """Backward-compatible alias for the original Santali upload path."""
+        return await self.parse_document(filename, content_type, document, "sat")
 
     async def text_to_speech(self, text: str, language: str) -> bytes:
         normalized = self.normalize_language(language)
