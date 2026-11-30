@@ -256,7 +256,11 @@ async def news_chat(
             422,
             "The current conversational model is configured for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi responses.",
         )
-    evidence = retrieve_evidence(document.ocr_text, payload.question, limit=5)
+    prior_user_context = [
+        turn.content for turn in payload.history[-6:] if turn.role == "user"
+    ]
+    retrieval_query = " ".join([*prior_user_context, payload.question]).strip()
+    evidence = retrieve_evidence(document.ocr_text, retrieval_query, limit=5)
     if not evidence:
         return NewsChatResponse(
             answer=CHAT_ABSTENTIONS[response_language],
