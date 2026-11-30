@@ -1,4 +1,10 @@
+import asyncio
 import base64
+import io
+import re
+import zipfile
+from html import unescape
+from html.parser import HTMLParser
 from typing import Any
 
 import httpx
@@ -179,9 +185,12 @@ class SarvamClient:
         content_type: str,
         audio: bytes,
         language_code: str = "unknown",
+        mode: str = "transcribe",
     ) -> dict[str, Any]:
         if not audio:
             raise SarvamProviderError("Audio file is empty")
+        if mode not in {"transcribe", "translate"}:
+            raise SarvamProviderError("Speech mode must be 'transcribe' or 'translate'")
         requested_language = "unknown"
         if language_code and language_code.strip().lower() != "unknown":
             normalized = self.normalize_language(language_code)
@@ -198,16 +207,36 @@ class SarvamClient:
                     headers=self.headers,
                     data={
                         "model": "saaras:v4",
-                        "mode": "transcribe",
+                        "mode": mode,
                         "language_code": requested_language,
                     },
                     files={"file": (filename, audio, content_type or "application/octet-stream")},
                 )
                 response.raise_for_status()
                 data = response.json()
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            try:
+                body = exc.response.json()
+                detail = body.get("error") or body.get("message") or body.get("detail") or ""
+                if isinstance(detail, dict):
+                    detail = detail.get("message") or detail.get("code") or ""
+                detail = str(detail)[:240]
+            except ValueError:
+                detail = ""
+            message = (
+                "Sarvam rejected the speech request. Check the API key and Saaras access."
+                if status_code in {401, 403}
+                else "Sarvam speech request exceeded a rate limit or account quota."
+                if status_code == 429
+                else f"Sarvam speech service returned HTTP {status_code}. Check the audio file and selected language."
+            )
+            if detail:
+                message = f"{message} Provider detail: {detail}"
+            raise SarvamProviderError(message) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise SarvamProviderError(
-                "Sarvam speech recognition failed. Check the audio format, 30-second limit, API key and credits."
+                "Could not reach Sarvam speech recognition. Check Render network access and provider status."
             ) from exc
         transcript = data.get("transcript") if isinstance(data, dict) else None
         if not isinstance(transcript, str):
@@ -217,7 +246,179 @@ class SarvamClient:
             "language_code": data.get("language_code"),
             "language_probability": data.get("language_probability"),
             "provider": "Sarvam Saaras v4",
+            "mode": mode,
         }
+
+    @staticmethod
+    def _extract_digitised_text(payload: bytes) -> str:
+        def clean_html(value: str) -> str:
+            class TextExtractor(HTMLParser):
+                def __init__(self):
+                    super().__init__()
+                    self.parts: list[str] = []
+
+                def handle_data(self, data: str):
+                    cleaned = data.strip()
+                    if cleaned:
+                        self.parts.append(cleaned)
+
+            parser = TextExtractor()
+            parser.feed(value)
+            return "\\n".join(parser.parts)
+
+        text_parts: list[str] = []
+        if zipfile.is_zipfile(io.BytesIO(payload)):
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                entries = sorted(
+                    (item for item in archive.infolist() if not item.is_dir()),
+                    key=lambda item: (0 if item.filename.lower().endswith(".md") else 1, item.filename),
+                )
+                for item in entries:
+                    suffix = item.filename.lower().rsplit(".", 1)[-1] if "." in item.filename else ""
+                    if suffix not in {"md", "txt", "html", "htm", "json"}:
+                        continue
+                    raw = archive.read(item)
+                    decoded = raw.decode("utf-8-sig", errors="replace").strip()
+                    if suffix in {"html", "htm"}:
+                        decoded = clean_html(decoded)
+                    elif suffix == "json":
+                        try:
+                            import json
+                            parsed = json.loads(decoded)
+                            found: list[str] = []
+                            def collect(value: Any):
+                                if isinstance(value, dict):
+                                    for key, child in value.items():
+                                        if key.lower() in {"text", "markdown", "content", "value"} and isinstance(child, str):
+                                            found.append(child)
+                                        else:
+                                            collect(child)
+                                elif isinstance(value, list):
+                                    for child in value:
+                                        collect(child)
+                            collect(parsed)
+                            decoded = "\\n".join(found) if found else ""
+                        except ValueError:
+                            decoded = ""
+                    if decoded:
+                        text_parts.append(decoded)
+        else:
+            decoded = payload.decode("utf-8-sig", errors="replace").strip()
+            if decoded.startswith("{") or decoded.startswith("["):
+                try:
+                    import json
+                    parsed = json.loads(decoded)
+                    found: list[str] = []
+                    def collect_plain(value: Any):
+                        if isinstance(value, dict):
+                            for key, child in value.items():
+                                if key.lower() in {"text", "markdown", "content", "value"} and isinstance(child, str):
+                                    found.append(child)
+                                else:
+                                    collect_plain(child)
+                        elif isinstance(value, list):
+                            for child in value:
+                                collect_plain(child)
+                    collect_plain(parsed)
+                    decoded = "\\n".join(found) if found else decoded
+                except ValueError:
+                    pass
+            if "<html" in decoded.lower() or "<body" in decoded.lower():
+                decoded = clean_html(decoded)
+            if decoded:
+                text_parts.append(decoded)
+        result = "\\n\\n".join(part for part in text_parts if part).strip()
+        result = unescape(re.sub(r"\\n{3,}", "\\n\\n", result))
+        if not result:
+            raise SarvamProviderError("Sarvam Vision completed but returned no readable document text.")
+        return result[:100000]
+
+    async def digitise_santali_document(
+        self,
+        filename: str,
+        content_type: str,
+        document: bytes,
+    ) -> str:
+        if not document:
+            raise SarvamProviderError("The newspaper file is empty.")
+        timeout = httpx.Timeout(150.0, connect=15.0)
+        try:
+            async with httpx.AsyncClient(base_url=self.base_url, timeout=timeout) as client:
+                created = await client.post(
+                    "/doc-ai/v1/job/digitise",
+                    headers=self.headers,
+                    data={
+                        "language": "sat-IN",
+                        "output_format": "md",
+                        "content_type": "printed",
+                        "auto_orient": "true",
+                        "model": "sarvam-vision-v1",
+                    },
+                    files={"file": (filename, document, content_type or "application/octet-stream")},
+                )
+                created.raise_for_status()
+                job = created.json()
+                job_id = job.get("job_id") if isinstance(job, dict) else None
+                if not isinstance(job_id, str) or not job_id:
+                    raise SarvamProviderError("Sarvam Vision did not return a document job ID.")
+
+                state = ""
+                status_payload: dict[str, Any] = {}
+                for _ in range(45):
+                    status_response = await client.get(
+                        f"/doc-ai/v1/job/{job_id}/status",
+                        headers=self.headers,
+                    )
+                    status_response.raise_for_status()
+                    candidate = status_response.json()
+                    status_payload = candidate if isinstance(candidate, dict) else {}
+                    state = str(status_payload.get("status", "")).lower()
+                    if state in {"completed", "partially_completed", "failed", "rejected"}:
+                        break
+                    await asyncio.sleep(2)
+                if state not in {"completed", "partially_completed"}:
+                    raise SarvamProviderError(
+                        f"Sarvam Vision OCR did not complete successfully (status: {state or 'timeout'})."
+                    )
+
+                link_response = await client.get(
+                    f"/doc-ai/v1/job/{job_id}/download-url",
+                    headers=self.headers,
+                )
+                link_response.raise_for_status()
+                link = link_response.json()
+                url = link.get("url") if isinstance(link, dict) else None
+                method = str(link.get("method", "GET")).upper() if isinstance(link, dict) else "GET"
+                download_headers = link.get("headers", {}) if isinstance(link, dict) else {}
+                if not isinstance(url, str) or not url:
+                    raise SarvamProviderError("Sarvam Vision did not return a document download URL.")
+                downloaded = await client.request(method, url, headers=download_headers)
+                downloaded.raise_for_status()
+                return self._extract_digitised_text(downloaded.content)
+        except SarvamProviderError:
+            raise
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            detail = ""
+            try:
+                data = exc.response.json()
+                detail = str(data.get("message") or data.get("detail") or data.get("error") or "")[:220]
+            except ValueError:
+                pass
+            message = (
+                "Sarvam Vision rejected the request. Check your API key and Document AI access."
+                if code in {401, 403}
+                else "Sarvam Vision requires account credits or billing; check your Sarvam dashboard."
+                if code == 402
+                else f"Sarvam Vision returned HTTP {code} while digitising the newspaper."
+            )
+            if detail:
+                message = f"{message} Provider detail: {detail}"
+            raise SarvamProviderError(message) from exc
+        except (httpx.HTTPError, ValueError, zipfile.BadZipFile) as exc:
+            raise SarvamProviderError(
+                "Could not complete Santali document OCR through Sarvam Vision. Check the provider status and try again."
+            ) from exc
 
     async def text_to_speech(self, text: str, language: str) -> bytes:
         normalized = self.normalize_language(language)
