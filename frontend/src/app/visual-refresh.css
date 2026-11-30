@@ -429,3 +429,58 @@ button, input, textarea, select { font-family: inherit; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .cinematic-video { display: none; }
 }
+
+
+/* Responsive navigation hardening: prevent long labels and action groups from widening the viewport. */
+.workspace-main,
+.workspace-content {
+  min-width: 0;
+}
+.topbar {
+  width: 100%;
+  min-width: 0;
+  gap: clamp(8px, 1.5vw, 16px);
+}
+.breadcrumb {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.breadcrumb strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-actions {
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: clamp(6px, 1vw, 12px);
+}
+.search-trigger {
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .workspace-main { margin-left: 0; }
+  .topbar { padding-inline: clamp(12px, 2.5vw, 20px); }
+}
+@media (max-width: 760px) {
+  .cinematic-nav {
+    padding-inline: clamp(16px, 4vw, 24px);
+    gap: 10px;
+  }
+  .cinematic-nav-links { display: none; }
+  .cinematic-nav-cta {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding-inline: 13px;
+  }
+}
+@media (max-width: 440px) {
+  .breadcrumb > span,
+  .breadcrumb-slash { display: none; }
+  .breadcrumb { max-width: 36vw; }
+  .topbar-actions .help-button { display: none; }
+  .topbar { gap: 8px; }
+}
