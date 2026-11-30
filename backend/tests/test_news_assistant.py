@@ -135,7 +135,7 @@ async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monk
     )
 
     assert not result.sources
-    assert "couldn't find" in result.answer.lower()
+    assert "couldn't verify" in result.answer.lower()
 
 
 @pytest.mark.asyncio
