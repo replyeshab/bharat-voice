@@ -168,7 +168,7 @@ async def test_document_pdf_renders_scanned_pages_and_preserves_page_order(monke
     client = GoogleVisionClient(api_key="test-key")
     observed = {}
 
-    async def fake_annotate(requests):
+    async def fake_annotate(self, requests):
         observed["requests"] = requests
         return ["Newspaper first page", "Newspaper second page"]
 
