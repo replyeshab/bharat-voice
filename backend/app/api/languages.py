@@ -56,16 +56,29 @@ async def list_languages():
         missing = packs - installed
         is_script_baseline = code in SCRIPT_BASELINE_LANGUAGES
         ocr_ready = code in TESSERACT_LANG and not missing
-        ocr_capability = {
-            "status": "available" if ocr_ready else "not_configured",
-            "provider": "Tesseract",
-            "quality": "experimental" if is_script_baseline else "validated",
-            "note": SCRIPT_BASELINE_LANGUAGES.get(code, "Installed Tesseract language pack."),
-        } if ocr_ready else {
-            "status": "not_configured",
-            "provider": None,
-            "note": "Required Tesseract packs missing: " + ", ".join(sorted(missing)) if packs else "No OCR route configured.",
-        }
+        if code == "sat":
+            ocr_capability = {
+                "status": "available" if settings.sarvam_ready else "provider_available_unconfigured",
+                "provider": "Sarvam Vision",
+                "quality": "experimental",
+                "note": (
+                    "Ol Chiki OCR is available through Sarvam Vision. This is a paid per-page service; "
+                    "the scan screen asks for confirmation before submitting a document."
+                    if settings.sarvam_ready
+                    else "Santali (Ol Chiki) OCR uses Sarvam Vision and requires SARVAM_API_KEY."
+                ),
+            }
+        else:
+            ocr_capability = {
+                "status": "available" if ocr_ready else "not_configured",
+                "provider": "Tesseract",
+                "quality": "experimental" if is_script_baseline else "validated",
+                "note": SCRIPT_BASELINE_LANGUAGES.get(code, "Installed Tesseract language pack."),
+            } if ocr_ready else {
+                "status": "not_configured",
+                "provider": None,
+                "note": "Required Tesseract packs missing: " + ", ".join(sorted(missing)) if packs else "No OCR route configured.",
+            }
 
         # Do not claim Sarvam supports the five focus languages. The current
         # integrated Sarvam route explicitly excludes them.
