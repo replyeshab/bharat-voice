@@ -196,11 +196,15 @@ def _ad_candidate(raw: Any, segment: dict[str, Any]) -> dict[str, Any] | None:
     ad_type = str(raw.get("ad_type") or "other").lower().strip()
     if ad_type not in AD_TYPES:
         ad_type = "other"
+    source_norm = _normalise(segment["text"])
     advertiser = str(raw.get("advertiser") or "").strip()
-    if advertiser and _normalise(advertiser) not in _normalise(segment["text"]):
+    if advertiser and _normalise(advertiser) not in source_norm:
         advertiser = ""
+    product_or_service = str(raw.get("product_or_service") or "").strip()
+    if product_or_service and _normalise(product_or_service) not in source_norm:
+        product_or_service = ""
     offer = str(raw.get("offer") or "").strip()
-    if offer and _normalise(offer) not in _normalise(segment["text"]):
+    if offer and _normalise(offer) not in source_norm:
         offer = ""
     page = segment["page_number"]
     return {
