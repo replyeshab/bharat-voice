@@ -17,6 +17,12 @@ from app.services.file_validation import inspect_file
 from app.services.storage import get_storage
 from app.services.ocr import TESSERACT_LANG, available_ocr_languages, required_ocr_packs, extract_text
 from app.services.sarvam import LANGUAGE_CODES, SarvamClient, SarvamNotConfigured, SarvamProviderError
+from app.services.google_vision import (
+    GOOGLE_SCENE_LANGUAGES,
+    GoogleVisionClient,
+    GoogleVisionNotConfigured,
+    GoogleVisionProviderError,
+)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -54,8 +60,19 @@ async def upload_document(
             return _document_response(existing)
 
     filename = PurePath(file.filename or "upload").name[:255]
-    if ocr_mode not in {"local", "enhanced"}:
-        raise HTTPException(422, "OCR mode must be 'local' or 'enhanced'.")
+    if ocr_mode not in {"local", "enhanced", "scene"}:
+        raise HTTPException(422, "OCR mode must be 'local', 'enhanced' or 'scene'.")
+
+    use_google_scene = ocr_mode == "scene"
+    if use_google_scene:
+        if file.content_type not in {"image/png", "image/jpeg", "image/webp"}:
+            raise HTTPException(422, "Scene-text OCR accepts image files only. Use Enhanced Document OCR for PDFs.")
+        if source_language not in GOOGLE_SCENE_LANGUAGES:
+            raise HTTPException(422, "Scene-text OCR is not enabled for this language. Choose Document OCR instead.")
+        if not settings.google_vision_ready:
+            raise HTTPException(503, "Scene-text OCR requires GOOGLE_CLOUD_VISION_API_KEY on the backend.")
+        if not paid_ocr_consent:
+            raise HTTPException(400, "Confirm that Google Cloud Vision may process this image and consume paid API quota.")
 
     # Santali has no local Tesseract route in this project; it always uses Vision.
     use_sarvam_vision = source_language == "sat" or ocr_mode == "enhanced"
@@ -109,7 +126,13 @@ async def upload_document(
     # before production or large-document traffic.
     try:
         content = await storage.get(key)
-        if use_sarvam_vision:
+        if use_google_scene:
+            extracted = await GoogleVisionClient().extract_scene_text(
+                content,
+                document.content_type,
+                document.source_language,
+            )
+        elif use_sarvam_vision:
             extracted = await SarvamClient().parse_document(
                 document.original_filename,
                 document.content_type,
@@ -127,6 +150,11 @@ async def upload_document(
         document.error_message = None
         job.status = ProcessingStatus.completed
         job.error_message = None
+    except (GoogleVisionNotConfigured, GoogleVisionProviderError) as exc:
+        document.status = ProcessingStatus.failed
+        document.error_message = str(exc)[:500] or "Google scene-text OCR failed"
+        job.status = ProcessingStatus.failed
+        job.error_message = document.error_message
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         document.status = ProcessingStatus.failed
         document.error_message = str(exc)[:500] or "Sarvam document OCR failed"
