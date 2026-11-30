@@ -6,6 +6,7 @@ import { PageTitle, StatusPill } from "@/components/ui";
 import { api } from "@/lib/api";
 import { languageOptions, isTranslationReady } from "@/lib/languages";
 import { useAuth } from "@/components/auth-provider";
+import { spellOutForSpeech } from "@/lib/speech";
 
 function ReaderContent() {
   const { user } = useAuth();
@@ -21,6 +22,7 @@ function ReaderContent() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [speaking,setSpeaking]=useState(false);
+  const [playbackMode,setPlaybackMode]=useState<"natural"|"spell">("natural");
   const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
   useEffect(()=>{
@@ -81,13 +83,15 @@ function ReaderContent() {
     if(!translated){setError("Translate some text before listening.");return;}
     if(!("speechSynthesis" in window)){setError("Speech synthesis is not available in this browser.");return;}
     if(speaking){window.speechSynthesis.cancel();setSpeaking(false);return;}
-    const utterance=new SpeechSynthesisUtterance(translated);
+    const spokenText=playbackMode==="spell"?spellOutForSpeech(translated,target):translated;
+    const utterance=new SpeechSynthesisUtterance(spokenText);
     utterance.lang=target;
+    utterance.rate=playbackMode==="spell"?0.78:1;
     const voice=window.speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith(target.toLowerCase()));
-    if(!voice){setError(`No installed speech voice was found for ${languageOptions.find(l=>l.code===target)?.name??target}.`);return;}
+    if(!voice){setError(`No installed speech voice was found for ${languageOptions.find(l=>l.code===target)?.name??target}. Install or select a voice for this language in your operating system.`);return;}
     utterance.voice=voice;
     utterance.onend=()=>setSpeaking(false);
-    utterance.onerror=()=>setSpeaking(false);
+    utterance.onerror=()=>{setSpeaking(false);setError("The installed voice could not play this text. Try a different voice or reading style.");};
     window.speechSynthesis.speak(utterance);
     setSpeaking(true);
   }
@@ -116,7 +120,7 @@ function ReaderContent() {
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Translated text</strong><br/><small>{languageOptions.find(l=>l.code===target)?.native} · {languageOptions.find(l=>l.code===target)?.name}</small></div><StatusPill tone={translated?"success":"warning"}>{translated?"Translation ready":"Not translated"}</StatusPill></div>
         {translated?<div className="reader-content">{translated}</div>:<div className="reader-empty"><ScanText size={25}/><strong>Your translated story will appear here.</strong><p>Choose a supported source and target language to translate.</p></div>}
-        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={speak} disabled={!translated}><Volume2 size={13}/>{speaking?"Stop audio":"Listen"}</button></div>
+        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");if(speaking){window.speechSynthesis.cancel();setSpeaking(false);}}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={speak} disabled={!translated}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Listen"}</button></div>
       </section>
     </div>
     {translated && <div className="field-help" style={{marginTop:12}}>Machine translation can miss context, dialect and named entities. Review names, places and numbers against the source before sharing or acting on the information.</div>}
