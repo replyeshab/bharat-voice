@@ -259,7 +259,28 @@ async def news_chat(
     prior_user_context = [
         turn.content for turn in payload.history[-6:] if turn.role == "user"
     ]
-    retrieval_query = " ".join([*prior_user_context, payload.question]).strip()
+    # Search in the newspaper's language as well as the user's question language.
+    # This is useful when (for example) someone asks in Hindi about a Bengali article.
+    retrieval_queries = [*prior_user_context, payload.question]
+    document_language = (document.source_language or "en").lower().split("-", 1)[0]
+    if (
+        settings.sarvam_ready
+        and response_language != document_language
+        and response_language in TRANSLATION_LANGUAGES
+        and document_language in TRANSLATION_LANGUAGES
+    ):
+        try:
+            translated_query = await SarvamClient().translate(
+                payload.question,
+                response_language,
+                document_language,
+            )
+            if translated_query.strip():
+                retrieval_queries.append(translated_query)
+        except (SarvamNotConfigured, SarvamProviderError):
+            # Keep the original-language query as a lexical fallback.
+            pass
+    retrieval_query = " ".join(retrieval_queries).strip()
     evidence = retrieve_evidence(document.ocr_text, retrieval_query, limit=5)
     if not evidence:
         return NewsChatResponse(
