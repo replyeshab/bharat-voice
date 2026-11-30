@@ -15,13 +15,13 @@ function ReaderContent() {
   const [sourceText,setSourceText]=useState("");
   const [target,setTarget]=useState("en");
   const [source,setSource]=useState("bn");
-  useEffect(()=>{if(user?.preferred_language)setTarget(user.preferred_language)},[user?.preferred_language]);
+  useEffect(()=>{if(user?.preferred_language && user.preferred_language !== source)setTarget(user.preferred_language)},[user?.preferred_language,source]);
   const [translated,setTranslated]=useState("");
   const [summary,setSummary]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [speaking,setSpeaking]=useState(false);
-  const canTranslate = isTranslationReady(source) && isTranslationReady(target);
+  const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
   useEffect(()=>{
     if(!documentId)return;
@@ -32,7 +32,9 @@ function ReaderContent() {
         if(active&&result){
           setDocument(result);
           setSourceText(result.ocr_text??"");
-          setSource(result.source_language??"en");
+          const detectedSource = result.detected_language || result.source_language || "en";
+          setSource(detectedSource);
+          setTarget(current => current === detectedSource ? (detectedSource === "en" ? "bn" : "en") : current);
         }
       } catch(e) {
         if(active)setError(e instanceof Error?e.message:"Could not load document");
@@ -44,7 +46,9 @@ function ReaderContent() {
   },[documentId]);
 
   async function translate(){
-    if(!canTranslate){setError("A validated translation model is not integrated for this language yet. OCR text is available for review; translation is a research milestone.");return;}
+    if(!sourceText.trim()){setError("Extract or paste newspaper text before translating.");return;}
+    if(source === target){setError("Choose a different destination language from the original language.");return;}
+    if(!canTranslate){setError("A validated translation route is not integrated for this language yet. OCR text is available for review; the five focus languages still require a dedicated translation model.");return;}
     setError("");setBusy(true);
     try {
       const result=await api<{translated_text:string}>("/ai/translate",{
@@ -52,10 +56,19 @@ function ReaderContent() {
         body:JSON.stringify({text:sourceText,source_language:source,target_language:target,document_id:documentId??undefined}),
       });
       setTranslated(result.translated_text);
-      const sum=await api<{summary:string}>("/ai/summarize",{
-        method:"POST",body:JSON.stringify({text:result.translated_text,max_sentences:3}),
-      });
-      setSummary(sum.summary);
+      setSummary("");
+      // Summary is optional and has a separate 12,000-character API limit.
+      // A summary error must never hide a successful newspaper translation.
+      if (result.translated_text.length <= 12000) {
+        try {
+          const sum=await api<{summary:string}>("/ai/summarize",{
+            method:"POST",body:JSON.stringify({text:result.translated_text,max_sentences:3}),
+          });
+          setSummary(sum.summary);
+        } catch {
+          setSummary("");
+        }
+      }
     } catch(e) {
       setError(e instanceof Error?e.message:"Translation could not be completed");
     } finally {setBusy(false)}
@@ -79,15 +92,16 @@ function ReaderContent() {
   function copy(text:string){void navigator.clipboard?.writeText(text).catch(()=>setError("Clipboard permission was not granted."));}
 
   return <>
-    <PageTitle eyebrow="READ & UNDERSTAND" title="Your translation reader." subtitle="Review OCR text first. Experimental script OCR may need corrections before any downstream processing." action={<StatusPill tone="info">Tribal-language reader</StatusPill>} />
+    <PageTitle eyebrow="READ & UNDERSTAND" title="Your translation reader." subtitle="Translate supported regional-language newspapers into English, or translate English text into a selected Indian language. Review OCR text before translating." action={<StatusPill tone="info">Two-way translation</StatusPill>} />
     {documentId && <div className="alert alert-info" style={{marginBottom:14}}>Document: {document?.filename ?? "Loading…"} · Status: {document?.status ?? "checking"}{document?.detected_language ? ` · Detected: ${document.detected_language}` : " · Confirm the source language manually"}</div>}
     {document?.status === "failed" && <div className="alert alert-danger" style={{marginBottom:14}}>{document.error_message ?? "OCR failed"}</div>}
     {error && <div className="alert alert-danger" role="alert" style={{marginBottom:14}}>{error}</div>}
-    {!canTranslate && <div className="alert alert-info" style={{marginBottom:14}}>Gondi, Mundari, Khasi, Garo and Kokborok are the project's primary research languages. Their OCR script baselines can be tested, but a validated translation model is not integrated yet. Do not use automatic translation for these selections.</div>}
+    {source === target && <div className="alert alert-info" style={{marginBottom:14}}>Choose a different destination language. The source and destination must not be the same.</div>}
+    {(!isTranslationReady(source) || !isTranslationReady(target)) && <div className="alert alert-info" style={{marginBottom:14}}>Gondi, Mundari, Khasi, Garo and Kokborok are the project's primary research languages. Their OCR script baselines can be tested, but a validated translation model is not integrated yet. Do not use automatic translation for these selections.</div>}
     <div className="card reader-toolbar">
-      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="source-select">Original language</label><select id="source-select" className="field" value={source} onChange={e=>setSource(e.target.value)}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}</option>)}</select></div>
+      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="source-select">Original language</label><select id="source-select" className="field" value={source} onChange={e=>{setSource(e.target.value);setTranslated("");setSummary("");setError("");if(e.target.value===target)setTarget(e.target.value==="en"?"bn":"en");}}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}</select></div>
       <ArrowLeftRight size={17} color="var(--muted)" style={{marginTop:17}}/>
-      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="target-select">Translate into</label><select id="target-select" className="field" value={target} onChange={e=>setTarget(e.target.value)}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research"}</option>)}</select></div>
+      <div style={{flex:1,minWidth:150}}><label className="form-label" htmlFor="target-select">Translate into</label><select id="target-select" className="field" value={target} onChange={e=>{setTarget(e.target.value);setTranslated("");setSummary("");setError("");}}>{languageOptions.map(l=><option key={l.code} value={l.code}>{l.native} — {l.name}{isTranslationReady(l.code)?"":" · research only"}</option>)}</select></div>
       <button className="btn btn-primary" disabled={!sourceText.trim()||busy||!canTranslate} onClick={()=>void translate()} style={{alignSelf:"end"}}>{busy?<><LoaderCircle size={14} className="animate-spin"/> Working…</>:<><Languages size={14}/> Translate text</>}</button>
     </div>
     <div className="reader-columns">
