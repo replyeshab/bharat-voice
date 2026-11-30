@@ -1,6 +1,6 @@
 # Bharat Voice
 
-**News, in your language.** Bharat Voice is a multilingual news-accessibility prototype that turns printed news and text in the world around us into editable text, translations and speech.
+**News, in your language.** BharatVoice is an AI-powered multilingual news-accessibility platform that turns newspaper images, PDFs and text in the world around us into searchable, editable content, translated stories, clear summaries and speech. Readers can ask questions grounded in a selected newspaper and speak in one language while receiving an answer in another, where the configured language services support that pair.
 
 ## How it works
 
@@ -109,20 +109,37 @@ For OCR text longer than one model prompt, the summarizer uses a map/reduce pass
 
 When Sarvam is not configured or the model call fails, the endpoint returns a visibly labeled extractive fallback. That fallback is intentionally simpler and should not be mistaken for the enhanced LLM brief.
 
-## Voice assistant and read-aloud
+## Voice assistant, cross-language translation and read-aloud
 
-- The Voice Assistant records audio and sends it to the configured Sarvam Saaras speech service for supported languages.
-- The browser microphone fallback recognizes speech in the selected language. In translate mode, the transcript is then sent to the text translation route.
-- The Voice Edition can use that transcript as a question to the selected newspaper and speaks grounded answers through Sarvam Bulbul v3.
-- The browser microphone fallback recognizes speech in the selected language. In translate mode, the transcript is then sent to the text translation route.
-- Natural read-aloud uses **Sarvam Bulbul v3 server-generated WAV audio**, not a browser-installed Hindi voice. Q&A uses the separate **Sarvam-105B Conversations** model for natural dialogue.
-- Long passages are split into provider-sized chunks and merged into a single WAV response.
-- The backend chooses a language-specific Bulbul v3 speaker rather than using the same speaker for every language.
-- The Reader and Voice Edition include a playable audio control if browser autoplay is blocked.
-- Character-by-character spelling remains a separate browser speech feature and still depends on an installed voice for the selected script.
+BharatVoice has two speech workflows. They are related, but they solve different tasks:
 
-Bulbul v3 documents speech for 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. Sarvam TTS requires `SARVAM_API_KEY` and provider access/credits. Gondi, Mundari, Khasi, Garo and Kokborok are not integrated for speech or TTS.
+### 1. Translate speech
 
+- Choose **Translate speech into a language you choose** on the Voice page.
+- Speak in a source language selected manually, or use Saaras to detect it automatically.
+- BharatVoice transcribes the recording first, then sends the transcript to Sarvam Translate to convert it into the target language you selected.
+- The source and target must be different languages; the app rejects an identity translation instead of presenting the unchanged transcript as a translation.
+- Example: **Bengali speech → Bengali transcript → Hindi translation**. English-to-Indian-language and Indian-language-to-English directions are supported when the configured provider supports the selected pair.
+
+### 2. Ask a newspaper by voice
+
+- Select a completed newspaper and ask a question using the microphone.
+- The **Spoken question language** and **Answer language** are independent controls. Saaras can detect the spoken language, or you can choose it manually.
+- When the spoken question and newspaper use different supported languages, BharatVoice translates the question into the newspaper's language for retrieval. The assistant then answers in the separately selected answer language.
+- The answer is grounded in retrieved OCR passages and includes source references. The Voice Edition can then read the answer aloud in the selected answer language.
+- Example: **Bengali voice question → English newspaper retrieval → Hindi answer → Hindi speech**.
+
+### Speech providers and limitations
+
+- The main microphone uses the configured **Sarvam Saaras** speech service. The browser microphone fallback requires a manually selected source language; automatic detection is provided by Saaras.
+- Translation uses **Sarvam Translate**. Recognition, translation and text-to-speech have different language coverage; support for one does not imply support for all three.
+- Natural server-generated read-aloud uses **Sarvam Bulbul v3**. Its documented language set in this project is English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia.
+- Where Bulbul v3 is not available for a selected voice workflow, the browser/device voice may be used when available; pronunciation and voice quality then depend on the user's device.
+- Gondi, Mundari, Khasi, Garo and Kokborok are not claimed as fully integrated end-to-end speech/translation languages. Dedicated OCR, translation and speech work for these languages remains a research and roadmap area.
+- Long passages are split into provider-sized chunks and merged into a single WAV response. The Reader and Voice Edition include a playable audio control if browser autoplay is blocked.
+- Character-by-character spelling remains a separate browser speech feature and depends on an installed voice for the selected script.
+
+Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits.
 ## Technology
 
 | Area | Technologies |
@@ -250,4 +267,4 @@ The Reader's original text box is editable to make this correction step practica
 
 ---
 
-Bharat Voice is a prototype focused on making regional news more accessible while being explicit about provider coverage, quality limitations and the need for human review.
+BharatVoice is a prototype focused on making regional news more accessible while being explicit about provider coverage, quality limitations and the need for human review.
