@@ -30,7 +30,7 @@ function ReaderContent() {
     const load=async()=>{
       if (terminal) return;
       try {
-        const result=await api<typeof document>(\`/documents/\${documentId}\`);
+        const result=await api<typeof document>("/documents/" + documentId);
         if(active&&result){
           setDocument(result);
           if (result.ocr_text) setSourceText(current => current || result.ocr_text || "");
