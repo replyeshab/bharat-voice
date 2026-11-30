@@ -312,3 +312,47 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:620px){.crop-dialog{padding:12px}.crop-foot{align-items:flex-start;flex-direction:column}.crop-foot>div{width:100%}.crop-foot>div .btn{flex:1}}
 
 :root[data-large-text="true"] .reader-content { font-size:16px !important; line-height:2.05; }
+
+
+
+/* Keep the workspace side navigation usable at short and narrow viewport sizes. */
+.sidebar {
+  max-width: calc(100vw - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.sidebar-section { flex: 1 0 auto; }
+.sidebar nav { min-width: 0; }
+.nav-link { width: 100%; min-width: 0; }
+.nav-link > span:not(.nav-shortcut) {
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.nav-shortcut { flex: 0 0 auto; white-space: nowrap; }
+.brand-lockup,
+.sidebar-bottom,
+.sidebar-note,
+.user-card,
+.user-meta { min-width: 0; }
+.sidebar-note { overflow-wrap: anywhere; }
+.user-meta { flex: 1 1 auto; overflow: hidden; }
+.user-meta strong,
+.user-meta small {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-main,
+.workspace-content { min-width: 0; }
+
+@media (max-width: 850px) {
+  .sidebar {
+    width: min(260px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
+  }
+}
