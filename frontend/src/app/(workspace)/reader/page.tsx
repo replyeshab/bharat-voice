@@ -1,9 +1,9 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeftRight, Copy, Languages, LoaderCircle, ScanText, Square, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, apiBlob } from "@/lib/api";
 import { languageOptions, isTranslationReady } from "@/lib/languages";
 import { useAuth } from "@/components/auth-provider";
 import { spellOutForSpeech } from "@/lib/speech";
@@ -22,6 +22,10 @@ function ReaderContent() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [speaking,setSpeaking]=useState(false);
+  const [audioLoading,setAudioLoading]=useState(false);
+  const [audioUrl,setAudioUrl]=useState("");
+  const [audioKey,setAudioKey]=useState("");
+  const audioRef=useRef<HTMLAudioElement|null>(null);
   const [playbackMode,setPlaybackMode]=useState<"natural"|"spell">("natural");
   const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
@@ -61,6 +65,7 @@ function ReaderContent() {
         body:JSON.stringify({text:sourceText,source_language:source,target_language:target,document_id:documentId??undefined}),
       });
       setTranslated(result.translated_text);
+      setAudioUrl("");setAudioKey("");setSpeaking(false);
       setSummary("");
       // Summary is optional and has a separate 12,000-character API limit.
       // A summary error must never hide a successful newspaper translation.
@@ -79,22 +84,82 @@ function ReaderContent() {
     } finally {setBusy(false)}
   }
 
-  function speak(text: string, language: string){
+  async function speak(text: string, language: string){
     if(!text.trim()){setError("There is no text to read yet.");return;}
-    if(!("speechSynthesis" in window)){setError("Speech synthesis is not available in this browser.");return;}
-    if(speaking){window.speechSynthesis.cancel();setSpeaking(false);return;}
-    const spokenText=playbackMode==="spell"?spellOutForSpeech(text,language):text;
-    const utterance=new SpeechSynthesisUtterance(spokenText);
-    utterance.lang=language;
-    utterance.rate=playbackMode==="spell"?0.78:1;
-    const voice=window.speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith(language.toLowerCase()));
-    if(!voice){setError(`No installed speech voice was found for ${languageOptions.find(l=>l.code===language)?.name??language}. Install or select a voice for this language in your operating system.`);return;}
-    utterance.voice=voice;
-    utterance.onend=()=>setSpeaking(false);
-    utterance.onerror=()=>{setSpeaking(false);setError("The installed voice could not play this text. Try a different voice or reading style.");};
-    window.speechSynthesis.speak(utterance);
-    setSpeaking(true);
+    setError("");
+
+    if(speaking){
+      audioRef.current?.pause();
+      if("speechSynthesis" in window) window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+
+    if(playbackMode==="spell"){
+      setAudioUrl("");
+      setAudioKey("");
+      if(!("speechSynthesis" in window)){
+        setError("Character-by-character playback is not available in this browser.");
+        return;
+      }
+      const spokenText=spellOutForSpeech(text,language);
+      const utterance=new SpeechSynthesisUtterance(spokenText);
+      utterance.lang=language;
+      utterance.rate=0.78;
+      const voice=window.speechSynthesis.getVoices().find(item=>item.lang.toLowerCase().startsWith(language.toLowerCase()));
+      if(!voice){
+        setError(`No browser voice is installed for ${languageOptions.find(l=>l.code===language)?.name??language}. Natural reading uses the server voice; spelling mode requires a browser voice.`);
+        return;
+      }
+      utterance.voice=voice;
+      utterance.onend=()=>setSpeaking(false);
+      utterance.onerror=()=>{setSpeaking(false);setError("The installed browser voice could not spell this script.");};
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      setSpeaking(true);
+      return;
+    }
+
+    const nextKey=language+":"+text;
+    if(audioUrl && audioKey===nextKey && audioRef.current){
+      try{
+        await audioRef.current.play();
+        setSpeaking(true);
+      }catch{
+        setError("Audio is ready. Press Play in the audio player below.");
+      }
+      return;
+    }
+
+    setAudioLoading(true);
+    setAudioUrl("");
+    setAudioKey("");
+    try{
+      const blob=await apiBlob("/ai/text-to-speech",{
+        method:"POST",
+        body:JSON.stringify({text:text.slice(0,30000),language}),
+      });
+      const url=URL.createObjectURL(blob);
+      setAudioKey(nextKey);
+      setAudioUrl(url);
+    }catch(e){
+      setError(e instanceof Error?e.message:"Server text-to-speech could not generate audio.");
+    }finally{
+      setAudioLoading(false);
+    }
   }
+
+  useEffect(()=>{
+    if(!audioUrl || !audioRef.current) return;
+    void audioRef.current.play().then(()=>setSpeaking(true)).catch(()=>{
+      setNoticeForAudio();
+    });
+    function setNoticeForAudio(){
+      setError("Your audio is ready. Press Play in the audio player to listen.");
+    }
+  },[audioUrl]);
+
+  useEffect(()=>()=>{if(audioUrl)URL.revokeObjectURL(audioUrl)},[audioUrl]);
 
   function copy(text:string){void navigator.clipboard?.writeText(text).catch(()=>setError("Clipboard permission was not granted."));}
 
@@ -114,15 +179,19 @@ function ReaderContent() {
     <div className="reader-columns">
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Original text</strong><br/><small>Editable OCR output · Review before translating</small></div><StatusPill tone={sourceText?"success":"neutral"}>{sourceText?"Text ready":"Awaiting text"}</StatusPill></div>
-        <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>setSourceText(e.target.value)}/>
-        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>speak(sourceText,source)} disabled={!sourceText}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Listen to original"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
+        <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>{setSourceText(e.target.value);setAudioUrl("");setAudioKey("");setSpeaking(false);}}/>
+        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>void speak(sourceText,source)} disabled={!sourceText||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Read original aloud"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
       </section>
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Translated text</strong><br/><small>{languageOptions.find(l=>l.code===target)?.native} · {languageOptions.find(l=>l.code===target)?.name}</small></div><StatusPill tone={translated?"success":"warning"}>{translated?"Translation ready":"Not translated"}</StatusPill></div>
         {translated?<div className="reader-content">{translated}</div>:<div className="reader-empty"><ScanText size={25}/><strong>Your translated story will appear here.</strong><p>Choose a supported source and target language to translate.</p></div>}
-        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");if(speaking){window.speechSynthesis.cancel();setSpeaking(false);}}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={()=>speak(translated,target)} disabled={!translated}><Volume2 size={13}/>{speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Listen"}</button></div>
+        <div style={{padding:"0 16px 12px"}}><label className="form-label" htmlFor="reader-playback-mode">Reading style</label><select id="reader-playback-mode" className="field" value={playbackMode} onChange={e=>{setPlaybackMode(e.target.value as "natural"|"spell");if(speaking){window.speechSynthesis.cancel();setSpeaking(false);}}}><option value="natural">Read naturally</option><option value="spell">Spell out character by character</option></select><small className="field-help">{playbackMode==="spell"?"English letters are spoken by name. Other scripts are separated into visible character clusters; the installed voice determines how each sounds.":"Read the translated text as normal sentences."}</small></div><div className="reader-actions"><button className="reader-action" onClick={()=>copy(translated)} disabled={!translated}><Copy size={13}/> Copy translation</button><button className="reader-action" onClick={()=>void speak(translated,target)} disabled={!translated||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell text":"Read translation aloud"}</button></div>
       </section>
     </div>
+    {audioUrl && <div className="card" style={{padding:14,marginTop:14}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><Volume2 size={15}/><strong>Generated speech audio</strong><span className="field-help">Server voice · Sarvam Bulbul</span></div>
+      <audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={()=>setSpeaking(true)} onPause={()=>setSpeaking(false)} onEnded={()=>setSpeaking(false)} onError={()=>{setSpeaking(false);setError("The generated audio could not be decoded by this browser. Try generating it again.");}} style={{width:"100%"}}>Your browser does not support audio playback.</audio>
+    </div>}
     {translated && <div className="field-help" style={{marginTop:12}}>Machine translation can miss context, dialect and named entities. Review names, places and numbers against the source before sharing or acting on the information.</div>}
     {summary && <section className="card" style={{padding:18,marginTop:14}}><div className="section-head"><div><h2>News summary</h2><p>AI-generated summary; verify names, dates, numbers and claims against the original text.</p></div><StatusPill tone="info">Sarvam LLM</StatusPill></div><p style={{fontSize:12,lineHeight:1.8,margin:0}}>{summary}</p></section>}
   </>;
