@@ -236,7 +236,7 @@ async def test_voice_chat_uses_detected_bengali_for_answer_language(monkeypatch)
     result = await ai.news_chat(
         NewsChatRequest(
             document_id=document_id,
-            question="Who approved the project?",
+            question="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা?",
             response_language="en",
             detected_language="bn-IN",
         ),
@@ -269,9 +269,14 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
     captured = {}
     monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
 
+    async def fake_translate(self, text, source_language, target_language):
+        return "city council approved water project"
+
     async def fake_chat(self, messages, **kwargs):
         captured["system"] = messages[0]["content"]
         return "The council approved a water project [S1]."
+
+    monkeypatch.setattr(SarvamClient, "translate", fake_translate)
 
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
     result = await ai.news_chat(
