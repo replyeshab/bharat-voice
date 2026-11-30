@@ -578,8 +578,13 @@ async def speech_translate(
                 422,
                 "The detected spoken language is not available for translation. Select the source language manually and retry.",
             )
+        if source == target:
+            raise HTTPException(
+                422,
+                "The spoken language and target language are the same. Choose a different target language, or switch to Transcribe mode.",
+            )
 
-        translated_text = transcript if source == target else await client.translate(
+        translated_text = await client.translate(
             transcript,
             source,
             target,
