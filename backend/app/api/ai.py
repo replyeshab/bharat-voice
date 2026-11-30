@@ -348,12 +348,14 @@ async def news_chat(
         raise HTTPException(409, "Wait for OCR to finish and review the extracted text before asking questions.")
     requested_response_language = payload.response_language.lower().split("-", 1)[0]
     detected_language = (payload.detected_language or "").lower().split("-", 1)[0]
-    # For voice queries, mirror the detected spoken language when the chat model supports it.
-    # Typed queries continue to use the user's selected answer language.
-    response_language = (
+    # Keep the spoken question language separate from the requested answer language.
+    # Saaras detection informs query translation/retrieval only; it must never override
+    # the user's selected language for the generated answer and its subsequent TTS.
+    response_language = requested_response_language
+    question_language = (
         detected_language
-        if detected_language in CHAT_RESPONSE_LANGUAGES
-        else requested_response_language
+        if detected_language in TRANSLATION_LANGUAGES
+        else response_language
     )
     if response_language not in CHAT_RESPONSE_LANGUAGES:
         raise HTTPException(
@@ -369,14 +371,14 @@ async def news_chat(
     document_language = (document.source_language or "en").lower().split("-", 1)[0]
     if (
         settings.sarvam_ready
-        and response_language != document_language
-        and response_language in TRANSLATION_LANGUAGES
+        and question_language != document_language
+        and question_language in TRANSLATION_LANGUAGES
         and document_language in TRANSLATION_LANGUAGES
     ):
         try:
             translated_query = await SarvamClient().translate(
                 payload.question,
-                response_language,
+                question_language,
                 document_language,
             )
             if translated_query.strip():
