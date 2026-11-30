@@ -48,9 +48,30 @@ class SarvamClient:
                 response = await client.post(path, headers=self.headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            try:
+                body = exc.response.json()
+                detail = body.get("error") or body.get("message") or body.get("detail") or ""
+                if isinstance(detail, dict):
+                    detail = detail.get("message") or detail.get("code") or ""
+                detail = str(detail)[:240]
+            except ValueError:
+                detail = ""
+            if status_code in {401, 403}:
+                message = "Sarvam rejected the API key or the key is not enabled for this model. Check SARVAM_API_KEY and your Sarvam dashboard."
+            elif status_code == 422:
+                message = "Sarvam rejected the translation request. Check the selected source/target languages and text length."
+            elif status_code == 429:
+                message = "Sarvam rate limit or account quota was reached. Wait and try again or check your plan."
+            else:
+                message = f"Sarvam returned HTTP {status_code} while processing the request."
+            if detail:
+                message = f"{message} Provider detail: {detail}"
+            raise SarvamProviderError(message) from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise SarvamProviderError(
-                "Sarvam request failed. Check the API key, credits, request limits and provider status."
+                "Could not reach Sarvam. Check Render network access and the provider status."
             ) from exc
         if not isinstance(data, dict):
             raise SarvamProviderError("Sarvam returned an unexpected response")
