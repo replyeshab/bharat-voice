@@ -8,8 +8,8 @@ from collections import Counter
 from dataclasses import dataclass
 
 
-_PAGE_MARKER = re.compile(r"---\\s*Page\\s+(\\d+)\\s*---", re.IGNORECASE)
-_TOKEN = re.compile(r"[\\w]+", re.UNICODE)
+_PAGE_MARKER = re.compile(r"---\s*Page\s+(\d+)\s*---", re.IGNORECASE)
+_TOKEN = re.compile(r"[\w]+", re.UNICODE)
 
 _STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "been", "being", "but",
@@ -72,7 +72,7 @@ def chunk_article(text: str, max_chars: int = 1150) -> list[tuple[int | None, st
     def flush() -> None:
         nonlocal current_parts, current_length
         if current_parts:
-            value = "\\n\\n".join(current_parts).strip()
+            value = "\n\n".join(current_parts).strip()
             if value:
                 chunks.append((current_page, value))
         current_parts = []
@@ -96,9 +96,12 @@ def chunk_article(text: str, max_chars: int = 1150) -> list[tuple[int | None, st
         if page != current_page:
             flush()
             current_page = page
-        paragraphs = [part.strip() for part in re.split(r"\\n\\s*\\n", section) if part.strip()]
+        paragraphs = [
+            part.strip()
+            for part in re.split(r"\n\s*\n", section)
+            if part.strip()
+        ]
         for paragraph in paragraphs:
-            # A line-wrapped OCR block without blank lines still gets readable sentence boundaries.
             pieces = _split_long_paragraph(paragraph, max_chars)
             for piece in pieces:
                 if current_parts and current_length + len(piece) + 2 > max_chars:
@@ -114,7 +117,7 @@ def retrieve_evidence(
     question: str,
     limit: int = 5,
 ) -> list[EvidenceChunk]:
-    """Rank newspaper passages with BM25; no semantic/vector claims or external data."""
+    """Rank newspaper passages with BM25; never use external facts as evidence."""
     chunks = chunk_article(document_text)
     query_terms = _tokens(question)
     if not chunks or not query_terms:
@@ -150,7 +153,9 @@ def retrieve_evidence(
         if score > 0:
             scored.append((score, index))
 
-    ranked = sorted(scored, key=lambda item: item[0], reverse=True)[: max(1, min(limit, 8))]
+    ranked = sorted(scored, key=lambda item: item[0], reverse=True)[
+        : max(1, min(limit, 8))
+    ]
     return [
         EvidenceChunk(
             reference_id=rank + 1,
