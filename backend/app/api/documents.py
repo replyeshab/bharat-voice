@@ -16,7 +16,7 @@ from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.file_validation import inspect_file
 from app.services.storage import get_storage
 from app.services.ocr import TESSERACT_LANG, available_ocr_languages, required_ocr_packs, extract_text
-from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
+from app.services.sarvam import LANGUAGE_CODES, SarvamClient, SarvamNotConfigured, SarvamProviderError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -60,7 +60,6 @@ async def upload_document(
     # Santali has no local Tesseract route in this project; it always uses Vision.
     use_sarvam_vision = source_language == "sat" or ocr_mode == "enhanced"
     if use_sarvam_vision:
-        from app.services.sarvam import LANGUAGE_CODES
         if source_language not in LANGUAGE_CODES:
             raise HTTPException(422, "Enhanced OCR is not supported for this source language.")
         if not settings.sarvam_ready:
