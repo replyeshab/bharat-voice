@@ -509,7 +509,7 @@ export default function VoicePage() {
             method: "POST",
             body: JSON.stringify({
               text: spoken,
-              source_language: language,
+              source_language: translationSourceLanguage,
               target_language: translationTargetLanguage,
             }),
           }).then((result) => {
