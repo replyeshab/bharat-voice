@@ -37,7 +37,14 @@ export default function ScanPage() {
   const [paidOcrConsent,setPaidOcrConsent]=useState(false);
   const [ocrMode,setOcrMode]=useState<"document"|"scene">("document");
   const [uploadKey,setUploadKey]=useState("");
-  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>["available","provider_available_unconfigured"].includes(item.capabilities.ocr.status)).map(item=>item.code);const modes=Object.fromEntries(result.languages.map(item=>[item.code,{available:item.capabilities.ocr.modes??[],supported:item.capabilities.ocr.supported_modes??item.capabilities.ocr.modes??[]} ]));setOcrLanguages(available);setOcrModesByLanguage(modes);setLanguage(current=>available.includes(current)?current:"");}).catch(()=>{if(active)setCapabilityError("Could not load the server's OCR language registry. Check that the API is running.")}).finally(()=>{if(active)setCapabilityLoading(false)});return()=>{active=false}},[]);
+  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>["available","provider_available_unconfigured"].includes(item.capabilities.ocr.status)).map(item=>item.code);const modes: Record<string,{available:string[];supported:string[]}> = {};
+      for (const item of result.languages) {
+        modes[item.code] = {
+          available: item.capabilities.ocr.modes ?? [],
+          supported: item.capabilities.ocr.supported_modes ?? item.capabilities.ocr.modes ?? [],
+        };
+      }
+      setOcrLanguages(available);setOcrModesByLanguage(modes);setLanguage(current=>available.includes(current)?current:"");}).catch(()=>{if(active)setCapabilityError("Could not load the server's OCR language registry. Check that the API is running.")}).finally(()=>{if(active)setCapabilityLoading(false)});return()=>{active=false}},[]);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview]);
   function choose(next: File | null) {
     setError(""); setPreview(""); setFile(null); setUploadKey("");
