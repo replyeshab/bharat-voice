@@ -30,7 +30,7 @@ def _document_response(document: Document) -> DocumentResponse:
     return DocumentResponse(
         id=str(document.id), original_filename=document.original_filename,
         content_type=document.content_type, size_bytes=document.size_bytes,
-        status=document.status.value, detected_language=document.detected_language,
+        ocr_mode=document.ocr_mode, status=document.status.value, detected_language=document.detected_language,
         language_confidence=document.language_confidence,
         error_message=document.error_message, created_at=document.created_at,
     )
@@ -109,6 +109,7 @@ async def upload_document(
         idempotency_key=idempotency_key,
         content_type=file.content_type or "application/octet-stream",
         size_bytes=len(data), status=ProcessingStatus.processing, source_language=source_language,
+        ocr_mode=ocr_mode,
     )
     job = Job(user_id=user.id, document=document, job_type="ocr", status=ProcessingStatus.processing)
     job.attempts = 1
