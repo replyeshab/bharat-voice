@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 import httpx
+from PIL import Image
 
 from app.core.config import settings
 
@@ -338,7 +339,11 @@ class SarvamClient:
         """Flatten Sarvam Document AI blocks in their declared page/reading order."""
         documents = payload.get("documents")
         if not isinstance(documents, list):
-            documents = [payload]
+            result = payload.get("result")
+            documents = result.get("documents") if isinstance(result, dict) else None
+        if not isinstance(documents, list):
+            documents = [payload.get("result", payload)]
+
 
         page_parts: list[str] = []
         for document in documents:
@@ -399,6 +404,17 @@ class SarvamClient:
             raise SarvamProviderError("The newspaper file is empty.")
         normalized = self.normalize_language(language)
         provider_language = LANGUAGE_CODES[normalized]
+        # Parse accepts PDF, JPEG and PNG. Convert the app's accepted WEBP uploads.
+        if content_type == "image/webp":
+            try:
+                with Image.open(io.BytesIO(document)) as image:
+                    converted = io.BytesIO()
+                    image.convert("RGB").save(converted, format="PNG")
+                    document = converted.getvalue()
+                content_type = "image/png"
+                filename = filename.rsplit(".", 1)[0] + ".png"
+            except (OSError, ValueError) as exc:
+                raise SarvamProviderError("Could not convert this WEBP image for enhanced OCR.") from exc
         timeout = httpx.Timeout(150.0, connect=15.0)
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=timeout) as client:
