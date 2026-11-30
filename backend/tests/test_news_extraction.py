@@ -157,14 +157,14 @@ async def test_editorial_pipeline_returns_empty_when_only_ads_are_detected():
 async def test_editorial_pipeline_caps_segments_to_control_provider_cost():
     source = "\n".join(
         f"--- Page {page} ---\n" + ("A" * 5601) + "."
-        for page in range(1, 6)
+        for page in range(1, 14)
     )
 
     class NeverCalledClient:
         async def chat_completion(self, *args, **kwargs):
             raise AssertionError("The cost guard must run before any model request.")
 
-    with pytest.raises(SarvamProviderError, match="capped at 8"):
+    with pytest.raises(SarvamProviderError, match="capped at 24"):
         await extract_news_stories(NeverCalledClient(), source, "en")
 
 
