@@ -358,7 +358,7 @@ export default function VoicePage() {
     try {
       const audioBlob = await apiBlob("/ai/text-to-speech", {
         method: "POST",
-        body: JSON.stringify({ text: transcript.slice(0, 2500), language: outputLanguage }),
+        body: JSON.stringify({ text: transcript.slice(0, 30000), language: outputLanguage }),
       });
       const nextUrl = URL.createObjectURL(audioBlob);
       setAudioUrl(nextUrl);
@@ -366,18 +366,24 @@ export default function VoicePage() {
       setProvider("Sarvam Bulbul v3");
     } catch (caught) {
       if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(transcript);
-        utterance.lang = outputLanguage;
-        utterance.onend = () => setNotice("Playback complete.");
-        utterance.onerror = () => setError("Your browser could not play this speech. Check its installed language voices.");
-        window.speechSynthesis.speak(utterance);
-        setNotice("Playing with your browser's installed speech voice. Availability depends on your device and selected language.");
-        setProvider("Device speech voice");
-      } else {
-        setError(caught instanceof Error ? caught.message : "Text-to-speech is not available for this language on this device.");
-        setNotice("");
+        const browserVoice = window.speechSynthesis.getVoices().find((voice) =>
+          voice.lang.toLowerCase().startsWith(outputLanguage.toLowerCase().split("-")[0])
+        );
+        if (browserVoice) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(transcript);
+          utterance.lang = outputLanguage;
+          utterance.voice = browserVoice;
+          utterance.onend = () => setNotice("Playback complete.");
+          utterance.onerror = () => setError("The installed browser voice could not read this text.");
+          window.speechSynthesis.speak(utterance);
+          setNotice("Using an installed browser voice because server speech was unavailable.");
+          setProvider("Device speech voice");
+          return;
+        }
       }
+      setError(caught instanceof Error ? caught.message : "Server text-to-speech could not generate audio. No compatible browser voice is installed.");
+      setNotice("");
     }
   }
 
