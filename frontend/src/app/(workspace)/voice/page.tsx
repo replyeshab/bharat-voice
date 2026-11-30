@@ -538,8 +538,8 @@ export default function VoicePage() {
       <PageTitle
         eyebrow="SPEAK & LISTEN"
         title="Your voice is a way in."
-        subtitle="Speak naturally to create a transcript, or say a simple command such as “open dashboard” or “scan a newspaper” to move around your workspace."
-        action={<StatusPill tone="info">Sarvam Saaras v4 · Bulbul v3</StatusPill>}
+        subtitle="Ask questions about your scanned newspapers, use your voice to ask follow-ups, and listen to source-grounded answers in your selected language."
+        action={<StatusPill tone="info">Saaras · 105B Conversations · Bulbul</StatusPill>}
       />
 
       <div className="card voice-panel voice-experience-card">
@@ -672,9 +672,12 @@ export default function VoicePage() {
                 </div>)}
               </div> : null;
             })()}
-            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy}><Volume2 size={13}/> Read this answer aloud</button>}
+            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith(language.toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
           </div>)}
         </div>}
+        <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
+          {["Who is involved?","What are the key dates and figures?","What remains unclear?","Explain the main event simply."].map((prompt) => <button key={prompt} type="button" className="reader-action" onClick={()=>{setChatQuestion(prompt);setChatError("");}} disabled={chatBusy}>{prompt}</button>)}
+        </div>
         <label className="form-label" htmlFor="news-chat-question">Ask about the article</label>
         <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
         <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10 }}>
