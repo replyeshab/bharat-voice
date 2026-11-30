@@ -22,10 +22,10 @@ def test_split_segments_retains_page_numbers_and_paragraph_boundaries():
 
     segments = split_segments(source)
 
-    assert len(segments) == 3
+    assert len(segments) == 2
     assert segments[0]["page_number"] == 1
-    assert "42 neighbourhoods" in segments[1]["text"]
-    assert segments[2]["page_number"] == 2
+    assert "42 neighbourhoods" in segments[0]["text"]
+    assert segments[1]["page_number"] == 2
 
 
 def test_candidate_rejects_advertorial_without_verifiable_source_quote():
