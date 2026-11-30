@@ -28,7 +28,7 @@ from app.services.sarvam import (
 )
 from app.services.summarizer import extractive_summary
 from app.services.news_assistant import retrieve_evidence
-from app.services.news_extraction import extract_news_stories
+from app.services.news_extraction import extract_news_stories, localize_news_result
 
 
 router = APIRouter(prefix="/ai", tags=["language services"])
@@ -255,24 +255,72 @@ async def extract_news(
     if not document:
         raise HTTPException(404, "That newspaper was not found in your account.")
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
-        raise HTTPException(409, "Wait for OCR to finish before asking the AI editorial desk to find the news.")
-    if document.news_stories is not None and not payload.force:
-        return {**document.news_stories, "cached": True}
-    if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for intelligent news extraction.")
-    try:
-        result = await extract_news_stories(
-            SarvamClient(),
-            document.ocr_text,
-            document.source_language or "en",
-        )
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
+        raise HTTPException(409, "Wait for OCR to finish before asking the AI editorial desk to analyse this newspaper.")
 
-    result["cached"] = False
-    document.news_stories = result
-    await db.commit()
-    return result
+    if document.news_stories is None or payload.force:
+        if not settings.sarvam_ready:
+            raise HTTPException(503, "SARVAM_API_KEY is required for intelligent news and advertisement extraction.")
+        try:
+            result = await extract_news_stories(
+                SarvamClient(),
+                document.ocr_text,
+                document.source_language or "en",
+            )
+        except (SarvamNotConfigured, SarvamProviderError) as exc:
+            raise _provider_http_error(exc) from exc
+        document.news_stories = result
+        await db.commit()
+        await db.refresh(document)
+    else:
+        result = document.news_stories
+
+    result = dict(result or {})
+    localizations = dict(result.get("localizations") or {})
+    source_language = (document.source_language or "en").lower().split("-", 1)[0]
+    target_language = (user.preferred_language or source_language).lower().split("-", 1)[0]
+
+    if target_language not in localizations:
+        if target_language == source_language:
+            localized = {
+                "stories": [
+                    {
+                        "id": item["id"],
+                        "headline": item["headline"],
+                        "summary": item["summary"],
+                        "narration": item["narration"],
+                        "key_points": item.get("key_points", []),
+                    }
+                    for item in result.get("stories", [])
+                ],
+                "advertisements": [
+                    {"id": item["id"], "short_summary": item["short_summary"]}
+                    for item in result.get("advertisements", [])
+                ],
+                "target_language": target_language,
+            }
+        else:
+            if not settings.sarvam_ready:
+                raise HTTPException(503, "SARVAM_API_KEY is required to translate the news brief into your preferred language.")
+            try:
+                localized = await localize_news_result(
+                    SarvamClient(),
+                    result,
+                    target_language,
+                )
+            except (SarvamNotConfigured, SarvamProviderError) as exc:
+                raise _provider_http_error(exc) from exc
+        localizations[target_language] = localized
+        result["localizations"] = localizations
+        document.news_stories = result
+        await db.commit()
+
+    return {
+        **{key: value for key, value in result.items() if key != "localizations"},
+        "localized": localizations[target_language],
+        "source_language": source_language,
+        "target_language": target_language,
+        "cached": not payload.force and document.news_stories is not None,
+    }
 
 
 @router.post("/news-chat", response_model=NewsChatResponse)
