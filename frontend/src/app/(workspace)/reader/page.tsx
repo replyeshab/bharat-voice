@@ -321,43 +321,46 @@ function ReaderContent() {
     {newsDeskResult && newsDeskResult.stories.length>0 && <>
       <div className="section-head" style={{marginBottom:12}}>
         <div>
-          <h2 style={{margin:"0 0 4px"}}>Today's news desk</h2>
-          <p style={{margin:0}}>{newsDeskResult.stories.length} stories identified · {newsDeskResult.segments_reviewed??"—"} page-text segments reviewed</p>
+          <h2 style={{margin:"0 0 4px"}}>News stories</h2>
+          <p style={{margin:0}}>{newsDeskResult.stories.length} stories identified · {newsDeskResult.segments_reviewed??"—"} text segments reviewed · Brief language: {languageOptions.find(l=>l.code===newsDeskResult.target_language)?.name??newsDeskResult.target_language??source}</p>
         </div>
         <StatusPill tone="success">News and ads separated</StatusPill>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:12,marginBottom:16}}>
-        {newsDeskResult.stories.map((story,index)=><button
-          key={story.id}
-          type="button"
-          onClick={()=>{setSelectedStoryId(story.id);setTranslated("");setAudioUrl("");setAudioKey("");setSpeaking(false);}}
-          aria-pressed={selectedStory?.id===story.id}
-          className="card"
-          style={{padding:16,textAlign:"left",cursor:"pointer",border:selectedStory?.id===story.id?"1px solid var(--accent)":"1px solid var(--line)",background:selectedStory?.id===story.id?"var(--surface-2)":"var(--surface)"}}
-        >
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:9}}>
-            <StatusPill tone="info">{story.section}</StatusPill>
-            <span className="field-help">Story {index+1}</span>
-          </div>
-          <strong style={{display:"block",fontSize:15,lineHeight:1.45}}>{story.headline}</strong>
-          <p style={{fontSize:12,lineHeight:1.65,margin:"9px 0"}}>{story.summary}</p>
-          <span className="field-help">Page {story.page_numbers.length?story.page_numbers.join(", "):"not identified"}</span>
-        </button>)}
+        {newsDeskResult.stories.map((story,index)=>{
+          const translatedStory=newsDeskResult.localized?.stories.find(item=>item.id===story.id);
+          return <button
+            key={story.id}
+            type="button"
+            onClick={()=>{setSelectedStoryId(story.id);setTranslated("");setAudioUrl("");setAudioKey("");setSpeaking(false);}}
+            aria-pressed={selectedStory?.id===story.id}
+            className="card"
+            style={{padding:16,textAlign:"left",cursor:"pointer",border:selectedStory?.id===story.id?"1px solid var(--accent)":"1px solid var(--line)",background:selectedStory?.id===story.id?"var(--surface-2)":"var(--surface)"}}
+          >
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:9}}>
+              <StatusPill tone="info">{story.section}</StatusPill>
+              <span className="field-help">Story {index+1}</span>
+            </div>
+            <strong style={{display:"block",fontSize:15,lineHeight:1.45}}>{translatedStory?.headline||story.headline}</strong>
+            <p style={{fontSize:12,lineHeight:1.65,margin:"9px 0"}}>{translatedStory?.summary||story.summary}</p>
+            <span className="field-help">Page {story.page_numbers.length?story.page_numbers.join(", "):"not identified"}</span>
+          </button>;
+        })}
       </div>
 
       {selectedStory && <section className="card" style={{padding:20,marginBottom:16}}>
         <div className="section-head">
           <div>
             <StatusPill tone="info">{selectedStory.section}</StatusPill>
-            <h2 style={{fontSize:21,lineHeight:1.4,margin:"10px 0 4px"}}>{selectedStory.headline}</h2>
+            <h2 style={{fontSize:21,lineHeight:1.4,margin:"10px 0 4px"}}>{selectedStoryTranslation?.headline||selectedStory.headline}</h2>
             <p className="field-help">Pages {selectedStory.page_numbers.length?selectedStory.page_numbers.join(", "):"not identified"}</p>
           </div>
           <StatusPill tone="success">Selected story</StatusPill>
         </div>
-        <p style={{fontSize:15,lineHeight:1.8}}>{selectedStory.summary}</p>
-        {selectedStory.key_points.length>0 && <>
+        <p style={{fontSize:15,lineHeight:1.8}}>{selectedStoryTranslation?.summary||selectedStory.summary}</p>
+        {(selectedStoryTranslation?.key_points??selectedStory.key_points).length>0 && <>
           <h3 style={{fontSize:13,marginBottom:8}}>What matters</h3>
-          <ul style={{paddingLeft:20,marginTop:0,lineHeight:1.8}}>{selectedStory.key_points.map((point,index)=><li key={index}>{point}</li>)}</ul>
+          <ul style={{paddingLeft:20,marginTop:0,lineHeight:1.8}}>{(selectedStoryTranslation?.key_points??selectedStory.key_points).map((point,index)=><li key={index}>{point}</li>)}</ul>
         </>}
         {(selectedStory.people.length>0||selectedStory.places.length>0||selectedStory.dates_and_figures.length>0) && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10,marginTop:14}}>
           {selectedStory.people.length>0 && <div><strong style={{fontSize:12}}>People / organisations</strong><p className="field-help">{selectedStory.people.join(" · ")}</p></div>}
@@ -365,7 +368,7 @@ function ReaderContent() {
           {selectedStory.dates_and_figures.length>0 && <div><strong style={{fontSize:12}}>Dates / figures</strong><p className="field-help">{selectedStory.dates_and_figures.join(" · ")}</p></div>}
         </div>}
         <div className="reader-actions" style={{marginTop:14}}>
-          <button className="reader-action" onClick={()=>void speak(selectedStory.narration,source)} disabled={audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":"Read news aloud"}</button>
+          <button className="reader-action" onClick={()=>void speak(selectedStoryTranslation?.narration||selectedStory.narration,selectedStoryTranslation?target:source)} disabled={audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":"Read news aloud"}</button>
           <button className="reader-action" onClick={()=>void speak(selectedStory.article_text,source)} disabled={audioLoading}><Volume2 size={13}/>Read full article</button>
           <button className="reader-action" onClick={()=>void translate()} disabled={busy||!canTranslate}><Languages size={13}/>{busy?"Translating…":"Translate this story"}</button>
           <button className="reader-action" onClick={()=>copy(selectedStory.article_text)}><Copy size={13}/>Copy clean article</button>
