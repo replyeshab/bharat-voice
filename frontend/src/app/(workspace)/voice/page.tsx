@@ -85,6 +85,7 @@ export default function VoicePage() {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+      browserRecognitionRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
@@ -100,16 +101,20 @@ export default function VoicePage() {
       .toLowerCase()
       .replace(/[.,!?]/g, " ")
       .replace(/\s+/g, " ")
+      .replace(/^(?:hey )?bharat voice /, "")
+      .replace(/^(?:please |can you |could you |would you )/, "")
+      .replace(/\b(?:please|for me|now)\b/g, "")
+      .replace(/\s+/g, " ")
       .trim();
 
     const commands: Array<{ pattern: RegExp; label: string; href: string }> = [
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to|take me to) (?:the )?(?:dashboard|home|overview)$/, label: "Open dashboard", href: "/dashboard" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:scan (?:a )?newspaper|start (?:a )?scan|open scan|upload (?:a )?newspaper)$/, label: "Scan a newspaper", href: "/scan" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?(?:reader|translation reader|translator)$/, label: "Open translation reader", href: "/reader" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?(?:languages|language library)$/, label: "Open language library", href: "/languages" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?history$/, label: "Open history", href: "/history" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?settings$/, label: "Open settings", href: "/settings" },
-      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?voice assistant$/, label: "Open voice assistant", href: "/voice" },
+      { pattern: /\b(?:open|go to|show|navigate to|take me to)\b.*\b(?:dashboard|home|overview)\b/, label: "Open dashboard", href: "/dashboard" },
+      { pattern: /\b(?:scan|upload|start|open)\b.*\b(?:newspaper|scan)\b/, label: "Scan a newspaper", href: "/scan" },
+      { pattern: /\b(?:open|go to|show|navigate to)\b.*\b(?:reader|translation reader|translator)\b/, label: "Open translation reader", href: "/reader" },
+      { pattern: /\b(?:open|go to|show|navigate to)\b.*\b(?:languages|language library)\b/, label: "Open language library", href: "/languages" },
+      { pattern: /\b(?:open|go to|show|navigate to)\b.*\bhistory\b/, label: "Open history", href: "/history" },
+      { pattern: /\b(?:open|go to|show|navigate to)\b.*\bsettings\b/, label: "Open settings", href: "/settings" },
+      { pattern: /\b(?:open|go to|show|navigate to)\b.*\bvoice assistant\b/, label: "Open voice assistant", href: "/voice" },
     ];
     const match = commands.find((command) => command.pattern.test(normalized));
     return match ? { label: match.label, href: match.href } : null;
@@ -219,6 +224,10 @@ export default function VoicePage() {
     setProvider("");
     setTranscript("");
     setRecognizedCommand(null);
+    if (speechMode === "translate") {
+      setError("The browser fallback only transcribes in the selected language. Use Sarvam microphone recording for speech-to-English translation.");
+      return;
+    }
     const browserWindow = window as unknown as {
       SpeechRecognition?: BrowserRecognitionConstructor;
       webkitSpeechRecognition?: BrowserRecognitionConstructor;
@@ -230,7 +239,7 @@ export default function VoicePage() {
     }
     try {
       const recognition = new Recognition();
-      recognition.lang = speechMode === "translate" ? language : language;
+      recognition.lang = language;
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.onresult = (event) => {
@@ -364,7 +373,7 @@ export default function VoicePage() {
               {researchLanguages.map((item) => <option key={item.code} value={item.code} disabled>{item.label}</option>)}
             </optgroup>
           </select>
-          <small>{selectedLanguage?.tts ? "Sarvam speech recognition is available; Bulbul audio is available for this language." : "Sarvam speech recognition is available, but Bulbul does not provide a voice for this language. Bharat Voice will try your device's installed voice."}</small>
+          <small>{speechMode === "translate" ? "Saaras will translate supported speech into English. English audio playback is available." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are available for this language." : "Saaras transcription is available, but Bulbul does not provide a voice for this language. Bharat Voice will try your device's installed voice."}</small>
           <label className="form-label" htmlFor="speech-mode">Voice result</label>
           <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => setSpeechMode(event.target.value as "transcribe" | "translate")}>
             <option value="transcribe">Transcribe in the original language</option>
