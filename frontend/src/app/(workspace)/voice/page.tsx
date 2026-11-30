@@ -650,15 +650,13 @@ export default function VoicePage() {
   }
 
   function changeTranslationSource(nextSource: string) {
+    clearTranscript();
     setTranslationSourceLanguage(nextSource);
     if (nextSource !== "auto" && nextSource === translationTargetLanguage) {
       const alternative = speechLanguages.find((item) => item.code !== nextSource);
       if (alternative) setTranslationTargetLanguage(alternative.code);
       setNotice("The source and destination must be different. We selected another destination language.");
-    } else {
-      setNotice("");
     }
-    clearTranscript();
   }
 
   function swapTranslationLanguages() {
@@ -682,7 +680,7 @@ export default function VoicePage() {
         eyebrow="SPEAK & LISTEN"
         title="Speak in one language. Get it in another."
         subtitle="Translate spoken English or a supported regional language into a different language you choose. Review the translated text and listen to it; newspaper Q&A is available separately below."
-        action={<StatusPill tone="info">Saaras · 105B Conversations · Bulbul</StatusPill>}
+        action={<StatusPill tone="info">Saaras · Translate · Bulbul</StatusPill>}
       />
 
       <div className="card voice-panel voice-experience-card">
@@ -712,15 +710,17 @@ export default function VoicePage() {
         </p>
 
         <div className="voice-language-control">
-          <label className="form-label" htmlFor="voice-language">Spoken language</label>
-          <select id="voice-language" className="field" value={language} disabled={listening || transcribing || speechMode==="translate"} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
-            <option value="auto">Auto-detect spoken language</option>
-            {speechLanguages.map((item) => (
-              <option key={item.code} value={item.code}>{item.native} — {item.name}{item.tts ? "" : " · device voice for audio"}</option>
-            ))}
-          </select>
-          <small>{speechMode === "translate" ? "Choose source and target languages below. Use Auto-detect to let Saaras identify the spoken language." : language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
-          <label className="form-label" htmlFor="speech-mode">Voice result</label>
+          {speechMode === "transcribe" && <>
+            <label className="form-label" htmlFor="voice-language">Spoken language</label>
+            <select id="voice-language" className="field" value={language} disabled={listening || transcribing} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
+              <option value="auto">Auto-detect spoken language</option>
+              {speechLanguages.map((item) => (
+                <option key={item.code} value={item.code}>{item.native} — {item.name}{item.tts ? "" : " · device voice for audio"}</option>
+              ))}
+            </select>
+            <small>{language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
+          </>}
+          <label className="form-label" htmlFor="speech-mode">Voice task</label>
           <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
             <option value="translate">Translate speech into a language you choose</option>
