@@ -99,6 +99,8 @@ export default function VoicePage() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedDocument, setSelectedDocument] = useState("");
   const [chatQuestion, setChatQuestion] = useState("");
+  const [chatResponseLanguage, setChatResponseLanguage] = useState("en-IN");
+  const [voiceChatEnabled, setVoiceChatEnabled] = useState(false);
   const [chatMessages, setChatMessages] = useState<NewsChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -175,7 +177,7 @@ export default function VoicePage() {
       setChatError("Ask a question about the selected newspaper.");
       return;
     }
-    const responseLanguage = language.toLowerCase().split("-", 1)[0];
+    const responseLanguage = chatResponseLanguage.toLowerCase().split("-", 1)[0];
     if (!CHAT_RESPONSE_LANGUAGES.has(responseLanguage)) {
       setChatError("Choose English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia or Punjabi for the answer language.");
       return;
@@ -215,7 +217,7 @@ export default function VoicePage() {
 
   async function readChatAnswer(answer: string) {
     if (!answer.trim()) return;
-    const outputLanguage = language.toLowerCase().split("-", 1)[0];
+    const outputLanguage = chatResponseLanguage.toLowerCase().split("-", 1)[0];
     if (!speechLanguages.find((item) => item.code.toLowerCase().startsWith(outputLanguage))?.tts) {
       setChatError("Server read-aloud is not available for this answer language yet. Choose one of the listed Bulbul voice languages.");
       return;
@@ -283,6 +285,10 @@ export default function VoicePage() {
             ? "Your speech has been translated into English. You can edit it before listening."
             : "Transcription complete. You can edit the text before listening."
           : "No speech was detected. Try a clearer or slightly longer recording.");
+      if (voiceChatEnabled && result.transcript.trim() && !command) {
+        setNotice("Voice question transcribed. Asking your selected newspaper…");
+        void askNewspaper(result.transcript);
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         setError("Your session has expired. Sign in again, then retry the microphone.");
@@ -409,6 +415,10 @@ export default function VoicePage() {
             setTranscript(result.translated_text);
             setProvider("Browser speech recognition + Sarvam Translate");
             setNotice("Speech recognized in the selected language and translated into English. Review the result before listening.");
+            if (voiceChatEnabled) {
+              setNotice("Voice question translated. Asking your selected newspaper…");
+              void askNewspaper(result.translated_text);
+            }
           }).catch((caught) => {
             setTranscript(spoken);
             setProvider("Browser speech recognition");
@@ -429,6 +439,10 @@ export default function VoicePage() {
         setNotice(command
           ? `Command understood: ${command.label}. Select Run command to continue.`
           : "Browser speech recognition completed. Review the transcript before using it.");
+        if (voiceChatEnabled && !command) {
+          setNotice("Voice question recognized. Asking your selected newspaper…");
+          void askNewspaper(spoken);
+        }
       };
 
       recognition.onerror = (event) => {
@@ -658,6 +672,15 @@ export default function VoicePage() {
           {documents.map((item) => <option key={item.id} value={item.id}>{item.original_filename}</option>)}
         </select>
         <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
+        <label className="form-label" htmlFor="news-chat-response-language" style={{marginTop:12}}>Answer language</label>
+        <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
+          {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+        </select>
+        <label style={{display:"flex",alignItems:"center",gap:8,marginTop:12,fontSize:12}}>
+          <input type="checkbox" checked={voiceChatEnabled} onChange={(event)=>setVoiceChatEnabled(event.target.checked)} disabled={chatBusy||!selectedDocument}/>
+          Send my next voice recording directly as a newspaper question
+        </label>
+        <small className="field-help">When enabled, the next microphone transcript is sent to the selected newspaper automatically. You can review it in the transcript box and conversation.</small>
         {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
           {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
             <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
@@ -672,7 +695,7 @@ export default function VoicePage() {
                 </div>)}
               </div> : null;
             })()}
-            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith(language.toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
+            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith(chatResponseLanguage.toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
           </div>)}
         </div>}
         <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
@@ -684,7 +707,7 @@ export default function VoicePage() {
           <button type="button" className="btn btn-secondary" disabled={!transcript.trim()||chatBusy} onClick={()=>{setChatQuestion(transcript);setChatError("");}}>Use voice transcript</button>
           <div style={{ display:"flex", gap:8 }}>
             {chatMessages.length>0 && <button type="button" className="btn btn-secondary" onClick={()=>{setChatMessages([]);setChatAudioUrl("");setChatError("");}} disabled={chatBusy}>New chat</button>}
-            <button type="button" className="btn btn-primary" onClick={()=>void askNewspaper()} disabled={chatBusy||!selectedDocument||!chatQuestion.trim()||!CHAT_RESPONSE_LANGUAGES.has(language.toLowerCase().split("-",1)[0])}>
+            <button type="button" className="btn btn-primary" onClick={()=>void askNewspaper()} disabled={chatBusy||!selectedDocument||!chatQuestion.trim()||!CHAT_RESPONSE_LANGUAGES.has(chatResponseLanguage.toLowerCase().split("-",1)[0])}>
               {chatBusy?"Thinking…":"Ask BharatVoice"}
             </button>
           </div>
