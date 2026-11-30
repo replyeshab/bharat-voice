@@ -47,6 +47,10 @@ async def translate(
             "This language pair is not currently covered by the configured Sarvam Translate model. "
             "Gondi, Mundari, Khasi, Garo and Kokborok need a separately validated model route.",
         )
+    if not payload.text.strip():
+        raise HTTPException(422, "Add or extract some newspaper text before translating.")
+    if source == target:
+        raise HTTPException(422, "Choose two different languages: the source and destination are currently the same.")
     document = None
     if payload.document_id:
         document = await db.scalar(
