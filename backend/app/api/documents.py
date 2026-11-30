@@ -83,7 +83,7 @@ async def upload_document(
             raise HTTPException(503, "Enhanced OCR requires SARVAM_API_KEY on the backend.")
         if not paid_ocr_consent:
             raise HTTPException(400, "Confirm that enhanced OCR may use Sarvam Document AI credits before uploading.")
-    else:
+    elif not use_google_scene:
         if source_language not in TESSERACT_LANG:
             raise HTTPException(422, "Local OCR is not configured for this source language")
         missing = required_ocr_packs(source_language) - available_ocr_languages()
