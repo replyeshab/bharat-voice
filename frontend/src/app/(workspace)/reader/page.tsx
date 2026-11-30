@@ -386,6 +386,51 @@ function ReaderContent() {
       </section>}
     </>}
 
+    {newsDeskResult && <section className="card" style={{padding:18,marginBottom:16}}>
+      <div className="section-head">
+        <div>
+          <h2 style={{margin:"0 0 4px"}}>Advertisements detected</h2>
+          <p style={{margin:0}}>{newsDeskResult.ad_count??newsDeskResult.advertisements?.length??0} distinct ads · {newsDeskResult.ad_pages?.length??0} pages containing ads</p>
+        </div>
+        <StatusPill tone="info">Short directory</StatusPill>
+      </div>
+      {(newsDeskResult.advertisements??[]).length===0
+        ? <p className="field-help" style={{marginTop:12}}>No advertisements with verifiable OCR excerpts were identified on this upload.</p>
+        : <div style={{display:"grid",gap:12,marginTop:14}}>
+          {newsDeskResult.advertisements.map((ad,index)=>{
+            const localizedAd=newsDeskResult.localized?.advertisements.find(item=>item.id===ad.id);
+            const translation=adTranslations[ad.id];
+            const contacts=Object.entries(ad.contact_details??{}).filter(([,values])=>values.length>0);
+            return <article key={ad.id} style={{padding:14,border:"1px solid var(--line)",borderRadius:12,background:"var(--surface)"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                <StatusPill tone="neutral">{ad.ad_type.replaceAll("_"," ")}</StatusPill>
+                <span className="field-help">Ad {index+1} · Page {ad.page_numbers.length?ad.page_numbers.join(", "):"not identified"}</span>
+              </div>
+              <h3 style={{fontSize:15,margin:"10px 0 5px"}}>{ad.advertiser||"Advertiser not identified in OCR"}</h3>
+              <p style={{fontSize:13,lineHeight:1.7,margin:"0 0 8px"}}>{localizedAd?.short_summary||ad.short_summary}</p>
+              {ad.product_or_service && <p className="field-help" style={{margin:"4px 0"}}>Product / service: {ad.product_or_service}</p>}
+              {ad.offer && <p className="field-help" style={{margin:"4px 0"}}>Offer: {ad.offer}</p>}
+              {contacts.length>0 && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:8,marginTop:9}}>
+                {contacts.map(([kind,values])=><div key={kind}><strong style={{fontSize:11,textTransform:"capitalize"}}>{kind}</strong><p className="field-help">{values.join(" · ")}</p></div>)}
+              </div>}
+              <div className="reader-actions" style={{marginTop:10}}>
+                <button className="reader-action" onClick={()=>void speak(localizedAd?.short_summary||ad.short_summary,localizedAd?target:source)} disabled={audioLoading}><Volume2 size={13}/>Read short ad summary</button>
+                <button className="reader-action" onClick={()=>void translateAdvertisement(ad)} disabled={!canTranslate||!!adTranslationBusy[ad.id]}><Languages size={13}/>{adTranslationBusy[ad.id]?"Translating…":translation?"Re-translate full ad":"Translate full ad"}</button>
+              </div>
+              {translation && <div style={{marginTop:12,padding:12,borderRadius:9,background:"var(--surface-2)"}}>
+                <div className="section-head"><strong>Full advertisement · {languageOptions.find(l=>l.code===target)?.name??target}</strong><button className="reader-action" onClick={()=>void speak(translation,target)} disabled={audioLoading}><Volume2 size={13}/>Read translated ad</button></div>
+                <p style={{whiteSpace:"pre-wrap",fontSize:13,lineHeight:1.8}}>{translation}</p>
+              </div>}
+              <details style={{marginTop:10}}>
+                <summary style={{cursor:"pointer",fontSize:12,fontWeight:600}}>Inspect original ad text and OCR evidence</summary>
+                <p style={{whiteSpace:"pre-wrap",fontSize:12,lineHeight:1.75}}>{ad.ad_text}</p>
+                {ad.evidence_quotes.map((quote,quoteIndex)=><blockquote key={quoteIndex} style={{margin:"6px 0",padding:"8px 10px",borderLeft:"3px solid var(--accent)",background:"var(--surface-2)",fontSize:11}}>{quote}</blockquote>)}
+              </details>
+            </article>;
+          })}
+        </div>}
+    </section>}
+
     <details className="card" style={{padding:16,marginBottom:16}}>
       <summary style={{cursor:"pointer",fontWeight:600}}>Show original OCR text (includes advertisements and page clutter)</summary>
       <p className="field-help">This is the raw recognition output. It is kept for transparency and correction, but BharatVoice does not use this entire text as the default narration.</p>
