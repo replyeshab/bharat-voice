@@ -184,7 +184,11 @@ export default function VoicePage() {
     });
   }, [chatAudioUrl]);
 
-  async function askNewspaper(questionOverride?: string) {
+  async function askNewspaper(
+    questionOverride?: string,
+    detectedLanguage?: string | null,
+    speakReply = false,
+  ) {
     const question = (questionOverride ?? chatQuestion).trim();
     if (!selectedDocument) {
       setChatError("Upload and finish OCR on a newspaper before asking questions.");
@@ -196,7 +200,7 @@ export default function VoicePage() {
     }
     const responseLanguage = chatResponseLanguage.toLowerCase().split("-", 1)[0];
     if (!CHAT_RESPONSE_LANGUAGES.has(responseLanguage)) {
-      setChatError("Choose English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia or Punjabi for the answer language.");
+      setChatError("Choose a supported answer language.");
       return;
     }
     setChatBusy(true);
@@ -209,21 +213,29 @@ export default function VoicePage() {
           document_id: selectedDocument,
           question,
           response_language: responseLanguage,
+          detected_language: speakReply ? detectedLanguage ?? undefined : undefined,
           history: chatMessages.slice(-6).map(({ role, content }) => ({ role, content })),
         }),
       });
+      const answerLanguage = result.response_language || responseLanguage;
       setChatMessages((current) => [
         ...current,
         { role: "user", content: question },
-        { role: "assistant", content: result.answer, sources: result.sources },
+        { role: "assistant", content: result.answer, sources: result.sources, responseLanguage: answerLanguage },
       ]);
       setChatModel(result.model);
+      setChatDetectedLanguage(detectedLanguage || "");
       setChatQuestion("");
+      if (speakReply && result.answer.trim()) {
+        await readChatAnswer(result.answer, answerLanguage, true);
+      }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 503) {
         setChatError("The newspaper assistant needs SARVAM_API_KEY on the backend.");
       } else if (caught instanceof ApiError && caught.status === 409) {
         setChatError("This newspaper's OCR is not ready yet. Wait for the scan to finish.");
+      } else if (caught instanceof ApiError && caught.status === 404) {
+        setChatError("The deployed backend does not have the newspaper chat endpoint yet. Deploy the latest backend.");
       } else {
         setChatError(caught instanceof Error ? caught.message : "The newspaper assistant could not answer.");
       }
@@ -232,13 +244,13 @@ export default function VoicePage() {
     }
   }
 
-  async function readChatAnswer(answer: string) {
+  async function readChatAnswer(
+    answer: string,
+    languageOverride = chatResponseLanguage.toLowerCase().split("-", 1)[0],
+    autoPlay = false,
+  ) {
     if (!answer.trim()) return;
-    const outputLanguage = chatResponseLanguage.toLowerCase().split("-", 1)[0];
-    if (!speechLanguages.find((item) => item.code.toLowerCase().startsWith(outputLanguage))?.tts) {
-      setChatError("Server read-aloud is not available for this answer language yet. Choose one of the listed Bulbul voice languages.");
-      return;
-    }
+    const outputLanguage = languageOverride.toLowerCase().split("-", 1)[0];
     setChatError("");
     try {
       const audio = await apiBlob("/ai/text-to-speech", {
@@ -246,7 +258,24 @@ export default function VoicePage() {
         body: JSON.stringify({ text: answer.slice(0, 30000), language: outputLanguage }),
       });
       setChatAudioUrl(URL.createObjectURL(audio));
+      if (!autoPlay) setNotice("Answer audio is ready below.");
     } catch (caught) {
+      const browserVoice = "speechSynthesis" in window
+        ? window.speechSynthesis.getVoices().find((voice) =>
+            voice.lang.toLowerCase().startsWith(outputLanguage)
+          )
+        : undefined;
+      if (browserVoice) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(answer);
+        utterance.lang = outputLanguage;
+        utterance.voice = browserVoice;
+        utterance.onend = () => setNotice("Answer playback complete.");
+        utterance.onerror = () => setChatError("The installed browser voice could not read this answer.");
+        window.speechSynthesis.speak(utterance);
+        setNotice("Using your device's installed voice for this answer.");
+        return;
+      }
       setChatError(caught instanceof Error ? caught.message : "Could not create audio for this answer.");
     }
   }
@@ -278,48 +307,69 @@ export default function VoicePage() {
   async function transcribeRecording(blob: Blob, mimeType: string) {
     if (!blob.size) {
       setError("No audio was captured. Check microphone permission and try again.");
+      chatMicModeRef.current = false;
+      setChatMicListening(false);
       return;
     }
     setTranscribing(true);
     setError("");
-    setNotice("Sending your short recording for transcription…");
+    setNotice(chatMicModeRef.current ? "Detecting your spoken language and preparing your newspaper question…" : "Sending your recording for speech recognition…");
     try {
       const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
-      const audioFile = new File([blob], `bharat-voice-recording.${extension}`, { type: mimeType || "audio/webm" });
+      const audioFile = new File([blob], \`bharat-voice-recording.\${extension}\`, { type: mimeType || "audio/webm" });
+
+      if (speechMode === "translate" && !chatMicModeRef.current) {
+        const form = new FormData();
+        form.append("file", audioFile);
+        form.append("source_language", translationSourceLanguage);
+        form.append("target_language", translationTargetLanguage);
+        const result = await api<SpeechTranslationResult>("/ai/speech-translate", { method: "POST", body: form });
+        setSourceTranscript(result.transcript);
+        setTranscript(result.translated_text);
+        setDetectedSpokenLanguage(result.source_language);
+        setProvider(result.provider);
+        setNotice(\`Detected \${speechLanguages.find(item => item.code.toLowerCase().startsWith(result.source_language))?.name ?? result.source_language}; translated into \${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.\`);
+        return;
+      }
+
       const form = new FormData();
       form.append("file", audioFile);
-      form.append("language_code", language);
-      form.append("mode", speechMode);
+      const inputLanguage = chatMicModeRef.current
+        ? "unknown"
+        : language === "auto" ? "unknown" : language;
+      form.append("language_code", inputLanguage);
+      form.append("mode", "transcribe");
       const result = await api<SpeechResult>("/ai/speech-to-text", { method: "POST", body: form });
       setTranscript(result.transcript);
+      setSourceTranscript("");
+      setDetectedSpokenLanguage(result.language_code || "");
       setProvider(result.provider || "Sarvam Saaras v4");
-      const command = matchVoiceCommand(result.transcript);
-      setRecognizedCommand(command);
-      setNotice(command
-        ? `Command understood: ${command.label}. Select Run command to continue.`
-        : result.transcript.trim()
-          ? speechMode === "translate"
-            ? "Your speech has been translated into English. You can edit it before listening."
-            : "Transcription complete. You can edit the text before listening."
+      if (chatMicModeRef.current && result.transcript.trim()) {
+        const detected = result.language_code?.split("-", 1)[0] || "";
+        setNotice(\`Detected \${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected ?? "your language"}. Asking your newspaper…\`);
+        await askNewspaper(result.transcript, result.language_code, true);
+      } else {
+        const detected = result.language_code?.split("-", 1)[0] || "";
+        setNotice(result.transcript.trim()
+          ? \`Transcription complete. \${detected ? \`Detected language: \${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected}.\` : "Review the transcript before listening."}\`
           : "No speech was detected. Try a clearer or slightly longer recording.");
-      if (voiceChatEnabled && result.transcript.trim() && !command) {
-        setNotice("Voice question transcribed. Asking your selected newspaper…");
-        void askNewspaper(result.transcript);
       }
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
         setError("Your session has expired. Sign in again, then retry the microphone.");
       } else if (caught instanceof ApiError && caught.status === 404) {
-        setError("The deployed backend does not expose the speech endpoint yet. Confirm the latest backend deployment is Live.");
+        setError("The deployed backend does not expose this speech endpoint yet. Deploy the latest backend.");
       } else if (caught instanceof ApiError && caught.status === 413) {
         setError("The recording exceeded the upload limit. Please record a shorter clip.");
       } else if (caught instanceof ApiError && caught.status === 503) {
-        setError("Speech recognition is not configured on the backend. Check that SARVAM_API_KEY is set in Render.");
+        setError("Speech or translation is not configured on the backend. Check SARVAM_API_KEY in Render.");
       } else {
-        setError(caught instanceof Error ? caught.message : "Speech recognition failed. Please try again.");
+        setError(caught instanceof Error ? caught.message : "Speech processing failed. Please try again.");
       }
       setNotice("");
     } finally {
+      chatMicModeRef.current = false;
+      setChatMicListening(false);
       setTranscribing(false);
     }
   }
@@ -499,7 +549,11 @@ export default function VoicePage() {
     setError("");
     setNotice("");
     setAudioUrl("");
-    const outputLanguage = speechMode === "translate" ? "en" : language;
+    const outputLanguage = speechMode === "translate"
+      ? translationTargetLanguage
+      : detectedSpokenLanguage
+        ? (detectedSpokenLanguage.includes("-") ? detectedSpokenLanguage : \`\${detectedSpokenLanguage}-IN\`)
+        : language === "auto" ? "en-IN" : language;
 
     if (playbackMode === "spell") {
       if (!("speechSynthesis" in window)) {
@@ -515,7 +569,7 @@ export default function VoicePage() {
       utterance.onerror = () => setError("The installed browser voice could not spell this script. Try another voice or language.");
       window.speechSynthesis.speak(utterance);
       setProvider("Browser speech voice · spelling mode");
-      setNotice("Spelling text character by character with your device's voice. Pronunciation depends on the installed voice.");
+      setNotice("Spelling text character by character with your device's voice.");
       return;
     }
 
@@ -530,22 +584,22 @@ export default function VoicePage() {
       setNotice("Audio is ready. Press play below to listen.");
       setProvider("Sarvam Bulbul v3");
     } catch (caught) {
-      if ("speechSynthesis" in window) {
-        const browserVoice = window.speechSynthesis.getVoices().find((voice) =>
-          voice.lang.toLowerCase().startsWith(outputLanguage.toLowerCase().split("-")[0])
-        );
-        if (browserVoice) {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(transcript);
-          utterance.lang = outputLanguage;
-          utterance.voice = browserVoice;
-          utterance.onend = () => setNotice("Playback complete.");
-          utterance.onerror = () => setError("The installed browser voice could not read this text.");
-          window.speechSynthesis.speak(utterance);
-          setNotice("Using an installed browser voice because server speech was unavailable.");
-          setProvider("Device speech voice");
-          return;
-        }
+      const browserVoice = "speechSynthesis" in window
+        ? window.speechSynthesis.getVoices().find((voice) =>
+            voice.lang.toLowerCase().startsWith(outputLanguage.toLowerCase().split("-")[0])
+          )
+        : undefined;
+      if (browserVoice) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(transcript);
+        utterance.lang = outputLanguage;
+        utterance.voice = browserVoice;
+        utterance.onend = () => setNotice("Playback complete.");
+        utterance.onerror = () => setError("The installed browser voice could not read this text.");
+        window.speechSynthesis.speak(utterance);
+        setNotice("Using an installed browser voice because server speech was unavailable.");
+        setProvider("Device speech voice");
+        return;
       }
       setError(caught instanceof Error ? caught.message : "Server text-to-speech could not generate audio. No compatible browser voice is installed.");
       setNotice("");
