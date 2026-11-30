@@ -480,6 +480,7 @@ async def news_chat(
         ],
         model=settings.sarvam_conversation_model,
         grounded=True,
+        response_language=response_language,
     )
 
 
