@@ -25,9 +25,9 @@ export function spellOutForSpeech(text: string, locale: string): string {
     for (const character of trimmed) {
       if (/^[a-z]$/i.test(character)) {
         words.push(ENGLISH_LETTER_NAMES[character.toLowerCase()]);
-      } else if (/^\\d$/.test(character)) {
+      } else if (/^\d$/.test(character)) {
         words.push(ENGLISH_DIGIT_NAMES[character]);
-      } else if (/^\\s$/.test(character)) {
+      } else if (/^\s$/.test(character)) {
         words.push("pause");
       } else if (/[.,;:!?]/.test(character)) {
         words.push("pause");
@@ -48,7 +48,7 @@ export function spellOutForSpeech(text: string, locale: string): string {
     : Array.from(trimmed);
 
   return clusters
-    .map(cluster => /^\\s+$/.test(cluster) ? "pause" : cluster)
+    .map(cluster => /^\s+$/.test(cluster) ? "pause" : cluster)
     .filter(Boolean)
     .join(", ")
     .replace(/(?:, pause){2,}/g, ", pause");
