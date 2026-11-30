@@ -9,6 +9,7 @@ from app.services.ocr import (
 )
 from app.services.sarvam import (
     DETECTION_LANGUAGES,
+    LANGUAGE_CODES,
     SPEECH_LANGUAGES,
     TRANSLATION_LANGUAGES,
     TTS_LANGUAGES,
@@ -62,19 +63,32 @@ async def list_languages():
                 "provider": "Sarvam Vision",
                 "quality": "experimental",
                 "note": (
-                    "Ol Chiki OCR is available through Sarvam Vision. This is a paid per-page service; "
+                    "Ol Chiki OCR is available through Sarvam Vision Parse. It may consume paid API credits; "
                     "the scan screen asks for confirmation before submitting a document."
                     if settings.sarvam_ready
-                    else "Santali (Ol Chiki) OCR uses Sarvam Vision and requires SARVAM_API_KEY."
+                    else "Santali (Ol Chiki) OCR uses Sarvam Vision Parse and requires SARVAM_API_KEY."
+                ),
+            }
+        elif ocr_ready:
+            ocr_capability = {
+                "status": "available",
+                "provider": "Tesseract",
+                "quality": "experimental" if is_script_baseline else "validated",
+                "note": SCRIPT_BASELINE_LANGUAGES.get(code, "Installed Tesseract language pack."),
+            }
+        elif code in LANGUAGE_CODES:
+            ocr_capability = {
+                "status": "available" if settings.sarvam_ready else "provider_available_unconfigured",
+                "provider": "Sarvam Vision",
+                "quality": "experimental",
+                "note": (
+                    "Enhanced OCR is available through Sarvam Vision Parse and may consume paid API credits."
+                    if settings.sarvam_ready
+                    else "Enhanced OCR is supported through Sarvam Vision Parse but requires SARVAM_API_KEY."
                 ),
             }
         else:
             ocr_capability = {
-                "status": "available" if ocr_ready else "not_configured",
-                "provider": "Tesseract",
-                "quality": "experimental" if is_script_baseline else "validated",
-                "note": SCRIPT_BASELINE_LANGUAGES.get(code, "Installed Tesseract language pack."),
-            } if ocr_ready else {
                 "status": "not_configured",
                 "provider": None,
                 "note": "Required Tesseract packs missing: " + ", ".join(sorted(missing)) if packs else "No OCR route configured.",
