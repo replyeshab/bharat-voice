@@ -30,7 +30,6 @@ GOOGLE_SCENE_MODES = {"scene"}
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_PDF_PAGES = 30
 PDF_RENDER_SCALE = 3.0
-VISION_BATCH_SIZE = 1
 MAX_VISION_IMAGE_BYTES = 6_000_000
 
 
@@ -302,13 +301,12 @@ class GoogleVisionClient:
                         f"This PDF has {pdf.page_count} pages. Split it into files of {MAX_PDF_PAGES} pages or fewer."
                     )
 
-                page_results: list[str | None] = [None] * pdf.page_count
-                page_images: list[tuple[int, bytes]] = []
+                page_results: list[str] = []
                 for page_index, page in enumerate(pdf):
                     embedded = _clean_text(page.get_text("text", sort=True))
                     if _usable_pdf_text(embedded):
                         # An existing PDF text layer is already machine-readable; do not OCR it again.
-                        page_results[page_index] = embedded
+                        page_results.append(embedded)
                         continue
 
                     width = max(1.0, float(page.rect.width))
@@ -320,31 +318,27 @@ class GoogleVisionClient:
                             f"PDF page {page_index + 1} is too large to render safely."
                         )
                     with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
-                        page_images.append(
-                            (page_index, self._encode_jpeg(rendered.convert("RGB")))
-                        )
+                        image = self._encode_jpeg(rendered.convert("RGB"))
+
+                    request = self._request_for_image(
+                        image, "DOCUMENT_TEXT_DETECTION", language
+                    )
+                    # One page per JSON request stays below Google's 10 MB request limit
+                    # and avoids keeping all rendered pages in memory at once.
+                    extracted = await self._annotate([request])
+                    page_results.append(extracted[0])
+
         except GoogleVisionProviderError:
             raise
         except (fitz.FileDataError, RuntimeError, ValueError, OSError) as exc:
             raise GoogleVisionProviderError("The uploaded PDF could not be rendered for OCR.") from exc
 
-        # Keep one image per JSON request to stay well below Vision's 10 MB JSON body limit.
-        for offset in range(0, len(page_images), VISION_BATCH_SIZE):
-            batch = page_images[offset : offset + VISION_BATCH_SIZE]
-            requests = [
-                self._request_for_image(image, "DOCUMENT_TEXT_DETECTION", language)
-                for _, image in batch
-            ]
-            extracted = await self._annotate(requests)
-            for (page_index, _), text in zip(batch, extracted, strict=True):
-                page_results[page_index] = text
-
         pages = [
-            f"--- Page {index + 1} ---\n{value}" if len(page_results) > 1 else (value or "")
+            f"--- Page {index + 1} ---\\n{value}" if len(page_results) > 1 else value
             for index, value in enumerate(page_results)
             if value
         ]
-        result = _clean_text("\n\n".join(pages))
+        result = _clean_text("\\n\\n".join(pages))
         if not result:
             raise GoogleVisionProviderError(
                 "No readable text was found in the PDF. Try a sharper scan or upload individual page images."
