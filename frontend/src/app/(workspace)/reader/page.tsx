@@ -83,6 +83,7 @@ function ReaderContent() {
   const selectedStoryTranslation = selectedStory
     ? newsDeskResult?.localized?.stories.find(item=>item.id===selectedStory.id) ?? null
     : null;
+  const briefLanguage = newsDeskResult?.localized?.target_language ?? target;
   const canTranslate = isTranslationReady(source) && isTranslationReady(target) && source !== target;
 
   useEffect(()=>{
@@ -368,7 +369,7 @@ function ReaderContent() {
           {selectedStory.dates_and_figures.length>0 && <div><strong style={{fontSize:12}}>Dates / figures</strong><p className="field-help">{selectedStory.dates_and_figures.join(" · ")}</p></div>}
         </div>}
         <div className="reader-actions" style={{marginTop:14}}>
-          <button className="reader-action" onClick={()=>void speak(selectedStoryTranslation?.narration||selectedStory.narration,selectedStoryTranslation?target:source)} disabled={audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":"Read news aloud"}</button>
+          <button className="reader-action" onClick={()=>void speak(selectedStoryTranslation?.narration||selectedStory.narration,selectedStoryTranslation?briefLanguage:source)} disabled={audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":"Read news aloud"}</button>
           <button className="reader-action" onClick={()=>void speak(selectedStory.article_text,source)} disabled={audioLoading}><Volume2 size={13}/>Read full article</button>
           <button className="reader-action" onClick={()=>void translate()} disabled={busy||!canTranslate}><Languages size={13}/>{busy?"Translating…":"Translate this story"}</button>
           <button className="reader-action" onClick={()=>copy(selectedStory.article_text)}><Copy size={13}/>Copy clean article</button>
@@ -414,7 +415,7 @@ function ReaderContent() {
                 {contacts.map(([kind,values])=><div key={kind}><strong style={{fontSize:11,textTransform:"capitalize"}}>{kind}</strong><p className="field-help">{values.join(" · ")}</p></div>)}
               </div>}
               <div className="reader-actions" style={{marginTop:10}}>
-                <button className="reader-action" onClick={()=>void speak(localizedAd?.short_summary||ad.short_summary,localizedAd?target:source)} disabled={audioLoading}><Volume2 size={13}/>Read short ad summary</button>
+                <button className="reader-action" onClick={()=>void speak(localizedAd?.short_summary||ad.short_summary,localizedAd?briefLanguage:source)} disabled={audioLoading}><Volume2 size={13}/>Read short ad summary</button>
                 <button className="reader-action" onClick={()=>void translateAdvertisement(ad)} disabled={!canTranslate||!!adTranslationBusy[ad.id]}><Languages size={13}/>{adTranslationBusy[ad.id]?"Translating…":translation?"Re-translate full ad":"Translate full ad"}</button>
               </div>
               {translation && <div style={{marginTop:12,padding:12,borderRadius:9,background:"var(--surface-2)"}}>
