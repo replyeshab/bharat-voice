@@ -308,7 +308,7 @@ function ReaderContent() {
         {newsDeskResult?.cached && <StatusPill tone="success">Cached · no new model calls</StatusPill>}
       </div>
       <p className="field-help" style={{marginTop:10}}>
-        The editorial pass starts automatically when OCR completes. It uses Sarvam LLM credits (up to 9 extraction/consolidation calls plus one preferred-language brief translation). Results are cached per upload. A rerun makes fresh calls. OCR or the LLM can still miss text or misclassify content, so source excerpts remain available.
+        The editorial pass starts automatically when OCR completes. It supports up to 24 text segments and can use up to 25 extraction/consolidation calls plus one preferred-language brief translation. Results are cached per upload. A rerun makes fresh calls. OCR or the LLM can still miss text or misclassify content, so source excerpts remain available.
       </p>
     </section>
 
