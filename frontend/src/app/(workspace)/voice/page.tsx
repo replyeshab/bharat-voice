@@ -509,10 +509,6 @@ export default function VoicePage() {
             setDetectedSpokenLanguage(translationSourceLanguage);
             setProvider("Browser speech recognition + Sarvam Translate");
             setNotice("Speech translated into your selected language. Review the result before listening.");
-            if (voiceChatEnabled) {
-              setNotice("Voice question translated. Asking your selected newspaper…");
-              void askNewspaper(result.translated_text);
-            }
           }).catch((caught) => {
             setTranscript(spoken);
             setProvider("Browser speech recognition");
@@ -533,10 +529,6 @@ export default function VoicePage() {
         setNotice(command
           ? `Command understood: ${command.label}. Select Run command to continue.`
           : "Browser speech recognition completed. Review the transcript before using it.");
-        if (voiceChatEnabled && !command) {
-          setNotice("Voice question recognized. Asking your selected newspaper…");
-          void askNewspaper(spoken);
-        }
       };
 
       recognition.onerror = (event) => {
@@ -679,26 +671,44 @@ export default function VoicePage() {
 
         <div className="voice-language-control">
           <label className="form-label" htmlFor="voice-language">Spoken language</label>
-          <select id="voice-language" className="field" value={language} disabled={listening || transcribing} onChange={(event) => setLanguage(event.target.value)}>
+          <select id="voice-language" className="field" value={language} disabled={listening || transcribing || speechMode==="translate"} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
+            <option value="auto">Auto-detect spoken language</option>
             {speechLanguages.map((item) => (
               <option key={item.code} value={item.code}>{item.native} — {item.name}{item.tts ? "" : " · device voice for audio"}</option>
             ))}
-            <optgroup label="Research languages — speech model not integrated">
-              {researchLanguages.map((item) => <option key={item.code} value={item.code} disabled>{item.label}</option>)}
-            </optgroup>
           </select>
-          <small>{speechMode === "translate" ? "Saaras will translate supported speech into English. English audio playback is available." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are available for this language." : "Saaras transcription is available, but Bulbul does not provide a voice for this language. Bharat Voice will try your device's installed voice."}</small>
+          <small>{speechMode === "translate" ? "Choose source and target languages below. Use Auto-detect to let Saaras identify the spoken language." : language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
           <label className="form-label" htmlFor="speech-mode">Voice result</label>
           <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
             <option value="translate">Translate spoken language into English</option>
           </select>
-          <small>Translate mode is useful for supported Indian languages, including Santali. The result appears in English.</small>
+          {speechMode === "translate" && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:8}}>
+            <div>
+              <label className="form-label" htmlFor="translation-source">Translate from</label>
+              <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>setTranslationSourceLanguage(event.target.value)}>
+                <option value="auto">Auto-detect language</option>
+                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="form-label" htmlFor="translation-target">Translate into</label>
+              <select id="translation-target" className="field" value={translationTargetLanguage} disabled={listening||transcribing} onChange={event=>setTranslationTargetLanguage(event.target.value)}>
+                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+              </select>
+            </div>
+          </div>}
+          {speechMode === "translate" && <small>Saaras detects or transcribes the source language, then Sarvam Translate converts it into your chosen target. English-to-Indian and Indian-to-English directions both work.</small>}
         </div>
 
+        {sourceTranscript && speechMode==="translate" && <div className="field-help" style={{width:"min(100%,620px)",marginTop:12,textAlign:"left"}}>
+          **Recognised speech** · {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}
+          <p style={{whiteSpace:"pre-wrap",margin:"5px 0"}}>{sourceTranscript}</p>
+        </div>}
+        {detectedSpokenLanguage && speechMode==="transcribe" && <div className="field-help">Detected language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}</div>}
         <textarea
           className="transcript-box"
-          aria-label="Voice transcript"
+          aria-label={speechMode==="translate"?"Translated speech":"Voice transcript"}
           placeholder="Your transcription will appear here. You can edit it before listening…"
           value={transcript}
           onChange={(event) => setTranscript(event.target.value)}
@@ -738,17 +748,12 @@ export default function VoicePage() {
           <button
             className="btn btn-secondary"
             onClick={startBrowserRecognition}
-            disabled={listening || transcribing || (speechMode === "translate" && language.toLowerCase().startsWith("en"))}
-            title={speechMode === "translate" ? "Recognize the selected language, then translate the transcript into English." : "Use your browser's built-in speech recognition."}
+            disabled={listening || transcribing || (speechMode === "translate" && translationSourceLanguage === "auto") || (speechMode === "transcribe" && language === "auto")}
+            title={speechMode === "translate" ? "Browser fallback requires a manually selected spoken language; the main Sarvam microphone supports auto-detection." : "Browser fallback requires a manually selected input language; the main Sarvam microphone supports auto-detection."}
           >
             Use browser microphone instead
           </button>
         </div>
-        {speechMode === "translate" && (
-          <p className="field-help" style={{ width: "min(100%, 620px)", textAlign: "center", marginTop: 2 }}>
-            Browser fallback first recognizes speech in the selected language, then translates the transcript into English. This requires browser speech recognition and a configured Sarvam Translate route. Choose a non-English spoken language.
-          </p>
-        )}
 
         {audioUrl && <div className="voice-audio-player"><AudioLines size={17} /><div><strong>Audio ready</strong><audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={() => setNotice("Playing generated speech audio.")} onEnded={() => setNotice("Playback complete.")} onError={() => setError("The generated audio could not be played. Try again or check the backend TTS service.")}>Your browser does not support audio playback.</audio></div></div>}
         {provider && <div className="voice-provider"><CheckCircle2 size={14} /> Last service: {provider}</div>}
