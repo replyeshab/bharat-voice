@@ -48,6 +48,14 @@ TTS_SPEAKERS = {
     "or": "ritu",
     "od": "ritu",
 }
+SUMMARY_LANGUAGE_NAMES = {
+    "en": "English", "hi": "Hindi", "bn": "Bengali", "mr": "Marathi",
+    "te": "Telugu", "ta": "Tamil", "gu": "Gujarati", "kn": "Kannada",
+    "ml": "Malayalam", "or": "Odia", "od": "Odia", "pa": "Punjabi",
+    "as": "Assamese", "brx": "Bodo", "sat": "Santali", "doi": "Dogri",
+    "kok": "Konkani", "ks": "Kashmiri", "mai": "Maithili", "mni": "Manipuri",
+    "ne": "Nepali", "sa": "Sanskrit", "sd": "Sindhi", "ur": "Urdu",
+}
 DETECTION_LANGUAGES = {"en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
 
 
@@ -197,9 +205,11 @@ class SarvamClient:
         max_sentences: int,
         output_language: str | None,
     ) -> str:
+        language_code = (output_language or "").lower().split("-", 1)[0]
+        language_name = SUMMARY_LANGUAGE_NAMES.get(language_code, output_language)
         language_instruction = (
-            f"Write every section in {output_language}."
-            if output_language else
+            f"Write every section in {language_name}."
+            if language_name else
             "Write in the same language as the article. If it is multilingual, use the dominant language."
         )
         return (
