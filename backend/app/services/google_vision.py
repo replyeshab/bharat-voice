@@ -1,22 +1,35 @@
-"""Google Cloud Vision adapter for sparse scene text (posters, signs and labels).
+"""Single-provider OCR adapter built on Google Cloud Vision.
 
-Uses TEXT_DETECTION, which Google documents as optimized for sparse text in
-photographs, including road signs. Dense documents should use Sarvam Parse or
-Tesseract's document path instead.
+Dense newspaper/document pages use DOCUMENT_TEXT_DETECTION. Sparse text in
+posters, labels and signboards uses TEXT_DETECTION. PDFs are rasterized page
+by page and sent through the same Vision API; searchable PDF text layers are
+preserved directly because they are already machine-readable.
 """
 import base64
+import io
+import math
+import re
+import unicodedata
 from typing import Any
 
+import fitz
 import httpx
+from PIL import Image, ImageOps
 
 from app.core.config import settings
 
 
-GOOGLE_SCENE_LANGUAGES = {
+GOOGLE_VISION_LANGUAGES = {
     "en", "bn", "gu", "hi", "kn", "ml", "mr", "ne", "pa", "ta", "te",
     "as", "or", "sa", "ur",
 }
-GOOGLE_SCENE_EXPERIMENTAL_LANGUAGES = {"as", "or", "sa", "ur"}
+GOOGLE_VISION_EXPERIMENTAL_LANGUAGES = {"as", "or", "sa", "ur"}
+GOOGLE_DOCUMENT_MODES = {"document"}
+GOOGLE_SCENE_MODES = {"scene"}
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_PDF_PAGES = 30
+PDF_RENDER_SCALE = 3.0
+VISION_BATCH_SIZE = 8
 
 
 class GoogleVisionNotConfigured(RuntimeError):
@@ -27,6 +40,22 @@ class GoogleVisionProviderError(RuntimeError):
     pass
 
 
+def _clean_text(value: str) -> str:
+    value = unicodedata.normalize("NFC", value or "")
+    value = value.replace("\x00", "").replace("\u00ad", "")
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = re.sub(r"[ \t]+\n", "\n", value)
+    value = re.sub(r"\n[ \t]+", "\n", value)
+    value = re.sub(r"[ \t]{2,}", " ", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
+
+
+def _usable_pdf_text(value: str) -> bool:
+    words = re.findall(r"\w+", value, flags=re.UNICODE)
+    return sum(ch.isalnum() for ch in value) >= 24 and len(words) >= 4
+
+
 class GoogleVisionClient:
     endpoint = "https://vision.googleapis.com/v1/images:annotate"
 
@@ -34,7 +63,7 @@ class GoogleVisionClient:
         self.api_key = api_key or settings.google_cloud_vision_api_key
         if not self.api_key:
             raise GoogleVisionNotConfigured(
-                "Scene-text OCR requires GOOGLE_CLOUD_VISION_API_KEY on the backend."
+                "Google Cloud Vision OCR requires GOOGLE_CLOUD_VISION_API_KEY on the backend."
             )
 
     @staticmethod
@@ -54,7 +83,7 @@ class GoogleVisionClient:
         if isinstance(full_text, dict):
             text = full_text.get("text")
             if isinstance(text, str) and text.strip():
-                return text.strip()
+                return _clean_text(text)
 
         annotations = response.get("textAnnotations")
         if isinstance(annotations, list) and annotations:
@@ -62,11 +91,143 @@ class GoogleVisionClient:
             if isinstance(first, dict):
                 text = first.get("description")
                 if isinstance(text, str) and text.strip():
-                    return text.strip()
+                    return _clean_text(text)
 
         raise GoogleVisionProviderError(
-            "No text was detected in this image. Try a closer, sharper, well-lit photo."
+            "No readable text was detected. Try a sharper image, better lighting or a closer crop."
         )
+
+    @staticmethod
+    def _image_bytes(content: bytes, content_type: str) -> tuple[bytes, str]:
+        if not content:
+            raise GoogleVisionProviderError("The uploaded image is empty.")
+        if content_type not in {"image/png", "image/jpeg", "image/webp"}:
+            raise GoogleVisionProviderError("Google Vision OCR accepts PNG, JPEG or WEBP images.")
+        try:
+            with Image.open(io.BytesIO(content)) as opened:
+                image = ImageOps.exif_transpose(opened)
+                if image.width * image.height > MAX_IMAGE_PIXELS:
+                    raise GoogleVisionProviderError(
+                        "The image is too large to process safely. Resize it or upload a crop."
+                    )
+                if image.mode in {"RGBA", "LA"}:
+                    rgba = image.convert("RGBA")
+                    background = Image.new("RGBA", rgba.size, "white")
+                    image = Image.alpha_composite(background, rgba).convert("RGB")
+                else:
+                    image = image.convert("RGB")
+                output = io.BytesIO()
+                # Keep PNG lossless; normalize JPEG/WEBP after applying EXIF orientation.
+                if content_type == "image/png":
+                    image.save(output, format="PNG", optimize=True)
+                    return output.getvalue(), "image/png"
+                image.save(output, format="JPEG", quality=96, optimize=True, progressive=True)
+                return output.getvalue(), "image/jpeg"
+        except GoogleVisionProviderError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise GoogleVisionProviderError("The uploaded image could not be decoded.") from exc
+
+    @staticmethod
+    def _request_for_image(
+        image: bytes,
+        feature: str,
+        language: str | None,
+    ) -> dict[str, Any]:
+        request: dict[str, Any] = {
+            "image": {"content": base64.b64encode(image).decode("ascii")},
+            "features": [{"type": feature, "maxResults": 100}],
+        }
+        hint = (language or "").lower().split("-", 1)[0]
+        if hint in GOOGLE_VISION_LANGUAGES:
+            request["imageContext"] = {"languageHints": [hint]}
+        return request
+
+    async def _annotate(self, requests: list[dict[str, Any]]) -> list[str]:
+        if not requests:
+            return []
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(90.0, connect=15.0)
+            ) as client:
+                response = await client.post(
+                    self.endpoint,
+                    headers={
+                        "X-goog-api-key": self.api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={"requests": requests},
+                )
+                response.raise_for_status()
+                payload = response.json()
+        except httpx.HTTPStatusError as exc:
+            self._raise_provider_error(exc)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise GoogleVisionProviderError(
+                "Could not reach Google Cloud Vision. Check the backend network and provider status."
+            ) from exc
+
+        if not isinstance(payload, dict):
+            raise GoogleVisionProviderError("Google Vision returned an invalid response.")
+        responses = payload.get("responses")
+        if not isinstance(responses, list) or len(responses) != len(requests):
+            raise GoogleVisionProviderError("Google Vision returned an incomplete batch response.")
+        extracted: list[str] = []
+        for response_item in responses:
+            extracted.append(self.extract_response_text({"responses": [response_item]}))
+        return extracted
+
+    @staticmethod
+    def _raise_provider_error(exc: httpx.HTTPStatusError) -> None:
+        status_code = exc.response.status_code
+        detail = ""
+        reason = ""
+        service = ""
+        try:
+            payload = exc.response.json()
+            error_payload = payload.get("error", {}) if isinstance(payload, dict) else {}
+            if isinstance(error_payload, dict):
+                detail = str(error_payload.get("message", ""))[:240]
+                error_details = error_payload.get("details", [])
+                if isinstance(error_details, list):
+                    for item in error_details:
+                        if not isinstance(item, dict):
+                            continue
+                        reason = reason or str(item.get("reason", ""))
+                        metadata = item.get("metadata", {})
+                        if isinstance(metadata, dict):
+                            service = service or str(metadata.get("service", ""))
+                        error_info = item.get("errorInfo", {})
+                        if isinstance(error_info, dict):
+                            reason = reason or str(error_info.get("reason", ""))
+                            metadata = error_info.get("metadata", {})
+                            if isinstance(metadata, dict):
+                                service = service or str(metadata.get("service", ""))
+        except (ValueError, AttributeError, TypeError):
+            pass
+
+        message = (
+            "Google Cloud Vision rejected the key or API permissions."
+            if status_code in {401, 403}
+            else "Google Cloud Vision quota or billing limit was reached."
+            if status_code in {402, 429}
+            else f"Google Cloud Vision returned HTTP {status_code}."
+        )
+        if reason == "SERVICE_DISABLED":
+            message += " Enable Cloud Vision API in the same Google Cloud project that owns this API key."
+        elif reason in {"API_KEY_SERVICE_BLOCKED", "API_KEY_INVALID"}:
+            message += " Check that this API key is valid and restricted to Cloud Vision API."
+        elif reason in {"API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED"}:
+            message += " The key restriction is blocking the Render backend. Remove the application restriction for testing."
+        elif reason == "BILLING_DISABLED":
+            message += " Attach an active billing account to the Google Cloud project that owns this API key."
+        if service:
+            message += f" Google service: {service}."
+        if reason:
+            message += f" Google reason: {reason}."
+        if detail:
+            message += f" Provider detail: {detail}"
+        raise GoogleVisionProviderError(message) from exc
 
     async def extract_scene_text(
         self,
@@ -74,97 +235,88 @@ class GoogleVisionClient:
         content_type: str,
         language: str,
     ) -> str:
-        if not content:
-            raise GoogleVisionProviderError("The uploaded image is empty.")
-        if content_type not in {"image/png", "image/jpeg", "image/webp"}:
+        """Read sparse text in photos: posters, shop signs, labels and signboards."""
+        if language not in GOOGLE_VISION_LANGUAGES:
             raise GoogleVisionProviderError(
-                "Scene-text OCR accepts PNG, JPEG or WEBP images. For PDFs, use Document OCR."
+                f"Google Cloud Vision does not list '{language}' as a configured OCR language."
+            )
+        image, normalized_type = self._image_bytes(content, content_type)
+        requests = [self._request_for_image(image, "TEXT_DETECTION", language)]
+        results = await self._annotate(requests)
+        return results[0]
+
+    async def extract_document_text(
+        self,
+        content: bytes,
+        content_type: str,
+        language: str,
+    ) -> str:
+        """Read dense document text using DOCUMENT_TEXT_DETECTION only."""
+        if language not in GOOGLE_VISION_LANGUAGES:
+            raise GoogleVisionProviderError(
+                f"Google Cloud Vision does not list '{language}' as a configured OCR language."
             )
 
-        lang = (language or "").lower().split("-", 1)[0]
-        if lang not in GOOGLE_SCENE_LANGUAGES:
-            raise GoogleVisionProviderError(
-                f"Google scene-text OCR is not enabled for '{language}'. Choose Document OCR instead."
-            )
+        if content_type != "application/pdf":
+            image, _ = self._image_bytes(content, content_type)
+            requests = [self._request_for_image(image, "DOCUMENT_TEXT_DETECTION", language)]
+            return (await self._annotate(requests))[0]
 
-        request_body: dict[str, Any] = {
-            "requests": [
-                {
-                    "image": {"content": base64.b64encode(content).decode("ascii")},
-                    "features": [{"type": "TEXT_DETECTION", "maxResults": 100}],
-                    "imageContext": {"languageHints": [lang]},
-                }
-            ]
-        }
-        timeout = httpx.Timeout(45.0, connect=10.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(
-                    self.endpoint,
-                    headers={
-                        "X-goog-api-key": self.api_key,
-                        "Content-Type": "application/json",
-                    },
-                    json=request_body,
-                )
-                response.raise_for_status()
-                payload = response.json()
-                if not isinstance(payload, dict):
-                    raise GoogleVisionProviderError("Google Vision returned an invalid response.")
-                return self.extract_response_text(payload)
+            with fitz.open(stream=content, filetype="pdf") as pdf:
+                if pdf.page_count == 0:
+                    raise GoogleVisionProviderError("The PDF contains no pages.")
+                if pdf.page_count > MAX_PDF_PAGES:
+                    raise GoogleVisionProviderError(
+                        f"This PDF has {pdf.page_count} pages. Split it into files of {MAX_PDF_PAGES} pages or fewer."
+                    )
+
+                page_results: list[str | None] = [None] * pdf.page_count
+                page_images: list[tuple[int, bytes]] = []
+                for page_index, page in enumerate(pdf):
+                    embedded = _clean_text(page.get_text("text", sort=True))
+                    if _usable_pdf_text(embedded):
+                        # An existing PDF text layer is already machine-readable; do not OCR it again.
+                        page_results[page_index] = embedded
+                        continue
+
+                    width = max(1.0, float(page.rect.width))
+                    height = max(1.0, float(page.rect.height))
+                    scale = min(PDF_RENDER_SCALE, math.sqrt(MAX_IMAGE_PIXELS / (width * height)))
+                    pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                    if pixmap.width * pixmap.height > MAX_IMAGE_PIXELS:
+                        raise GoogleVisionProviderError(
+                            f"PDF page {page_index + 1} is too large to render safely."
+                        )
+                    with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
+                        image = rendered.convert("RGB")
+                        optimized = io.BytesIO()
+                        image.save(optimized, format="JPEG", quality=96, optimize=True)
+                        page_images.append((page_index, optimized.getvalue()))
         except GoogleVisionProviderError:
             raise
-        except httpx.HTTPStatusError as exc:
-            status_code = exc.response.status_code
-            detail = ""
-            reason = ""
-            service = ""
-            try:
-                payload = exc.response.json()
-                error_payload = payload.get("error", {}) if isinstance(payload, dict) else {}
-                if isinstance(error_payload, dict):
-                    detail = str(error_payload.get("message", ""))[:240]
-                    error_details = error_payload.get("details", [])
-                    if isinstance(error_details, list):
-                        for item in error_details:
-                            if not isinstance(item, dict):
-                                continue
-                            reason = reason or str(item.get("reason", ""))
-                            metadata = item.get("metadata", {})
-                            if isinstance(metadata, dict):
-                                service = service or str(metadata.get("service", ""))
-                            error_info = item.get("errorInfo", {})
-                            if isinstance(error_info, dict):
-                                reason = reason or str(error_info.get("reason", ""))
-                                metadata = error_info.get("metadata", {})
-                                if isinstance(metadata, dict):
-                                    service = service or str(metadata.get("service", ""))
-            except (ValueError, AttributeError, TypeError):
-                pass
+        except (fitz.FileDataError, RuntimeError, ValueError, OSError) as exc:
+            raise GoogleVisionProviderError("The uploaded PDF could not be rendered for OCR.") from exc
 
-            message = (
-                "Google Cloud Vision rejected the key or API permissions."
-                if status_code in {401, 403}
-                else "Google Cloud Vision quota or billing limit was reached."
-                if status_code in {402, 429}
-                else f"Google Cloud Vision returned HTTP {status_code}."
-            )
-            if reason == "SERVICE_DISABLED":
-                message += " Enable Cloud Vision API in the same Google Cloud project that owns this API key."
-            elif reason in {"API_KEY_SERVICE_BLOCKED", "API_KEY_INVALID"}:
-                message += " Check that this is the API key string and that its API restrictions allow Cloud Vision API."
-            elif reason in {"API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED"}:
-                message += " The key's application restriction is blocking the Render backend; remove the restriction for testing or allow the backend's static outbound IP."
-            elif reason == "BILLING_DISABLED":
-                message += " Attach an active billing account to the Google Cloud project that owns this API key."
-            if service:
-                message += f" Google service: {service}."
-            if reason:
-                message += f" Google reason: {reason}."
-            if detail:
-                message += f" Provider detail: {detail}"
-            raise GoogleVisionProviderError(message) from exc
-        except (httpx.HTTPError, ValueError) as exc:
+        # Vision accepts batches of up to 16 image annotations; smaller batches keep requests bounded.
+        for offset in range(0, len(page_images), VISION_BATCH_SIZE):
+            batch = page_images[offset : offset + VISION_BATCH_SIZE]
+            requests = [
+                self._request_for_image(image, "DOCUMENT_TEXT_DETECTION", language)
+                for _, image in batch
+            ]
+            extracted = await self._annotate(requests)
+            for (page_index, _), text in zip(batch, extracted, strict=True):
+                page_results[page_index] = text
+
+        pages = [
+            f"--- Page {index + 1} ---\n{value}" if len(page_results) > 1 else (value or "")
+            for index, value in enumerate(page_results)
+            if value
+        ]
+        result = _clean_text("\n\n".join(pages))
+        if not result:
             raise GoogleVisionProviderError(
-                "Could not reach Google Cloud Vision. Check the backend network and provider status."
-            ) from exc
+                "No readable text was found in the PDF. Try a sharper scan or upload individual page images."
+            )
+        return result[:100000]
