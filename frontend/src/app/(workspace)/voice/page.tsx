@@ -777,15 +777,11 @@ export default function VoicePage() {
         </select>
         <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
         <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open this newspaper in the AI News Desk (filters ads)</button>
-        <label className="form-label" htmlFor="news-chat-response-language" style={{marginTop:12}}>Answer language</label>
+        <label className="form-label" htmlFor="news-chat-response-language" style={{marginTop:12}}>Answer language for typed questions</label>
         <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
           {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
         </select>
-        <label style={{display:"flex",alignItems:"center",gap:8,marginTop:12,fontSize:12}}>
-          <input type="checkbox" checked={voiceChatEnabled} onChange={(event)=>setVoiceChatEnabled(event.target.checked)} disabled={chatBusy||!selectedDocument}/>
-          Send my next voice recording directly as a newspaper question
-        </label>
-        <small className="field-help">When enabled, the next microphone transcript is sent to the selected newspaper automatically. You can review it in the transcript box and conversation.</small>
+        <small className="field-help">Voice questions are auto-detected. BharatVoice replies in the detected spoken language when the conversational model supports it; typed questions use the language selected here.</small>
         {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
           {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
             <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
@@ -800,7 +796,7 @@ export default function VoicePage() {
                 </div>)}
               </div> : null;
             })()}
-            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content)} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith(chatResponseLanguage.toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
+            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content,message.responseLanguage ?? chatResponseLanguage.toLowerCase().split("-",1)[0])} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith((message.responseLanguage ?? chatResponseLanguage).toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
           </div>)}
         </div>}
         <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
@@ -808,16 +804,20 @@ export default function VoicePage() {
         </div>
         <label className="form-label" htmlFor="news-chat-question">Ask about the article</label>
         <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
-        <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10 }}>
-          <button type="button" className="btn btn-secondary" disabled={!transcript.trim()||chatBusy} onClick={()=>{setChatQuestion(transcript);setChatError("");}}>Use voice transcript</button>
-          <div style={{ display:"flex", gap:8 }}>
+        <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10, flexWrap:"wrap" }}>
+          <button type="button" className="btn btn-secondary" onClick={()=>void startChatRecording()} disabled={chatBusy||transcribing||(!chatMicListening&&listening)||!selectedDocument}>
+            {chatMicListening?<><MicOff size={15}/> Stop voice question</>:<><Mic size={15}/> Ask by voice</>}
+          </button>
+          <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+            {transcript.trim() && <button type="button" className="btn btn-secondary" disabled={chatBusy} onClick={()=>{setChatQuestion(transcript);setChatError("");}}>Use latest transcript</button>}
             {chatMessages.length>0 && <button type="button" className="btn btn-secondary" onClick={()=>{setChatMessages([]);setChatAudioUrl("");setChatError("");}} disabled={chatBusy}>New chat</button>}
             <button type="button" className="btn btn-primary" onClick={()=>void askNewspaper()} disabled={chatBusy||!selectedDocument||!chatQuestion.trim()||!CHAT_RESPONSE_LANGUAGES.has(chatResponseLanguage.toLowerCase().split("-",1)[0])}>
               {chatBusy?"Thinking…":"Ask BharatVoice"}
             </button>
           </div>
         </div>
-        {!CHAT_RESPONSE_LANGUAGES.has(language.toLowerCase().split("-",1)[0]) && <small className="field-help">Select a supported answer language in the spoken-language control above.</small>}
+        {chatMicListening && <div className="alert alert-info voice-feedback" role="status">Listening for your newspaper question. Speak in your preferred language, then tap Stop voice question. Saaras will detect the language, BharatVoice will answer in that language and generate spoken audio.</div>}
+        {chatDetectedLanguage && <small className="field-help">Last detected chat language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(chatDetectedLanguage.toLowerCase().split("-")[0]))?.name ?? chatDetectedLanguage}</small>}
         {chatModel && <div className="voice-provider" style={{ marginTop:10 }}><CheckCircle2 size={14}/> Assistant model: {chatModel}</div>}
         {chatAudioUrl && <div className="voice-audio-player" style={{ marginTop:10 }}><AudioLines size={17}/><div><strong>Assistant answer audio</strong><audio ref={chatAudioRef} controls preload="auto" src={chatAudioUrl} style={{ width:"100%" }}>Your browser does not support audio playback.</audio></div></div>}
         {chatError && <div className="alert alert-danger voice-feedback" role="alert" style={{ marginTop:10 }}>{chatError}</div>}
@@ -825,7 +825,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for transcription or translation into English. A browser speech-recognition fallback is also available. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation into your selected target language. A browser speech-recognition fallback is also available. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
