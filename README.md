@@ -6,9 +6,9 @@
 
 1. Upload a newspaper, poster, signboard or photo.
 2. Choose the OCR task: dense document text or scene text.
-3. Run the AI News Desk to identify genuine stories and filter advertisements/page clutter.
-4. Select a story, inspect its source excerpts, then translate it if needed.
-5. Listen to a short editorial narration or the clean article using server-generated speech where supported.
+3. After OCR finishes, the AI News Desk automatically separates genuine stories, advertisements and page clutter.
+4. Read short story briefs in your preferred language; inspect the separate ad directory and translate any full advertisement on demand.
+5. Listen to a selected news narration, full article or translated ad using server-generated speech where supported.
 
 > **Accuracy note:** OCR and machine translation can make mistakes. No system can guarantee zero errors on every photograph, print style, dialect or language. Verify people, place names, dates, numbers, prices and other important facts against the source before sharing or acting on the result.
 
@@ -79,18 +79,22 @@ The Voice Edition includes document-grounded, multi-turn Q&A powered by **Sarvam
 
 The first retrieval implementation is **BM25 keyword retrieval**, not a vector embedding or semantic-search system. It works best when the question shares useful terms with the newspaper text. It does not search the live web, other documents, or external news sources, and it cannot guarantee that OCR itself was correct. Citations identify retrieved OCR excerpts, not independently verified facts. Q&A responses are enabled for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi. Language-specific speech availability is a separate capability.
 
-## AI News Desk: stories, not the whole printed page
+## AI News Desk: news stories and advertisements
 
-The Reader has an explicit **Find the news & skip ads** action. It sends the completed OCR text to a two-stage editorial LLM pipeline:
+When a document's OCR status becomes `completed`, the Reader automatically calls the authenticated `POST /ai/extract-news` endpoint. The endpoint invokes Sarvam `sarvam-105b` with JSON mode and runs a two-stage editorial workflow:
 
-1. **Segment-level editorial pass:** the model identifies candidate news stories and is instructed to exclude advertisements, sponsored content, advertorials, classifieds, recruitment/property/product offers, promotions, weather widgets, stock tickers, schedules, mastheads, page furniture and unrelated captions.
-2. **Evidence check:** a candidate is kept only if the model supplies at least one quote that can be found in the original OCR segment after Unicode and whitespace normalization. Candidates without verifiable source text are discarded.
-3. **Story consolidation:** a second LLM pass removes duplicates and joins fragments only when they clearly refer to the same event. It returns a headline, section, clean article text, a short summary, key points, entities, page references and a spoken narration.
-4. **Story-first Reader:** the UI presents story cards and narrates the selected editorial brief by default. The raw OCR—including ads and clutter—remains available in a collapsed source-review section. Users can inspect evidence excerpts before relying on a story.
+1. **Segment-level classification:** each OCR segment is analysed for both genuine news stories and advertisements. The model is explicitly instructed not to mix the two.
+2. **News extraction:** stories receive a headline, section, cleaned article text, short summary, spoken narration, key points, names, places, dates and figures.
+3. **Ad extraction:** advertisements remain in a separate directory. Each ad receives a type, advertiser/company name when visible, product/service, offer, a one-sentence description, OCR-visible phone/email/website/address fields and a source excerpt. Contact fields, advertiser names, offers and product/service strings are only retained when their text can be matched against the OCR source. An email domain is not automatically treated as a separately printed website.
+4. **Story consolidation:** a second LLM pass removes duplicate story candidates and joins fragments only when they clearly refer to the same event. Advertisements are not converted into stories.
+5. **Preferred-language brief:** the headline, short summary, key points and narration are translated into the user's saved preferred language and cached with the document. The original source text remains available. Full story translations and full advertisement translations are requested separately by the user.
+6. **Story-first Reader:** the Reader displays news cards, then a separate advertisement count and concise ad directory. Each ad can be translated and read aloud individually. The raw OCR, including all page text, remains available in a collapsed source-review section.
 
-The extraction is deliberately user-triggered because it uses multiple model calls and may consume Sarvam credits. One pass is capped at eight text segments (up to nine model calls: one per segment plus consolidation). The result is cached against the uploaded document; reopening the Reader does not repeat the model calls. Users can explicitly rerun the editorial pass, which makes fresh calls.
+A story or ad candidate must contain a quotation that appears in its original OCR segment after Unicode and whitespace normalization. Contact details are checked separately against OCR. These checks prevent unsupported fields from being displayed, but they cannot prove that OCR itself is correct or that the advertisement/story is legitimate.
 
-This is an LLM editorial filter, not a perfect ad blocker or a trained news-classification model. It can mistakenly exclude small stories or retain advertorial-like content. A story's displayed quotes are checked against OCR, but that does not prove the OCR is correct or independently verify the reporting. Always review the source excerpts; test with varied newspaper layouts and maintain a labelled editorial benchmark.
+The extraction and preferred-language brief are cached in the document's `news_stories` JSON field. The pipeline is capped at eight text segments to control provider cost; one pass uses up to one model call per segment plus one story-consolidation call and, when needed, one preferred-language translation call. Reopening a document reuses the cache. Explicitly rerunning the editorial analysis makes new model calls. Older story-only caches are invalidated by the current schema version so advertisements are extracted too.
+
+This is an LLM editorial assistant, not a perfect ad detector or a trained news-verification system. It can miss small stories, misclassify advertorials, split columns incorrectly or misunderstand damaged OCR. An OCR-matched quotation is traceability to the scanned text, not independent verification of the publication's claims. Always check important names, dates, numbers and contact details against the original page. Build a manually labelled evaluation set before claiming accuracy or completeness.
 
 ## More useful newspaper briefs
 
@@ -200,7 +204,7 @@ From `backend/`:
 
     python -m pytest -q tests
 
-The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations, multi-pass news summarization, ad-candidate rejection and source-quote verification in the AI News Desk.
+The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations, multi-pass news summarization, story/ad separation, source-quote verification, and advertiser/contact-detail verification.
 
 Passing unit tests verifies the code paths and mocked provider responses. It does **not** certify real-world OCR accuracy, semantic-retrieval recall, factual completeness of every generated brief, or answer quality on every newspaper, camera, font or language. That requires a benchmark set of real images with human-transcribed ground truth and metrics such as character error rate (CER) and word error rate (WER).
 
