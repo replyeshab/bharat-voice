@@ -1,4 +1,3 @@
-import asyncio
 import re
 
 import fitz
@@ -17,10 +16,8 @@ from app.models.entities import Document, Job, User, ProcessingStatus
 from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.file_validation import inspect_file
 from app.services.storage import get_storage
-from app.services.ocr import TESSERACT_LANG, available_ocr_languages, required_ocr_packs, extract_text
-from app.services.sarvam import LANGUAGE_CODES, SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.google_vision import (
-    GOOGLE_SCENE_LANGUAGES,
+    GOOGLE_VISION_LANGUAGES,
     GoogleVisionClient,
     GoogleVisionNotConfigured,
     GoogleVisionProviderError,
@@ -44,7 +41,7 @@ async def upload_document(
     file: UploadFile = File(...),
     source_language: str = Form(default="en"),
     paid_ocr_consent: bool = Form(default=False),
-    ocr_mode: str = Form(default="local"),
+    ocr_mode: str = Form(default="document"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -62,45 +59,46 @@ async def upload_document(
             return _document_response(existing)
 
     filename = PurePath(file.filename or "upload").name[:255]
-    if ocr_mode not in {"local", "enhanced", "scene"}:
-        raise HTTPException(422, "OCR mode must be 'local', 'enhanced' or 'scene'.")
+    if ocr_mode not in {"document", "scene"}:
+        raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
 
-    use_google_scene = ocr_mode == "scene"
-    if use_google_scene:
+    if source_language not in GOOGLE_VISION_LANGUAGES:
+        raise HTTPException(
+            422,
+            "Google Cloud Vision does not list this language for the current OCR workflow. "
+            "Choose a supported language or select a different source-language code.",
+        )
+    if ocr_mode == "scene":
         if file.content_type not in {"image/png", "image/jpeg", "image/webp"}:
-            raise HTTPException(422, "Scene-text OCR accepts image files only. Use Enhanced Document OCR for PDFs.")
-        if source_language not in GOOGLE_SCENE_LANGUAGES:
-            raise HTTPException(422, "Scene-text OCR is not enabled for this language. Choose Document OCR instead.")
-        if not settings.google_vision_ready:
-            raise HTTPException(503, "Scene-text OCR requires GOOGLE_CLOUD_VISION_API_KEY on the backend.")
-        if not paid_ocr_consent:
-            raise HTTPException(400, "Confirm that Google Cloud Vision may process this image and consume paid API quota.")
+            raise HTTPException(
+                422,
+                "Scene OCR accepts image files only. Use Document OCR for PDFs.",
+            )
+    if ocr_mode == "document" and file.content_type not in {
+        "application/pdf", "image/png", "image/jpeg", "image/webp"
+    }:
+        raise HTTPException(422, "Document OCR accepts PDF, PNG, JPEG or WEBP files.")
 
-    # Santali has no local Tesseract route in this project; it always uses Vision.
-    use_sarvam_vision = source_language == "sat" or ocr_mode == "enhanced"
-    if use_sarvam_vision:
-        if source_language not in LANGUAGE_CODES:
-            raise HTTPException(422, "Enhanced OCR is not supported for this source language.")
-        if not settings.sarvam_ready:
-            raise HTTPException(503, "Enhanced OCR requires SARVAM_API_KEY on the backend.")
-        if not paid_ocr_consent:
-            raise HTTPException(400, "Confirm that enhanced OCR may use Sarvam Document AI credits before uploading.")
-    elif not use_google_scene:
-        if source_language not in TESSERACT_LANG:
-            raise HTTPException(422, "Local OCR is not configured for this source language")
-        missing = required_ocr_packs(source_language) - available_ocr_languages()
-        if missing:
-            raise HTTPException(422, "OCR script packs missing: " + ", ".join(sorted(missing)))
+    if not settings.google_vision_ready:
+        raise HTTPException(
+            503,
+            "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
+        )
+    if not paid_ocr_consent:
+        raise HTTPException(
+            400,
+            "Confirm that Google Cloud Vision may process this file and consume paid API quota.",
+        )
 
     data = await file.read(settings.max_upload_bytes + 1)
     suffix = inspect_file(filename, file.content_type, data)
-    if use_sarvam_vision and file.content_type == "application/pdf":
+    if file.content_type == "application/pdf":
         try:
             with fitz.open(stream=data, filetype="pdf") as pdf:
-                if pdf.page_count > 20:
+                if pdf.page_count > 30:
                     raise HTTPException(
                         413,
-                        "Sarvam Vision Parse accepts up to 20 pages per request. Split this PDF into smaller files.",
+                        "Google Vision document OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
                     )
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
@@ -138,22 +136,18 @@ async def upload_document(
     # before production or large-document traffic.
     try:
         content = await storage.get(key)
-        if use_google_scene:
-            extracted = await GoogleVisionClient().extract_scene_text(
+        vision = GoogleVisionClient()
+        if ocr_mode == "scene":
+            extracted = await vision.extract_scene_text(
                 content,
                 document.content_type,
-                document.source_language,
-            )
-        elif use_sarvam_vision:
-            extracted = await SarvamClient().parse_document(
-                document.original_filename,
-                document.content_type,
-                content,
                 document.source_language,
             )
         else:
-            extracted = await asyncio.to_thread(
-                extract_text, content, document.content_type, document.source_language
+            extracted = await vision.extract_document_text(
+                content,
+                document.content_type,
+                document.source_language,
             )
         if not extracted.strip():
             raise ValueError("No readable text found. Try a sharper scan or a searchable PDF.")
@@ -164,12 +158,7 @@ async def upload_document(
         job.error_message = None
     except (GoogleVisionNotConfigured, GoogleVisionProviderError) as exc:
         document.status = ProcessingStatus.failed
-        document.error_message = str(exc)[:500] or "Google scene-text OCR failed"
-        job.status = ProcessingStatus.failed
-        job.error_message = document.error_message
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        document.status = ProcessingStatus.failed
-        document.error_message = str(exc)[:500] or "Sarvam document OCR failed"
+        document.error_message = str(exc)[:500] or "Google Cloud Vision OCR failed"
         job.status = ProcessingStatus.failed
         job.error_message = document.error_message
     except Exception as exc:
