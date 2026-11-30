@@ -381,11 +381,11 @@ class SarvamClient:
                 if lines:
                     page_num = page.get("page_num", page_index + 1)
                     page_parts.append(
-                        "\\n\\n".join(lines) if len(pages) == 1
-                        else f"--- Page {page_num} ---\\n" + "\\n\\n".join(lines)
+                        "\n\n".join(lines) if len(pages) == 1
+                        else f"--- Page {page_num} ---\n" + "\n\n".join(lines)
                     )
 
-        result = "\\n\\n".join(page_parts).strip()
+        result = "\n\n".join(page_parts).strip()
         if not result:
             raise SarvamProviderError(
                 "Sarvam Document AI completed but returned no readable text blocks."
