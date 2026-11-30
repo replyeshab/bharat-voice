@@ -73,9 +73,9 @@ export type LanguageCapability = {
   status: string;
   provider: string | null;
   note?: string;
-  quality?: "validated" | "experimental" | "research";
-  modes?: Array<"local" | "enhanced" | "scene">;
-  supported_modes?: Array<"local" | "enhanced" | "scene">;
+  quality?: "supported" | "mapped" | "validated" | "experimental" | "research";
+  modes?: Array<"document" | "scene">;
+  supported_modes?: Array<"document" | "scene">;
 };
 export type LanguageRecord = {
   code: string;
