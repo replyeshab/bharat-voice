@@ -17,25 +17,24 @@ const ENGLISH_DIGIT_NAMES: Record<string, string> = {
  */
 export function spellOutForSpeech(text: string, locale: string): string {
   const language = locale.toLowerCase().split("-")[0];
-  const trimmed = text.trim();
-  if (!trimmed) return "";
+  const words = text.trim().split(/\\s+/).filter(Boolean);
+  if (!words.length) return "";
 
   if (language === "en") {
-    const words: string[] = [];
-    for (const character of trimmed) {
-      if (/^[a-z]$/i.test(character)) {
-        words.push(ENGLISH_LETTER_NAMES[character.toLowerCase()]);
-      } else if (/^\d$/.test(character)) {
-        words.push(ENGLISH_DIGIT_NAMES[character]);
-      } else if (/^\s$/.test(character)) {
-        words.push("pause");
-      } else if (/[.,;:!?]/.test(character)) {
-        words.push("pause");
-      } else {
-        words.push(character);
-      }
-    }
-    return words.filter(Boolean).join(", ").replace(/(?:, pause){2,}/g, ", pause");
+    return words
+      .map(word => Array.from(word)
+        .map(character => {
+          if (/^[a-z]$/i.test(character)) {
+            return ENGLISH_LETTER_NAMES[character.toLowerCase()];
+          }
+          if (/^\\d$/.test(character)) return ENGLISH_DIGIT_NAMES[character];
+          if (/[.,;:!?]/.test(character)) return "";
+          return character;
+        })
+        .filter(Boolean)
+        .join(", "))
+      .filter(Boolean)
+      .join(". ");
   }
 
   type SegmenterLike = new (
@@ -43,13 +42,13 @@ export function spellOutForSpeech(text: string, locale: string): string {
     options: { granularity: "grapheme" }
   ) => { segment: (value: string) => Iterable<{ segment: string }> };
   const Segmenter = (Intl as unknown as { Segmenter?: SegmenterLike }).Segmenter;
-  const clusters = Segmenter
-    ? Array.from(new Segmenter(locale, { granularity: "grapheme" }).segment(trimmed), item => item.segment)
-    : Array.from(trimmed);
-
-  return clusters
-    .map(cluster => /^\s+$/.test(cluster) ? "pause" : cluster)
+  return words
+    .map(word => {
+      const clusters = Segmenter
+        ? Array.from(new Segmenter(locale, { granularity: "grapheme" }).segment(word), item => item.segment)
+        : Array.from(word);
+      return clusters.join(", ");
+    })
     .filter(Boolean)
-    .join(", ")
-    .replace(/(?:, pause){2,}/g, ", pause");
+    .join(". ");
 }
