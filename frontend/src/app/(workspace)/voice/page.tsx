@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { ApiError, api, apiBlob } from "@/lib/api";
@@ -55,6 +56,8 @@ export default function VoicePage() {
   const [notice, setNotice] = useState("");
   const [provider, setProvider] = useState("");
   const [audioUrl, setAudioUrl] = useState("");
+  const [recognizedCommand, setRecognizedCommand] = useState<{ label: string; href: string } | null>(null);
+  const router = useRouter();
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -74,6 +77,26 @@ export default function VoicePage() {
     };
   }, [audioUrl]);
 
+  function matchVoiceCommand(value: string): { label: string; href: string } | null {
+    const normalized = value
+      .toLowerCase()
+      .replace(/[.,!?]/g, " ")
+      .replace(/\\s+/g, " ")
+      .trim();
+
+    const commands: Array<{ pattern: RegExp; label: string; href: string }> = [
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to|take me to) (?:the )?(?:dashboard|home|overview)$/, label: "Open dashboard", href: "/dashboard" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:scan (?:a )?newspaper|start (?:a )?scan|open scan|upload (?:a )?newspaper)$/, label: "Scan a newspaper", href: "/scan" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?(?:reader|translation reader|translator)$/, label: "Open translation reader", href: "/reader" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?(?:languages|language library)$/, label: "Open language library", href: "/languages" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?history$/, label: "Open history", href: "/history" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?settings$/, label: "Open settings", href: "/settings" },
+      { pattern: /^(?:(?:hey )?bharat voice )?(?:please )?(?:open|go to|show|navigate to) (?:the )?voice assistant$/, label: "Open voice assistant", href: "/voice" },
+    ];
+    const match = commands.find((command) => command.pattern.test(normalized));
+    return match ? { label: match.label, href: match.href } : null;
+  }
+
   async function transcribeRecording(blob: Blob, mimeType: string) {
     if (!blob.size) {
       setError("No audio was captured. Check microphone permission and try again.");
@@ -91,9 +114,21 @@ export default function VoicePage() {
       const result = await api<SpeechResult>("/ai/speech-to-text", { method: "POST", body: form });
       setTranscript(result.transcript);
       setProvider(result.provider || "Sarvam Saaras v4");
-      setNotice(result.transcript.trim() ? "Transcription complete. You can edit the text before listening." : "No speech was detected. Try a clearer or slightly longer recording.");
+      const command = matchVoiceCommand(result.transcript);
+      setRecognizedCommand(command);
+      setNotice(command
+        ? `Command understood: ${command.label}. Select Run command to continue.`
+        : result.transcript.trim()
+          ? "Transcription complete. You can edit the text before listening."
+          : "No speech was detected. Try a clearer or slightly longer recording.");
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 503) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setError("Your session has expired. Sign in again, then retry the microphone.");
+      } else if (caught instanceof ApiError && caught.status === 404) {
+        setError("The deployed backend does not expose the speech endpoint yet. Confirm the latest backend deployment is Live.");
+      } else if (caught instanceof ApiError && caught.status === 413) {
+        setError("The recording exceeded the upload limit. Please record a shorter clip.");
+      } else if (caught instanceof ApiError && caught.status === 503) {
         setError("Speech recognition is not configured on the backend. Check that SARVAM_API_KEY is set in Render.");
       } else {
         setError(caught instanceof Error ? caught.message : "Speech recognition failed. Please try again.");
@@ -109,6 +144,7 @@ export default function VoicePage() {
     setNotice("");
     setProvider("");
     setAudioUrl("");
+    setRecognizedCommand(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError("This browser cannot record microphone audio. Open Bharat Voice in the latest Chrome or Edge over HTTPS.");
       return;
@@ -144,7 +180,7 @@ export default function VoicePage() {
       setNotice("Listening… Speak clearly. This recording will stop automatically after 28 seconds.");
       timerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
-      }, 28_000);
+      }, 25_000);
     } catch (caught) {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -198,6 +234,7 @@ export default function VoicePage() {
   function clearTranscript() {
     setTranscript("");
     setAudioUrl("");
+    setRecognizedCommand(null);
     setError("");
     setNotice("");
     setProvider("");
@@ -211,7 +248,7 @@ export default function VoicePage() {
       <PageTitle
         eyebrow="SPEAK & LISTEN"
         title="Your voice is a way in."
-        subtitle="Record a short question, turn it into text, then listen to the transcript in a supported voice."
+        subtitle="Speak naturally to create a transcript, or say a simple command such as “open dashboard” or “scan a newspaper” to move around your workspace."
         action={<StatusPill tone="info">Sarvam Saaras v4 · Bulbul v3</StatusPill>}
       />
 
@@ -234,7 +271,7 @@ export default function VoicePage() {
             ? "Speak naturally. Tap the microphone again to finish early."
             : transcribing
               ? "Your recording is being transcribed securely through your configured speech provider."
-              : "Tap the microphone to record up to 28 seconds. You can edit the transcript before using text-to-speech."}
+              : "Tap the microphone to record up to 25 seconds. You can edit the transcript, run a navigation command, or listen with text-to-speech."}
         </p>
 
         <div className="voice-language-control">
@@ -259,6 +296,22 @@ export default function VoicePage() {
           rows={5}
         />
 
+        {recognizedCommand && (
+          <div className="voice-command-detected" role="status">
+            <div>
+              <strong>Voice command detected</strong>
+              <span>{recognizedCommand.label}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => router.push(recognizedCommand.href)}
+            >
+              Run command
+            </button>
+          </div>
+        )}
+
         <div className="voice-action-row">
           <button className="btn btn-secondary" onClick={clearTranscript} disabled={listening || transcribing || (!transcript && !audioUrl)}>Clear</button>
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
@@ -274,7 +327,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips are sent to your configured Sarvam API for transcription. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to your configured Sarvam API for transcription. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
