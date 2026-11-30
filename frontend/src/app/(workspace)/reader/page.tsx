@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeftRight, Copy, Languages, LoaderCircle, ScanText, Square, Volume2 } from "lucide-react";
+import { ArrowLeftRight, Copy, Languages, LoaderCircle, ScanText, Sparkles, Square, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { api, apiBlob } from "@/lib/api";
 import { languageOptions, isTranslationReady } from "@/lib/languages";
@@ -19,6 +19,8 @@ function ReaderContent() {
   useEffect(()=>{if(user?.preferred_language && user.preferred_language !== source)setTarget(user.preferred_language)},[user?.preferred_language,source]);
   const [translated,setTranslated]=useState("");
   const [summary,setSummary]=useState("");
+  const [summaryMethod,setSummaryMethod]=useState("");
+  const [summaryBusy,setSummaryBusy]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [speaking,setSpeaking]=useState(false);
@@ -66,22 +68,25 @@ function ReaderContent() {
       });
       setTranslated(result.translated_text);
       setAudioUrl("");setAudioKey("");setSpeaking(false);
-      setSummary("");
-      // Summary is optional and has a separate 12,000-character API limit.
-      // A summary error must never hide a successful newspaper translation.
-      if (result.translated_text.length <= 12000) {
-        try {
-          const sum=await api<{summary:string}>("/ai/summarize",{
-            method:"POST",body:JSON.stringify({text:result.translated_text,max_sentences:3}),
-          });
-          setSummary(sum.summary);
-        } catch {
-          setSummary("");
-        }
-      }
+      setSummary("");setSummaryMethod("");
     } catch(e) {
       setError(e instanceof Error?e.message:"Translation could not be completed");
     } finally {setBusy(false)}
+  }
+
+  async function summarize(){
+    if(!sourceText.trim()){setError("Extract or paste the newspaper text before creating a news brief.");return;}
+    setError("");setSummary("");setSummaryMethod("");setSummaryBusy(true);
+    try{
+      const result=await api<{summary:string;method:string;is_extractive:boolean}>("/ai/summarize",{
+        method:"POST",
+        body:JSON.stringify({text:sourceText,max_sentences:3,output_language:source}),
+      });
+      setSummary(result.summary);
+      setSummaryMethod(result.method);
+    }catch(e){
+      setError(e instanceof Error?e.message:"The news brief could not be generated.");
+    }finally{setSummaryBusy(false);}
   }
 
   async function speak(text: string, language: string){
@@ -179,8 +184,8 @@ function ReaderContent() {
     <div className="reader-columns">
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Original text</strong><br/><small>Editable OCR output · Review before translating</small></div><StatusPill tone={sourceText?"success":"neutral"}>{sourceText?"Text ready":"Awaiting text"}</StatusPill></div>
-        <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>{setSourceText(e.target.value);audioRef.current?.pause();setAudioUrl("");setAudioKey("");setSpeaking(false);}}/>
-        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>void speak(sourceText,source)} disabled={!sourceText||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Read original aloud"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
+        <textarea aria-label="Original newspaper text" className="reader-content field" style={{border:0,borderRadius:0,resize:"vertical",minHeight:300}} placeholder={documentId?"OCR text will appear here after processing…":"Paste extracted newspaper text here, or upload a newspaper from Scan."} value={sourceText} onChange={e=>{setSourceText(e.target.value);setSummary("");setSummaryMethod("");audioRef.current?.pause();setAudioUrl("");setAudioKey("");setSpeaking(false);}}/>
+        <div className="reader-actions"><button className="reader-action" onClick={()=>copy(sourceText)} disabled={!sourceText}><Copy size={13}/> Copy text</button><button className="reader-action" onClick={()=>void summarize()} disabled={!sourceText||summaryBusy}><Sparkles size={13}/>{summaryBusy?"Building brief…":"Create news brief"}</button><button className="reader-action" onClick={()=>void speak(sourceText,source)} disabled={!sourceText||audioLoading}><Volume2 size={13}/>{audioLoading?"Preparing…":speaking?"Stop audio":playbackMode==="spell"?"Spell original":"Read original aloud"}</button><button className="reader-action" onClick={()=>setSourceText("")} disabled={!sourceText}><Square size={12}/> Clear</button></div>
       </section>
       <section className="card reader-panel">
         <div className="reader-panel-head"><div><strong>Translated text</strong><br/><small>{languageOptions.find(l=>l.code===target)?.native} · {languageOptions.find(l=>l.code===target)?.name}</small></div><StatusPill tone={translated?"success":"warning"}>{translated?"Translation ready":"Not translated"}</StatusPill></div>
@@ -193,7 +198,7 @@ function ReaderContent() {
       <audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={()=>setSpeaking(true)} onPause={()=>setSpeaking(false)} onEnded={()=>setSpeaking(false)} onError={()=>{setSpeaking(false);setError("The generated audio could not be decoded by this browser. Try generating it again.");}} style={{width:"100%"}}>Your browser does not support audio playback.</audio>
     </div>}
     {translated && <div className="field-help" style={{marginTop:12}}>Machine translation can miss context, dialect and named entities. Review names, places and numbers against the source before sharing or acting on the information.</div>}
-    {summary && <section className="card" style={{padding:18,marginTop:14}}><div className="section-head"><div><h2>News summary</h2><p>AI-generated summary; verify names, dates, numbers and claims against the original text.</p></div><StatusPill tone="info">Sarvam LLM</StatusPill></div><p style={{fontSize:12,lineHeight:1.8,margin:0}}>{summary}</p></section>}
+    {summary && <section className="card" style={{padding:18,marginTop:14}}><div className="section-head"><div><h2>News brief</h2><p>Key facts, people, places, numbers and what remains unclear. Check every detail against the original.</p></div><StatusPill tone={summaryMethod.startsWith("extractive")?"warning":"success"}>{summaryMethod.startsWith("extractive")?"Extractive fallback":"AI news analysis"}</StatusPill></div><div style={{fontSize:13,lineHeight:1.85,whiteSpace:"pre-wrap"}}>{summary}</div></section>}
   </>;
 }
 
