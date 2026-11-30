@@ -167,8 +167,11 @@ async def summarize(payload: SummarizeRequest, user: User = Depends(get_current_
 async def speech_to_text(
     file: UploadFile = File(...),
     language_code: str = Form(default="unknown"),
+    mode: str = Form(default="transcribe"),
     user: User = Depends(get_current_user),
 ):
+    if mode not in {"transcribe", "translate"}:
+        raise HTTPException(422, "mode must be 'transcribe' or 'translate'")
     data = await file.read(15 * 1024 * 1024 + 1)
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
@@ -187,6 +190,7 @@ async def speech_to_text(
             file.content_type or "application/octet-stream",
             data,
             normalized_language,
+            mode,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         raise _provider_http_error(exc) from exc
