@@ -170,13 +170,17 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
         expires_at=now + timedelta(minutes=PASSWORD_RESET_MINUTES),
     )
     db.add(token_record)
-    await db.flush()
+    # Persist the request before network delivery so repeated failed email attempts
+    # still count toward the per-account hourly limit.
+    await db.commit()
 
-    reset_url = f"{settings.frontend_url.rstrip('/')}/reset-password?token={quote(raw_token, safe='')}"
+    # URL fragments are not included in HTTP requests, proxy logs or referrer headers.
+    reset_url = f"{settings.frontend_url.rstrip('/')}/reset-password#token={quote(raw_token, safe='')}"
     try:
         await send_password_reset_email(user.email, user.full_name, reset_url)
     except HTTPException as exc:
-        await db.rollback()
+        token_record.used_at = now
+        await db.commit()
         # Do not distinguish a provider delivery failure for a registered address
         # from the normal response for an unknown address.
         logger.warning(
@@ -185,7 +189,6 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
         )
         return {"message": GENERIC_RESET_MESSAGE}
 
-    await db.commit()
     return {"message": GENERIC_RESET_MESSAGE}
 
 
