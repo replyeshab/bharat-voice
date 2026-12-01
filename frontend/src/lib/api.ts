@@ -86,6 +86,11 @@ export type LanguageCapability = {
   quality?: "supported" | "mapped" | "validated" | "experimental" | "research";
   modes?: Array<"document" | "scene">;
   supported_modes?: Array<"document" | "scene">;
+  providers?: Record<string, {
+    supported: boolean;
+    configured: boolean;
+    modes: Array<"document" | "scene">;
+  }>;
 };
 export type LanguageRecord = {
   code: string;
