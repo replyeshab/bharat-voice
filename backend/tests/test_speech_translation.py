@@ -234,3 +234,54 @@ async def test_speech_translate_auto_detects_supported_tribal_languages(
     assert result["source_language"] == expected_source
     assert result["language_probability"] == 0.96
     assert result["auto_detected"] is True
+
+
+def test_speech_content_type_strips_media_recorder_codec_parameters(monkeypatch):
+    """Chromium's WebM codec parameter must not be sent as part of the MIME type."""
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"transcript": "hello", "language_code": "en-IN"}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, path, headers, data, files):
+            captured["mime_type"] = files["file"][2]
+            captured["filename"] = files["file"][0]
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.sarvam.httpx.AsyncClient", FakeClient)
+
+    async def run():
+        from app.services.sarvam import SarvamClient
+
+        # Instantiate without the config-dependent constructor; only the
+        # HTTP request plumbing is under test.
+        client = object.__new__(SarvamClient)
+        client.base_url = "https://api.sarvam.ai"
+        client.headers = {"api-subscription-key": "test-key"}
+        return await client.speech_to_text(
+            "recording.webm",
+            "audio/webm;codecs=opus",
+            b"fake-webm-audio",
+            "unknown",
+            "transcribe",
+        )
+
+    import asyncio
+    result = asyncio.run(run())
+    assert captured["mime_type"] == "audio/webm"
+    assert captured["filename"] == "recording.webm"
+    assert result["transcript"] == "hello"
