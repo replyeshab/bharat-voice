@@ -110,7 +110,8 @@ def _extract_transcript(result: Any) -> tuple[str, str]:
 
 class SraVaaniClient:
     def __init__(self, space_id: str | None = None) -> None:
-        self.space_id = (space_id or DEFAULT_SPACE_ID).strip()
+        self.space_id = (space_id or settings.sravaani_space_id or DEFAULT_SPACE_ID).strip()
+        self.token = settings.huggingface_token
         if not self.space_id:
             raise SraVaaniProviderError("SRAVAANI_SPACE_ID is empty.")
 
@@ -124,8 +125,12 @@ class SraVaaniClient:
             ) from exc
 
         try:
-            client = Client(space_id, verbose=False)
+            client = Client(space_id, token=settings.huggingface_token, verbose=False)
             api = client.view_api(print_info=False, return_format="dict")
+            if not isinstance(api, dict):
+                raise SraVaaniProviderError(
+                    "The public SraVaani demo did not expose its Gradio API description."
+                )
         except Exception as exc:
             raise SraVaaniProviderError(
                 "Could not connect to ARTPARK-IISc's public SraVaani demo. "
@@ -215,20 +220,26 @@ class SraVaaniClient:
         except OSError as exc:
             raise SraVaaniProviderError("Could not prepare the recording for SraVaani.") from exc
 
+        prediction_task = asyncio.create_task(
+            asyncio.to_thread(self._predict_remote, self.space_id, audio_path)
+        )
+        timed_out = False
         try:
-            result = await asyncio.wait_for(
-                asyncio.to_thread(self._predict_remote, self.space_id, audio_path),
-                timeout=210.0,
-            )
+            result = await asyncio.wait_for(asyncio.shield(prediction_task), timeout=240.0)
         except asyncio.TimeoutError as exc:
+            timed_out = True
+            prediction_task.add_done_callback(
+                lambda _task: Path(audio_path).unlink(missing_ok=True)
+            )
             raise SraVaaniProviderError(
                 "The SraVaani demo took too long to respond. It may be waking from sleep or handling a queue; try again."
             ) from exc
         finally:
-            try:
-                Path(audio_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            if not timed_out:
+                try:
+                    Path(audio_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         transcript, detected_language = _extract_transcript(result)
         if not transcript:
