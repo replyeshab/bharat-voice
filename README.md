@@ -41,7 +41,7 @@ The project only exposes languages listed in the Google Vision language map:
 - **Mapped:** Khasi is mapped to a general Latin recognition model. This is not a Khasi-finetuned recognizer and should be treated as lower-confidence.
 - **Not listed by Google in the OCR language table used by this project:** Gondi, Mundari, Garo, Kokborok, Santali and Bodo. Bharat Voice does not claim Google Vision OCR support for these languages.
 
-Selecting a related script or a language hint does not make an unsupported language model-supported. The five research languages—Gondi, Mundari, Khasi, Garo and Kokborok—remain an important roadmap area, but their language-specific OCR and translation need dedicated datasets, models and human evaluation.
+Selecting a related script or a language hint does not make an unsupported language model-supported. The five research languages—Gondi, Mundari, Khasi, Garo and Kokborok—remain an important roadmap area for OCR and translation. Speech recognition has a separate SraVaani route for Gondi, Garo and Kokborok; this does not imply OCR or translation support.
 
 ### Google Cloud configuration
 
@@ -116,9 +116,9 @@ BharatVoice has two speech workflows:
 ### 1. Bidirectional speech translation
 
 - Choose a spoken source language manually or use automatic language detection.
-- Choose **Automatic**, **Sarvam Saaras v4**, or **Google Gemini 3.8 Flash** as the speech-recognition engine. Automatic mode tries Saaras first and uses Gemini when Saaras fails or cannot identify the language, provided Google Vertex AI credentials are configured.
+- Choose **Automatic**, **Sarvam Saaras v4**, or **SraVaani 1.0 (ARTPARK-IISc)** as the speech-recognition engine. Automatic mode tries Saaras first and falls back to SraVaani when Saaras fails or cannot identify a language. An optional Google Gemini route remains available only when Vertex AI credentials are configured.
 - Choose a different destination language. The source and destination can be any pair exposed by Sarvam Translate, including **English ↔ Indian languages** and **Indian language ↔ Indian language** (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi).
-- BharatVoice can recognise the recording with Sarvam Saaras v4 or Google Gemini 3.8 Flash audio understanding, then translates the transcript with Sarvam Translate. Gemini transcription is an experimental general-audio-model route, not a dedicated Manipuri ASR benchmark; transcripts should be reviewed by a fluent speaker.
+- BharatVoice can recognise the recording with Sarvam Saaras v4 or the official ARTPARK-IISc SraVaani Space hosted on Hugging Face. SraVaani adds recognition for Gondi, Garo and Kokborok; the Space is a shared public demo, so it may sleep, queue or rate-limit requests. The 900 MB model is not downloaded onto the free Render backend. Recognized text is translated only when Sarvam Translate supports the detected source language and requested target.
 - The source transcript and translated output are shown separately. Identity translation is rejected.
 - Translation support does not imply speech-output support: playback uses Bulbul v3 for its 11 documented languages or an installed browser/device voice when available.
 
@@ -131,10 +131,10 @@ BharatVoice has two speech workflows:
 
 ### Speech providers and Northeast-language coverage
 
-- **Speech recognition:** Saaras v4 supports 22 Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. Google Gemini 3.8 Flash accepts audio input and its documented Gemini language coverage includes Meiteilon (Manipuri); this is a general audio-understanding/transcription route and needs speaker-based evaluation before being treated as dependable Manipuri ASR. Automatic mode tries Saaras first and falls back to Gemini only when Google credentials are configured and Saaras fails or cannot identify a language.
+- **Speech recognition:** Saaras v4 supports 22 scheduled Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. SraVaani 1.0, from ARTPARK-IISc / Project Vaani, lists Gondi, Garo, Kokborok, Bodo, Manipuri and Santali among its supported languages. BharatVoice calls the official public Hugging Face Space through the Gradio API; this uses shared third-party hosting and requires no Google Cloud credential or paid Render machine. The SraVaani checkpoint is MIT-licensed and about 900 MB, but the model repository requires users to accept its access conditions. Automatic mode falls back to SraVaani after Saaras fails or returns no language label.
 - **Text translation:** Sarvam Translate supports bidirectional translation across English and the 22 scheduled Indian languages, including Assamese, Manipuri, Bodo and Santali.
 - **Text-to-speech:** Bulbul v3 supports 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. When Bulbul does not support a language, BharatVoice tries Google Gemini 3.8 Flash TTS if configured; Google documents 132 TTS languages, including Assamese, Manipuri and Santali. Otherwise the app attempts an installed browser/device voice when available.
-- **Gondi, Mundari, Khasi, Garo and Kokborok** are not advertised as integrated speech/translation languages. They remain research targets requiring validated language-specific speech and translation systems, suitable datasets and human evaluation.
+- **Gondi, Garo and Kokborok** have experimental ASR through SraVaani; this is recognition only, not translation or TTS. **Mundari and Khasi** are not listed in the SraVaani 1.0 model card and have no validated speech route in this build. SraVaani publishes language-specific WER measurements that vary widely (for example, Garo 9.5, Manipuri 41.6, Santali 57.3 and Kokborok 68.2 on its reported test sets). A listed language is not a guarantee of usable accuracy; check transcripts with fluent speakers.
 - Speech recognition, translation and speech synthesis are separate capabilities. A language appearing in one capability does not imply support in the others.
 - Long text-to-speech passages are split into provider-sized chunks and merged into one WAV response. Audio controls are provided if browser autoplay is blocked.
 
@@ -150,8 +150,8 @@ Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits
 | Background infrastructure | Redis and ARQ; the current upload endpoint still runs OCR inline |
 | OCR | Google Cloud Vision REST API, PyMuPDF for searchable PDF text-layer extraction, Pillow for image normalization |
 | Translation | Sarvam Translate |
-| Speech recognition | Sarvam Saaras v4; optional Google Gemini 3.8 Flash |
-| Text-to-speech | Sarvam Bulbul v3; optional Google Gemini 3.8 Flash TTS |
+| Speech recognition | Sarvam Saaras v4; ARTPARK-IISc SraVaani via Hugging Face Space; optional Google Gemini |
+| Text-to-speech | Sarvam Bulbul v3; device/browser voice where available |
 | Hosting | Frontend on Vercel; backend on Render or another Python host |
 
 ## Run locally
@@ -184,6 +184,8 @@ Create a backend `.env` file:
     CORS_ORIGINS=http://localhost:3000
     ALLOWED_HOSTS=localhost,127.0.0.1
     GOOGLE_CLOUD_VISION_API_KEY=your_google_vision_key
+    SRAVAANI_SPACE_ID=ARTPARK-IISc/SraVaani-Multilingual-ASR
+    HUGGINGFACE_TOKEN=optional_free_huggingface_token
     GOOGLE_CLOUD_PROJECT_ID=your_google_cloud_project_id
     GOOGLE_CLOUD_LOCATION=global
     GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
@@ -195,7 +197,7 @@ Create a backend `.env` file:
     LOCAL_STORAGE_PATH=./var/uploads
     FRONTEND_URL=http://localhost:3000
 
-Never commit real keys. Use your backend host's secret/environment-variable store in deployment. For Gemini speech, enable the Gemini Enterprise Agent Platform / Vertex AI API, attach billing, grant the service account permission to invoke Vertex AI models (for example, Vertex AI User), and configure Application Default Credentials. On Render, upload the service-account JSON as a secret file and set `GOOGLE_APPLICATION_CREDENTIALS` to its mounted path. The existing `GOOGLE_CLOUD_VISION_API_KEY` is not a substitute for these OAuth credentials.
+Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional; it can be set as a secret if you have a free Hugging Face account token and need authenticated access to the public Space. The optional Google Gemini speech route is separate and requires Vertex AI OAuth credentials.
 
 Apply migrations and start the API:
 
@@ -243,7 +245,7 @@ The Reader's original text box is editable to make this correction step practica
 
 - Deploy the frontend from `frontend/` to Vercel.
 - Deploy the backend from `backend/` to Render or another Python host.
-- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and the existing speech services. To enable Gemini speech recognition and TTS, also configure `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_LOCATION=global`, and `GOOGLE_APPLICATION_CREDENTIALS` with a service-account secret file authorized for Vertex AI. The Gemini speech integration is optional; Sarvam-only operation remains supported.
+- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and Saaras speech. SraVaani uses the public hosted Space and requires no Google Cloud authentication. Optionally set `SRAVAANI_SPACE_ID` to override the default Space and `HUGGINGFACE_TOKEN` if you want authenticated Hugging Face access. The Google Gemini route is optional and not needed for the free SraVaani fallback.
 - The backend startup command runs Alembic migrations; ensure the new `0006_google_vision_ocr_mode` migration is applied.
 - Check `GET /health`, `GET /ready` and `GET /api/v1/languages` after deployment.
 
@@ -264,6 +266,10 @@ The Reader's original text box is editable to make this correction step practica
 - [Google Vision feature list](https://docs.cloud.google.com/vision/docs/features-list)
 - [Google Vision full-text annotations](https://docs.cloud.google.com/vision/docs/fulltext-annotations)
 - [Google Vision language support](https://docs.cloud.google.com/vision/docs/languages)
+- [SraVaani 1.0 model card (ARTPARK-IISc)](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
+- [Official SraVaani hosted demo](https://huggingface.co/spaces/ARTPARK-IISc/SraVaani-Multilingual-ASR)
+- [Hugging Face Spaces as API endpoints](https://huggingface.co/docs/hub/spaces-api-endpoints)
+- [Project Vaani SraVaani model overview](https://vaani.iisc.ac.in/models/sravaani)
 - [Gemini audio understanding](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/audio-understanding)
 - [Gemini 3.8 Flash audio model](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-flash)
 - [Gemini 3.8 Flash TTS languages and API](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview)
