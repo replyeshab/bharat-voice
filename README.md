@@ -198,6 +198,8 @@ Create a backend `.env` file:
     SARVAM_API_BASE_URL=https://api.sarvam.ai
     STORAGE_BACKEND=local
     LOCAL_STORAGE_PATH=./var/uploads
+    RESEND_API_KEY=re_your_resend_api_key
+    RESET_EMAIL_FROM=Bharat Voice <auth@your-verified-domain.com>
     FRONTEND_URL=http://localhost:3000
 
 Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional. Bodhan OCR and TTS are optional hosted APIs: the API key enables them, and usage beyond the limited ₹10 starter credit is metered. Google Gemini requires separate Vertex AI credentials; the default voice workflow does not depend on it.
@@ -248,16 +250,21 @@ The Reader's original text box is editable to make this correction step practica
 
 - Deploy the frontend from `frontend/` to Vercel.
 - Deploy the backend from `backend/` to Render or another Python host.
+- For password recovery, create a free Resend account, verify a domain you control in Resend, create an API key, then set `RESEND_API_KEY`, `RESET_EMAIL_FROM` (an address on that verified domain), and `FRONTEND_URL` (the actual public Vercel URL, or your custom frontend domain) in Render. The reset sender is not the Google Cloud Vision key. Resend's current Free plan allows 3,000 emails/month, 100/day and up to 3 verified domains; that is enough for a small hackathon demo, subject to its domain-verification requirements.
 - Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and Saaras/Bulbul. SraVaani uses the public hosted Space and requires no Google Cloud authentication. Bodhan OCR/TTS are optional: set `BODHAN_API_KEY` to enable them; starter credit is limited and subsequent requests are metered. Optionally set `SRAVAANI_SPACE_ID` and `HUGGINGFACE_TOKEN` for the hosted SraVaani route.
 - The backend startup command runs Alembic migrations; ensure the new `0006_google_vision_ocr_mode` migration is applied.
 - Check `GET /health`, `GET /ready` and `GET /api/v1/languages` after deployment.
 
-**Operational limitation:** the current `/documents` endpoint creates a job record but executes OCR inline in the API request. For production or higher traffic, move Google Vision calls to the existing Redis/ARQ worker path, add provider timeout/retry monitoring, and track page-level OCR metadata and cost.
+**OCR coverage and quality:** Google Vision uses `DOCUMENT_TEXT_DETECTION` for newspaper pages and `TEXT_DETECTION` for scene photos; it reuses searchable PDF text layers, renders scanned PDF pages at high resolution, and retries once with a contrast/sharpened scan only when no text is found. Bodhan IndicOCR is the stronger Indic document/layout alternative already integrated for its listed 22 Indian languages plus English, including Bodo, Manipuri and Santali; it is metered after its starter credit. Neither provider lists Gondi, Mundari, Garo or Kokborok as a dedicated OCR language model. Khasi is currently mapped to Google's Latin script OCR and should be treated as experimental, not Khasi-finetuned. PaddleOCR PP-OCRv5 is a useful open-source script baseline (its Devanagari model lists languages including Maithili and Santali in Devanagari), but it does not provide a dedicated Meitei Mayek, Ol Chiki or Gondi/Garo/Kokborok OCR model. Do not equate script compatibility with language-level accuracy. Benchmark every provider against human-transcribed scans and report character error rate (CER), word error rate (WER), layout/reading-order quality, and errors in dates, names and numbers.
+ 
+**Operational limitation:** the current `/documents` endpoint creates a job record but executes OCR inline in the API request. For production or higher traffic, move Google Vision/Bodhan calls to the existing Redis/ARQ worker path, add provider timeout/retry monitoring, and track page-level OCR metadata and cost.
 
 ## Roadmap
 
-- Add word-level bounding boxes and confidence indicators from Google's `fullTextAnnotation` to the Reader for manual correction.
-- Add rotate, perspective correction and region-crop controls for camera photographs.
+- Preserve word/line bounding boxes and per-word confidence from Google's `fullTextAnnotation` or Bodhan layout output in the Reader for manual correction.
+- Add automatic page rotation, perspective correction, de-skew and region-crop controls before OCR.
+- Build a human-grounded OCR benchmark for each focus language and its actual script (including Ol Chiki and Meitei Mayek where source material is available) before advertising tribal OCR support.
+- Evaluate PaddleOCR PP-OCRv5 as an optional script-based local baseline only on a worker with enough memory; its Devanagari model is not a substitute for language-finetuned tribal OCR.
 - Build a human-transcribed evaluation set for Bengali newspapers, posters and supported scripts; report CER/WER by material and language.
 - Add dedicated OCR and translation research for Gondi, Mundari, Khasi, Garo, Kokborok and Santali with community-reviewed data.
 - Move all OCR jobs to the worker queue and track model, page count, latency, retry count and cost.
