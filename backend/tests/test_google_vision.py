@@ -182,3 +182,46 @@ async def test_document_pdf_renders_scanned_pages_and_preserves_page_order(monke
     assert result.index("Page 2") < result.index("Newspaper second page")
     assert observed["requests"][0]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
     assert observed["calls"] == 2
+
+
+@pytest.mark.asyncio
+async def test_document_image_retries_once_with_enhanced_scan_when_no_text(monkeypatch):
+    client = GoogleVisionClient(api_key="test-key")
+    attempts = []
+
+    async def fake_annotate(self, requests):
+        attempts.append(requests[0])
+        if len(attempts) == 1:
+            raise GoogleVisionProviderError("No readable text was detected.")
+        return ["Recovered headline and newspaper paragraph."]
+
+    monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
+    result = await client.extract_document_text(_png_bytes(), "image/png", "bn")
+
+    assert result == "Recovered headline and newspaper paragraph."
+    assert len(attempts) == 2
+    assert attempts[0]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
+    assert attempts[1]["features"][0]["type"] == "DOCUMENT_TEXT_DETECTION"
+    assert attempts[0]["image"]["content"] != attempts[1]["image"]["content"]
+
+
+@pytest.mark.asyncio
+async def test_document_image_does_not_retry_paid_provider_or_network_errors(monkeypatch):
+    client = GoogleVisionClient(api_key="test-key")
+    observed = {"calls": 0}
+
+    async def fake_annotate(self, requests):
+        observed["calls"] += 1
+        raise GoogleVisionProviderError("quota exceeded")
+
+    monkeypatch.setattr(client, "_annotate", fake_annotate.__get__(client, GoogleVisionClient))
+    with pytest.raises(GoogleVisionProviderError, match="quota"):
+        await client.extract_document_text(_png_bytes(), "image/png", "bn")
+
+    assert observed["calls"] == 1
+
+
+def test_google_vision_pdf_render_scale_is_high_resolution():
+    from app.services.google_vision import PDF_RENDER_SCALE
+
+    assert PDF_RENDER_SCALE >= 4.0
