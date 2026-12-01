@@ -239,7 +239,7 @@ class BodhanClient:
         """OCR a PNG/JPEG image or a PDF by sending one rendered page per API call."""
         if content_type not in {"application/pdf", "image/png", "image/jpeg", "image/webp"}:
             raise BodhanProviderError("Bodhan IndicOCR accepts PDF, PNG, JPEG or WEBP documents.")
-        pages: list[tuple[int, bytes]] = []
+        pages: list[tuple[int, bytes | None, str | None]] = []
         if content_type == "application/pdf":
             try:
                 with fitz.open(stream=content, filetype="pdf") as pdf:
@@ -250,12 +250,19 @@ class BodhanClient:
                             f"Bodhan OCR is limited to {BODHAN_MAX_PDF_PAGES} pages per upload. Split the PDF into smaller files."
                         )
                     for index, page in enumerate(pdf):
+                        embedded = _clean_text(page.get_text("text", sort=True))
+                        embedded_words = re.findall(r"\w+", embedded, flags=re.UNICODE)
+                        embedded_characters = sum(character.isalnum() for character in embedded)
+                        if embedded_characters >= 24 and len(embedded_words) >= 4:
+                            # Searchable PDF pages should not consume a paid OCR call.
+                            pages.append((index + 1, None, embedded))
+                            continue
                         width = max(1.0, float(page.rect.width))
                         height = max(1.0, float(page.rect.height))
                         scale = min(4.0, math.sqrt(BODHAN_MAX_IMAGE_PIXELS / (width * height)))
                         pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
                         with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
-                            pages.append((index + 1, self._encode_image(rendered)))
+                            pages.append((index + 1, self._encode_image(rendered), None))
             except BodhanProviderError:
                 raise
             except (fitz.FileDataError, RuntimeError, ValueError, OSError) as exc:
@@ -264,13 +271,13 @@ class BodhanClient:
             try:
                 with Image.open(io.BytesIO(content)) as opened:
                     image = ImageOps.exif_transpose(opened)
-                    pages.append((1, self._encode_image(image)))
+                    pages.append((1, self._encode_image(image), None))
             except (OSError, ValueError) as exc:
                 raise BodhanProviderError("The uploaded image could not be decoded for Bodhan OCR.") from exc
 
         extracted: list[str] = []
-        for page_number, image_bytes in pages:
-            page_text = await self._post_ocr_page(image_bytes)
+        for page_number, image_bytes, embedded_text in pages:
+            page_text = embedded_text if embedded_text is not None else await self._post_ocr_page(image_bytes or b"")
             if page_text:
                 extracted.append(
                     f"--- Page {page_number} ---\n{page_text}" if len(pages) > 1 else page_text
