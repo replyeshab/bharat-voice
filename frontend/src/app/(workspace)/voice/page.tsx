@@ -783,7 +783,7 @@ export default function VoicePage() {
             Translation is bidirectional: English ↔ Indian languages and Indian language ↔ Indian language (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi). Saaras recognises supported spoken languages; Sarvam Translate handles the selected source-to-target direction. Playback uses Bulbul only for its 11 supported languages, otherwise an installed device voice is attempted.
           </small>}
           <small className="field-help" style={{display:"block",marginTop:8}}>
-            Tribal-language coverage: the connected Saaras recognizer includes Bodo and Santali. SraVaani 1.0 lists Gondi, Garo and Kokborok, but that separate model is not integrated or field-tested in BharatVoice yet. Khasi and Mundari do not have a validated speech-recognition route in this build.
+            Tribal-language coverage: the connected Saaras recognizer includes Bodo and Santali. The remaining focus languages and their integration status are: {researchLanguages.map((item) => item.label).join("; ")}. SraVaani 1.0 is a separate model that may add Gondi, Garo and Kokborok after backend integration and speaker-based testing.
           </small>
         </div>
 
