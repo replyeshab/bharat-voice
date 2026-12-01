@@ -185,7 +185,7 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
         # from the normal response for an unknown address.
         logger.warning(
             "password_reset_email_delivery_failed",
-            extra={"user_id": str(user.id), "status_code": exc.status_code},
+            extra={"status_code": exc.status_code},
         )
         return {"message": GENERIC_RESET_MESSAGE}
 
