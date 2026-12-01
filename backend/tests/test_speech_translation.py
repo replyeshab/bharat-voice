@@ -346,25 +346,26 @@ async def test_auto_speech_provider_falls_back_to_gemini_when_saaras_fails(monke
 
 
 @pytest.mark.asyncio
-async def test_text_to_speech_uses_gemini_when_bulbul_does_not_support_language(monkeypatch):
+async def test_text_to_speech_uses_bodhan_when_bulbul_does_not_support_language(monkeypatch):
     from types import SimpleNamespace
 
     async def fail_bulbul(self, text, language):
         raise ai.SarvamProviderError("Bulbul does not support Manipuri")
 
-    class FakeGoogleClient:
-        async def text_to_speech(self, text):
+    class FakeBodhanClient:
+        async def text_to_speech(self, text, language):
             assert text == "ꯃꯩꯇꯩꯂꯣꯟ"
+            assert language == "mni"
             return b"fake-wav"
 
     monkeypatch.setattr(ai.SarvamClient, "text_to_speech", fail_bulbul)
-    monkeypatch.setattr(ai, "GoogleGeminiSpeechClient", FakeGoogleClient)
+    monkeypatch.setattr(ai, "BodhanClient", FakeBodhanClient)
     response = await ai.text_to_speech(
         {"text": "ꯃꯩꯇꯩꯂꯣꯟ", "language": "mni"},
         user=SimpleNamespace(id="user-1"),
     )
     assert response.body == b"fake-wav"
-    assert response.headers["X-Speech-Provider"] == "Google Gemini 3.8 Flash TTS"
+    assert response.headers["X-Speech-Provider"] == "Bodhan Indic-Speak"
 
 
 @pytest.mark.asyncio
