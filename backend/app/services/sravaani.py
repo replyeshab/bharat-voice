@@ -165,7 +165,7 @@ class SraVaaniClient:
                 str(item.get("component", "")).lower()
                 for item in returns if isinstance(item, dict)
             } if isinstance(returns, list) else set()
-            if return_components and not ({"textbox", "markdown", "label"} & return_components):
+            if return_components and not ({"textbox", "textarea", "markdown", "label"} & return_components):
                 continue
             endpoint_name = str(name or "").lower()
             score = 10 if "transcrib" in endpoint_name else 5 if "predict" in endpoint_name else 0
@@ -192,7 +192,10 @@ class SraVaaniClient:
 
         try:
             if endpoint_name is not None:
-                return client.predict(*args, api_name=endpoint_name)
+                api_name = str(endpoint_name)
+                if not api_name.startswith("/"):
+                    api_name = f"/{api_name}"
+                return client.predict(*args, api_name=api_name)
             return client.predict(*args, fn_index=endpoint_index)
         except Exception as exc:
             raise SraVaaniProviderError(
