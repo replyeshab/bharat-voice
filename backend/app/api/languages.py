@@ -13,6 +13,7 @@ from app.services.bodhan import (
     BODHAN_TTS_LANGUAGES,
     BODHAN_TTS_PREVIEW_LANGUAGES,
 )
+from app.services.sravaani import SUPPORTED_LANGUAGE_CODES as SRAVAANI_LANGUAGE_CODES
 from app.services.google_vision import (
     GOOGLE_VISION_EXPERIMENTAL_LANGUAGES,
     GOOGLE_VISION_LANGUAGES,
@@ -156,54 +157,114 @@ async def list_languages():
                 ),
             }
 
-        # Do not claim Sarvam supports the five research-focus languages. The current
-        # integrated Sarvam route does not include them.
         if code in FOCUS_LANGUAGES:
-            translation = {"status": "research_required", "provider": None, "quality": "research",
-                           "note": "No validated translation model is integrated for this focus language yet."}
-            speech = {"status": "research_required", "provider": None, "quality": "research"}
-            tts = {"status": "research_required", "provider": None, "quality": "research"}
-            detection = {"status": "research_required", "provider": None, "quality": "research"}
+            translation = {
+                "status": "research_required",
+                "provider": None,
+                "quality": "research",
+                "note": "No validated translation model is integrated for this focus language yet.",
+            }
         else:
-            translation = _provider_capability(code in TRANSLATION_LANGUAGES, settings.sarvam_ready, "Sarvam Translate")
-            speech = _provider_capability(code in SPEECH_LANGUAGES, settings.sarvam_ready, "Sarvam Saaras v4")
-            sarvam_tts_supported = code in TTS_LANGUAGES
-            bodhan_tts_supported = code in BODHAN_TTS_LANGUAGES
-            bodhan_tts_configured = bool(settings.bodhan_api_key)
-            tts_providers = {
-                "sarvam_bulbul": {
-                    "supported": sarvam_tts_supported,
-                    "configured": bool(settings.sarvam_ready),
-                },
-                "bodhan_indic_speak": {
-                    "supported": bodhan_tts_supported,
-                    "configured": bodhan_tts_configured,
-                    "quality": (
-                        "preview" if code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported"
-                    ) if bodhan_tts_supported else "research",
-                },
-            }
-            tts_supported = sarvam_tts_supported or bodhan_tts_supported
-            tts_configured = (
-                (sarvam_tts_supported and bool(settings.sarvam_ready))
-                or (bodhan_tts_supported and bodhan_tts_configured)
+            translation = _provider_capability(
+                code in TRANSLATION_LANGUAGES,
+                settings.sarvam_ready,
+                "Sarvam Translate",
             )
-            tts = {
-                "status": "available" if tts_configured else "provider_available_unconfigured" if tts_supported else "research_required",
-                "provider": "Sarvam Bulbul + Bodhan Indic-Speak" if tts_supported else None,
-                "quality": "experimental" if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported" if tts_supported else "research",
-                "providers": tts_providers,
-                "note": (
-                    "Bodhan Indic-Speak lists this language as preview quality; verify pronunciation with fluent speakers. API usage consumes credits."
-                    if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES
-                    else "Bodhan Indic-Speak is an optional metered hosted TTS API; its starter credit is limited."
-                    if bodhan_tts_supported
-                    else "Sarvam Bulbul provides server-side speech for this language."
-                    if sarvam_tts_supported
-                    else "No configured server-side TTS provider lists this language."
-                ),
+
+        sarvam_speech_supported = code in SPEECH_LANGUAGES
+        sravaani_speech_supported = code in SRAVAANI_LANGUAGE_CODES
+        sravaani_configured = bool(settings.sravaani_space_id)
+        speech_providers = {
+            "sarvam_saaras": {
+                "supported": sarvam_speech_supported,
+                "configured": bool(settings.sarvam_ready),
+                "quality": "supported" if sarvam_speech_supported else "research",
+            },
+            "sravaani": {
+                "supported": sravaani_speech_supported,
+                "configured": sravaani_configured,
+                "quality": "experimental" if sravaani_speech_supported else "research",
+            },
+        }
+        enabled_speech = [
+            name for name, provider in speech_providers.items()
+            if provider["supported"] and provider["configured"]
+        ]
+        listed_speech = [
+            name for name, provider in speech_providers.items() if provider["supported"]
+        ]
+        speech_provider_names = {
+            "sarvam_saaras": "Sarvam Saaras v4",
+            "sravaani": "ARTPARK-IISc SraVaani 1.0",
+        }
+        speech = {
+            "status": "available" if enabled_speech else "provider_available_unconfigured" if listed_speech else "research_required",
+            "provider": " + ".join(speech_provider_names[name] for name in enabled_speech or listed_speech) or None,
+            "quality": "experimental" if "sravaani" in enabled_speech and not sarvam_speech_supported else "supported" if enabled_speech else "research",
+            "providers": speech_providers,
+            "note": (
+                "SraVaani is an experimental community ASR route. Review transcripts with fluent speakers; accuracy varies by language and recording conditions."
+                if sravaani_speech_supported
+                else "No integrated speech-recognition provider currently lists this language."
+            ),
+        }
+
+        sarvam_tts_supported = code in TTS_LANGUAGES
+        bodhan_tts_supported = code in BODHAN_TTS_LANGUAGES
+        bodhan_tts_configured = bool(settings.bodhan_api_key)
+        tts_providers = {
+            "sarvam_bulbul": {
+                "supported": sarvam_tts_supported,
+                "configured": bool(settings.sarvam_ready),
+                "quality": "supported" if sarvam_tts_supported else "research",
+            },
+            "bodhan_indic_speak": {
+                "supported": bodhan_tts_supported,
+                "configured": bodhan_tts_configured,
+                "quality": (
+                    "preview" if code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported"
+                ) if bodhan_tts_supported else "research",
+            },
+        }
+        enabled_tts = [
+            name for name, provider in tts_providers.items()
+            if provider["supported"] and provider["configured"]
+        ]
+        listed_tts = [
+            name for name, provider in tts_providers.items() if provider["supported"]
+        ]
+        tts_provider_names = {
+            "sarvam_bulbul": "Sarvam Bulbul v3",
+            "bodhan_indic_speak": "Bodhan Indic-Speak",
+        }
+        tts = {
+            "status": "available" if enabled_tts else "provider_available_unconfigured" if listed_tts else "research_required",
+            "provider": " + ".join(tts_provider_names[name] for name in enabled_tts or listed_tts) or None,
+            "quality": "experimental" if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported" if listed_tts else "research",
+            "providers": tts_providers,
+            "note": (
+                "Bodhan Indic-Speak lists this language as preview quality; verify pronunciation with fluent speakers. API usage consumes credits."
+                if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES
+                else "Bodhan Indic-Speak is an optional metered hosted TTS API; starter credit is limited."
+                if bodhan_tts_supported
+                else "Sarvam Bulbul provides server-side speech for this language."
+                if sarvam_tts_supported
+                else "No integrated server-side TTS provider currently lists this language."
+            ),
+        }
+
+        if code in FOCUS_LANGUAGES:
+            detection = {
+                "status": "research_required",
+                "provider": None,
+                "quality": "research",
             }
-            detection = _provider_capability(code in DETECTION_LANGUAGES, settings.sarvam_ready, "Sarvam Text-LID")
+        else:
+            detection = _provider_capability(
+                code in DETECTION_LANGUAGES,
+                settings.sarvam_ready,
+                "Sarvam Text-LID",
+            )
 
         langs.append({
             **item,
