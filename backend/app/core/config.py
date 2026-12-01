@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     google_cloud_location: str = "global"
     bodhan_api_key: str | None = None
     bodhan_api_base_url: str = "https://api.bodhan.ai/v1"
-    bodhan_tts_voice: str = "Kavya"
+    bodhan_tts_voice: str = "auto"
     sravaani_space_id: str = "ARTPARK-IISc/SraVaani-Multilingual-ASR"
     huggingface_token: str | None = None
     sarvam_chat_model: str = "sarvam-105b"
