@@ -17,7 +17,7 @@ from typing import Any
 
 import fitz
 import httpx
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from app.core.config import settings
 
@@ -190,6 +190,24 @@ class BodhanClient:
             )
 
     @staticmethod
+    def _enhance_scan_image(content: bytes) -> bytes:
+        """Create one grayscale, autocontrast and sharpened OCR retry variant."""
+        try:
+            with Image.open(io.BytesIO(content)) as opened:
+                image = ImageOps.exif_transpose(opened).convert("RGB")
+                gray = ImageOps.grayscale(image)
+                gray = ImageOps.autocontrast(gray, cutoff=1)
+                contrast = ImageEnhance.Contrast(gray).enhance(1.3)
+                sharpened = contrast.filter(
+                    ImageFilter.UnsharpMask(radius=1.0, percent=125, threshold=3)
+                )
+                return BodhanClient._encode_image(sharpened.convert("RGB"))
+        except (OSError, ValueError) as exc:
+            raise BodhanProviderError(
+                "The scan could not be enhanced for a second IndicOCR attempt."
+            ) from exc
+
+    @staticmethod
     def _extract_message_text(payload: dict[str, Any]) -> str:
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices:
@@ -286,7 +304,19 @@ class BodhanClient:
 
         extracted: list[str] = []
         for page_number, image_bytes, embedded_text in pages:
-            page_text = embedded_text if embedded_text is not None else await self._post_ocr_page(image_bytes or b"")
+            if embedded_text is not None:
+                page_text = embedded_text
+            else:
+                page_image = image_bytes or b""
+                try:
+                    page_text = await self._post_ocr_page(page_image)
+                except BodhanProviderError as exc:
+                    # Retry only when the provider returned an empty page. Do not
+                    # repeat paid requests for auth, billing, quota or network errors.
+                    if "empty page" not in str(exc).lower():
+                        raise
+                    enhanced_image = self._enhance_scan_image(page_image)
+                    page_text = await self._post_ocr_page(enhanced_image)
             if page_text:
                 extracted.append(
                     f"--- Page {page_number} ---\n{page_text}" if len(pages) > 1 else page_text
