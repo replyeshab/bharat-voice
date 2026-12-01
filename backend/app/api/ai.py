@@ -18,6 +18,7 @@ from app.schemas.documents import (
     TranslateResponse,
     TranslationHistoryItem,
 )
+from app.services.bodhan import BodhanClient, BodhanNotConfigured, BodhanProviderError
 from app.services.google_gemini_speech import (
     GoogleGeminiNotConfigured,
     GoogleGeminiProviderError,
@@ -748,21 +749,28 @@ async def text_to_speech(
         raise HTTPException(422, "text is required")
     if len(text) > 30000:
         raise HTTPException(413, "Text exceeds the 30,000-character read-aloud limit")
+
     try:
         audio = await SarvamClient().text_to_speech(text, str(language))
         provider = "Sarvam Bulbul v3"
     except (SarvamNotConfigured, SarvamProviderError) as sarvam_error:
         try:
-            audio = await GoogleGeminiSpeechClient().text_to_speech(text)
-            provider = "Google Gemini 3.8 Flash TTS"
-        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
-            if isinstance(google_error, GoogleGeminiNotConfigured):
-                raise _provider_http_error(sarvam_error) from sarvam_error
+            audio = await BodhanClient().text_to_speech(text, str(language))
+            provider = "Bodhan Indic-Speak"
+        except BodhanNotConfigured:
+            # Do not expose the broken/unavailable Gemini TTS route. The frontend
+            # can still attempt a browser-installed voice for supported devices.
+            raise HTTPException(
+                503,
+                "Sarvam Bulbul does not support this language and Bodhan Indic-Speak is not configured. "
+                "Add BODHAN_API_KEY to enable the optional Indian-language speech fallback.",
+            ) from sarvam_error
+        except BodhanProviderError as bodhan_error:
             raise HTTPException(
                 502,
-                f"Sarvam text-to-speech failed ({sarvam_error}); "
-                f"Google Gemini TTS fallback also failed ({google_error}).",
-            ) from google_error
+                f"Sarvam speech synthesis failed ({sarvam_error}); Bodhan Indic-Speak also failed ({bodhan_error}).",
+            ) from bodhan_error
+
     return Response(
         content=audio,
         media_type="audio/wav",
