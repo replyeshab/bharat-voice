@@ -689,8 +689,8 @@ async def speech_translate(
                 if prediction is None:
                     raise HTTPException(
                         422,
-                        "Speech was transcribed, but its language could not be identified reliably. "
-                        "Select the spoken language manually and retry.",
+                        "Speech was transcribed, but the SraVaani/Saaras result did not include a reliable language label. "
+                        "Switch to Transcribe mode to keep the original transcript, or choose a Sarvam Translate-supported source language.",
                     )
                 source = prediction[0]
 
