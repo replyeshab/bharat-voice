@@ -14,7 +14,7 @@ from typing import Any
 
 import fitz
 import httpx
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from app.core.config import settings
 
@@ -29,7 +29,7 @@ GOOGLE_DOCUMENT_MODES = {"document"}
 GOOGLE_SCENE_MODES = {"scene"}
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_PDF_PAGES = 30
-PDF_RENDER_SCALE = 3.0
+PDF_RENDER_SCALE = 4.0
 MAX_VISION_IMAGE_BYTES = 6_000_000
 
 
@@ -173,6 +173,41 @@ class GoogleVisionClient:
             request["imageContext"] = {"languageHints": [hint]}
         return request
 
+    @staticmethod
+    def _enhance_scan_image(content: bytes) -> bytes:
+        """Create one restrained grayscale/contrast/sharpened variant for weak scans."""
+        try:
+            with Image.open(io.BytesIO(content)) as opened:
+                image = ImageOps.exif_transpose(opened).convert("RGB")
+                gray = ImageOps.grayscale(image)
+                gray = ImageOps.autocontrast(gray, cutoff=1)
+                contrast = ImageEnhance.Contrast(gray).enhance(1.25)
+                sharpened = contrast.filter(
+                    ImageFilter.UnsharpMask(radius=1.1, percent=135, threshold=3)
+                )
+                return GoogleVisionClient._encode_jpeg(sharpened.convert("RGB"))
+        except (OSError, ValueError) as exc:
+            raise GoogleVisionProviderError(
+                "The scan could not be enhanced for a second OCR attempt."
+            ) from exc
+
+    async def _annotate_image_with_retry(
+        self,
+        image: bytes,
+        feature: str,
+        language: str | None,
+    ) -> str:
+        """Retry once on an enhanced scan only when the first result contains no text."""
+        first_request = self._request_for_image(image, feature, language)
+        try:
+            return (await self._annotate([first_request]))[0]
+        except GoogleVisionProviderError as exc:
+            if "No readable text was detected" not in str(exc):
+                raise
+        enhanced = self._enhance_scan_image(image)
+        retry_request = self._request_for_image(enhanced, feature, language)
+        return (await self._annotate([retry_request]))[0]
+
     async def _annotate(self, requests: list[dict[str, Any]]) -> list[str]:
         if not requests:
             return []
@@ -271,9 +306,7 @@ class GoogleVisionClient:
                 f"Google Cloud Vision does not list '{language}' as a configured OCR language."
             )
         image, _ = self._image_bytes(content, content_type)
-        requests = [self._request_for_image(image, "TEXT_DETECTION", language)]
-        results = await self._annotate(requests)
-        return results[0]
+        return await self._annotate_image_with_retry(image, "TEXT_DETECTION", language)
 
     async def extract_document_text(
         self,
@@ -289,8 +322,9 @@ class GoogleVisionClient:
 
         if content_type != "application/pdf":
             image, _ = self._image_bytes(content, content_type)
-            requests = [self._request_for_image(image, "DOCUMENT_TEXT_DETECTION", language)]
-            return (await self._annotate(requests))[0]
+            return await self._annotate_image_with_retry(
+                image, "DOCUMENT_TEXT_DETECTION", language
+            )
 
         try:
             with fitz.open(stream=content, filetype="pdf") as pdf:
@@ -320,13 +354,14 @@ class GoogleVisionClient:
                     with Image.open(io.BytesIO(pixmap.tobytes("png"))) as rendered:
                         image = self._encode_jpeg(rendered.convert("RGB"))
 
-                    request = self._request_for_image(
+                    # One page per JSON request stays below Google's 10 MB request limit
+                    # and avoids keeping all rendered pages in memory at once. If the
+                    # first scan has no readable text, retry once with contrast and
+                    # sharpening rather than making repeated paid calls.
+                    extracted = await self._annotate_image_with_retry(
                         image, "DOCUMENT_TEXT_DETECTION", language
                     )
-                    # One page per JSON request stays below Google's 10 MB request limit
-                    # and avoids keeping all rendered pages in memory at once.
-                    extracted = await self._annotate([request])
-                    page_results.append(extracted[0])
+                    page_results.append(extracted)
 
         except GoogleVisionProviderError:
             raise
