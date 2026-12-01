@@ -18,6 +18,11 @@ from app.schemas.documents import (
     TranslateResponse,
     TranslationHistoryItem,
 )
+from app.services.google_gemini_speech import (
+    GoogleGeminiNotConfigured,
+    GoogleGeminiProviderError,
+    GoogleGeminiSpeechClient,
+)
 from app.services.sarvam import (
     LANGUAGE_CODES,
     SPEECH_LANGUAGES,
@@ -91,9 +96,62 @@ class NewsChatResponse(BaseModel):
 
 
 def _provider_http_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, SarvamNotConfigured):
+    if isinstance(exc, (SarvamNotConfigured, GoogleGeminiNotConfigured)):
         return HTTPException(503, str(exc))
     return HTTPException(502, str(exc))
+
+
+async def _transcribe_audio(
+    filename: str,
+    content_type: str,
+    audio: bytes,
+    language_code: str,
+    provider: str,
+    mode: str = "transcribe",
+) -> dict:
+    """Transcribe with a selected provider or Sarvam-first automatic fallback."""
+    selected = (provider or "auto").strip().lower()
+    if selected not in {"auto", "sarvam", "google"}:
+        raise HTTPException(422, "speech_provider must be 'auto', 'sarvam' or 'google'.")
+    if selected == "google" and mode != "transcribe":
+        raise HTTPException(422, "Google Gemini selection currently supports original-language transcription only.")
+
+    if selected == "google":
+        try:
+            return await GoogleGeminiSpeechClient().speech_to_text(
+                filename, content_type, audio, language_code
+            )
+        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as exc:
+            raise _provider_http_error(exc) from exc
+
+    try:
+        recognition = await SarvamClient().speech_to_text(
+            filename, content_type, audio, language_code, mode
+        )
+        detected = str(recognition.get("language_code") or "").strip().lower()
+        if selected == "sarvam" or (detected and detected != "unknown"):
+            return recognition
+        if mode != "transcribe" or not settings.google_cloud_project_id:
+            return recognition
+    except (SarvamNotConfigured, SarvamProviderError) as sarvam_error:
+        if selected == "sarvam" or mode != "transcribe" or not settings.google_cloud_project_id:
+            raise _provider_http_error(sarvam_error) from sarvam_error
+        try:
+            return await GoogleGeminiSpeechClient().speech_to_text(
+                filename, content_type, audio, language_code
+            )
+        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
+            raise HTTPException(
+                502,
+                f"Sarvam speech failed ({sarvam_error}); Google Gemini fallback also failed ({google_error}).",
+            ) from google_error
+
+    try:
+        return await GoogleGeminiSpeechClient().speech_to_text(
+            filename, content_type, audio, language_code
+        )
+    except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
+        raise _provider_http_error(google_error) from google_error
 
 
 @router.post("/translate", response_model=TranslateResponse)
@@ -491,6 +549,7 @@ async def speech_to_text(
     file: UploadFile = File(...),
     language_code: str = Form(default="unknown"),
     mode: str = Form(default="transcribe"),
+    speech_provider: str = Form(default="auto"),
     user: User = Depends(get_current_user),
 ):
     if mode not in {"transcribe", "translate"}:
@@ -500,23 +559,24 @@ async def speech_to_text(
         raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
     normalized_language = "unknown"
     if language_code.strip().lower() != "unknown":
-        try:
-            normalized_language = SarvamClient.normalize_language(language_code)
-        except SarvamProviderError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        if normalized_language not in SPEECH_LANGUAGES:
-            raise HTTPException(422, f"Speech recognition is not configured for '{language_code}'")
-        normalized_language = LANGUAGE_CODES[normalized_language]
-    try:
-        return await SarvamClient().speech_to_text(
-            file.filename or "bharat-voice-recording",
-            file.content_type or "application/octet-stream",
-            data,
-            normalized_language,
-            mode,
-        )
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
+        if speech_provider == "google":
+            normalized_language = language_code
+        else:
+            try:
+                normalized_language = SarvamClient.normalize_language(language_code)
+            except SarvamProviderError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if normalized_language not in SPEECH_LANGUAGES:
+                raise HTTPException(422, f"Speech recognition is not configured for '{language_code}'")
+            normalized_language = LANGUAGE_CODES[normalized_language]
+    return await _transcribe_audio(
+        file.filename or "bharat-voice-recording",
+        file.content_type or "application/octet-stream",
+        data,
+        normalized_language,
+        speech_provider,
+        mode,
+    )
 
 
 @router.post("/speech-translate")
@@ -524,15 +584,15 @@ async def speech_translate(
     file: UploadFile = File(...),
     source_language: str = Form(default="unknown"),
     target_language: str = Form(...),
+    speech_provider: str = Form(default="auto"),
     user: User = Depends(get_current_user),
 ):
-    """Transcribe speech with optional language auto-detection, then translate to any configured target."""
+    """Recognize speech with Saaras or Gemini, then translate through Sarvam Translate."""
     audio = await file.read(15 * 1024 * 1024 + 1)
     if len(audio) > 15 * 1024 * 1024:
         raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
     if not audio:
         raise HTTPException(422, "Audio file is empty")
-
     try:
         target = SarvamClient.normalize_language(target_language)
         if target not in TRANSLATION_LANGUAGES:
@@ -547,64 +607,52 @@ async def speech_translate(
         else:
             source = "unknown"
             speech_code = "unknown"
-
-        client = SarvamClient()
-        recognition = await client.speech_to_text(
+        recognition = await _transcribe_audio(
             file.filename or "bharat-voice-translation",
             file.content_type or "application/octet-stream",
             audio,
             speech_code,
-            "transcribe",
+            speech_provider,
         )
-        transcript = recognition.get("transcript", "").strip()
+        transcript = str(recognition.get("transcript") or "").strip()
         if not transcript:
             raise HTTPException(422, "No speech was recognised. Please try recording again.")
-
         detected_code = recognition.get("language_code")
         if auto_detect:
             if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
                 source = SarvamClient.normalize_language(str(detected_code))
             else:
-                prediction = await client.detect_language(transcript)
+                prediction = await SarvamClient().detect_language(transcript)
                 if prediction is None:
                     raise HTTPException(
                         422,
-                        "Speech was transcribed, but its language could not be identified reliably. Select the spoken language manually and retry.",
+                        "Speech was transcribed, but its language could not be identified reliably. "
+                        "Select the spoken language manually and retry.",
                     )
                 source = prediction[0]
-
         if source == "unknown" or source not in TRANSLATION_LANGUAGES:
             raise HTTPException(
                 422,
-                "The detected spoken language is not available for translation. Select the source language manually and retry.",
+                "The detected spoken language is not available for Sarvam Translate. "
+                "The transcript is available in Transcribe mode, but this language pair "
+                "does not yet have a translation route.",
             )
         if source == target:
             raise HTTPException(
                 422,
                 "The spoken language and target language are the same. Choose a different target language, or switch to Transcribe mode.",
             )
-
-        translated_text = await client.translate(
-            transcript,
-            source,
-            target,
-        )
+        translated_text = await SarvamClient().translate(transcript, source, target)
         return {
             "transcript": transcript,
             "translated_text": translated_text,
             "source_language": source,
             "target_language": target,
             "language_probability": recognition.get("language_probability"),
-            "provider": "Sarvam Saaras v4 + Sarvam Translate",
+            "provider": f"{recognition.get('provider', 'Speech recognition')} + Sarvam Translate",
             "auto_detected": auto_detect,
         }
-    except HTTPException:
-        raise
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
-
-
-@router.post("/text-to-speech")
+    except HTT@router.post("/text-to-speech")
 async def text_to_speech(
     payload: dict,
     user: User = Depends(get_current_user),
@@ -617,6 +665,20 @@ async def text_to_speech(
         raise HTTPException(413, "Text exceeds the 30,000-character read-aloud limit")
     try:
         audio = await SarvamClient().text_to_speech(text, str(language))
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
-    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+        provider = "Sarvam Bulbul v3"
+    except (SarvamNotConfigured, SarvamProviderError) as sarvam_error:
+        try:
+            audio = await GoogleGeminiSpeechClient().text_to_speech(text)
+            provider = "Google Gemini 3.8 Flash TTS"
+        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
+            if isinstance(google_error, GoogleGeminiNotConfigured):
+                raise _provider_http_error(sarvam_error) from sarvam_error
+            raise HTTPException(
+                502,
+                f"Sarvam text-to-speech failed ({sarvam_error}); Google Gemini TTS fallback also failed ({google_error}).",
+            ) from google_error
+    return Response(
+        content=audio,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store", "X-Speech-Provider": provider},
+    )
