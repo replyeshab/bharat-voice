@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from app.core.config import settings
+
 
 DEFAULT_SPACE_ID = "ARTPARK-IISc/SraVaani-Multilingual-ASR"
 SUPPORTED_LANGUAGE_CODES = {
@@ -52,7 +54,18 @@ def _audio_suffix(filename: str, content_type: str) -> str:
     if re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
         return suffix
     mime = (content_type or "").split(";", 1)[0].strip().lower()
-    guessed = mimetypes.guess_extension(mime) if mime else None
+    known_suffixes = {
+        "audio/webm": ".webm",
+        "audio/wav": ".wav",
+        "audio/x-wav": ".wav",
+        "audio/wave": ".wav",
+        "audio/mpeg": ".mp3",
+        "audio/mp3": ".mp3",
+        "audio/mp4": ".m4a",
+        "audio/x-m4a": ".m4a",
+        "audio/ogg": ".ogg",
+    }
+    guessed = known_suffixes.get(mime) or (mimetypes.guess_extension(mime) if mime else None)
     return guessed or ".webm"
 
 
