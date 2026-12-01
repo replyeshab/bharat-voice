@@ -260,7 +260,23 @@ function ReaderContent() {
       setAudioKey(nextKey);
       setAudioUrl(url);
     }catch(e){
-      setError(e instanceof Error?e.message:"Server text-to-speech could not generate audio.");
+      const shortLanguage=language.toLowerCase().split("-",1)[0];
+      const browserVoice="speechSynthesis" in window
+        ? window.speechSynthesis.getVoices().find(voice=>voice.lang.toLowerCase().startsWith(shortLanguage))
+        : undefined;
+      if(browserVoice){
+        window.speechSynthesis.cancel();
+        const utterance=new SpeechSynthesisUtterance(text);
+        utterance.lang=language;
+        utterance.voice=browserVoice;
+        utterance.onstart=()=>setSpeaking(true);
+        utterance.onend=()=>setSpeaking(false);
+        utterance.onerror=()=>{setSpeaking(false);setError("The installed browser voice could not read this script.");};
+        window.speechSynthesis.speak(utterance);
+        setError("Server speech is unavailable; using the installed browser voice for this language.");
+      }else{
+        setError(e instanceof Error?e.message:"Server text-to-speech could not generate audio. No matching browser voice is installed.");
+      }
     }finally{
       setAudioLoading(false);
     }
