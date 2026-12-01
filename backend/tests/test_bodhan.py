@@ -146,6 +146,7 @@ async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch
         SimpleNamespace(
             google_vision_ready=False,
             bodhan_api_key="test-bodhan-key",
+            sravaani_space_id="ARTPARK-IISc/SraVaani-Multilingual-ASR",
             sarvam_ready=False,
         ),
     )
@@ -160,3 +161,5 @@ async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch
     for code in ("gon", "grt", "trp"):
         assert not entries[code]["capabilities"]["ocr"]["providers"]["bodhan_indic_ocr"]["supported"]
         assert not entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["supported"]
+        assert entries[code]["capabilities"]["speech_recognition"]["providers"]["sravaani"]["supported"]
+        assert entries[code]["capabilities"]["speech_recognition"]["status"] == "available"
