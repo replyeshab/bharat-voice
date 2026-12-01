@@ -27,6 +27,8 @@ BODHAN_OCR_LANGUAGES = {
     "ml", "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur",
 }
 BODHAN_TTS_LANGUAGES = set(BODHAN_OCR_LANGUAGES)
+BODHAN_TTS_PREVIEW_LANGUAGES = {"brx", "doi", "kok", "ks", "mai", "mni", "ne", "sa", "sat", "sd"}
+BODHAN_TTS_PRODUCTION_LANGUAGES = BODHAN_TTS_LANGUAGES - BODHAN_TTS_PREVIEW_LANGUAGES
 BODHAN_MAX_PDF_PAGES = 30
 BODHAN_MAX_IMAGE_PIXELS = 24_000_000
 BODHAN_MAX_IMAGE_BYTES = 4_000_000
