@@ -85,21 +85,6 @@ const CHAT_RESPONSE_LANGUAGES = new Set([
   "en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa",
 ]);
 
-type BrowserRecognitionEvent = {
-  results: ArrayLike<ArrayLike<{ transcript: string }>>;
-};
-type BrowserRecognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: BrowserRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-};
-type BrowserRecognitionConstructor = new () => BrowserRecognition;
-
 export default function VoicePage() {
   const [language, setLanguage] = useState("auto");
   const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("translate");
@@ -138,14 +123,12 @@ export default function VoicePage() {
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const browserRecognitionRef = useRef<BrowserRecognition | null>(null);
   const chatMicModeRef = useRef(false);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-      browserRecognitionRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
@@ -486,119 +469,10 @@ export default function VoicePage() {
     await startRecording();
   }
 
-  function startBrowserRecognition() {
-    setError("");
-    setNotice("");
-    setProvider("");
-    setAudioUrl("");
-    setTranscript("");
-    setRecognizedCommand(null);
-
-    if (speechMode === "translate" && translationSourceLanguage === "auto") {
-      setError("The browser microphone needs a manually selected source language. Use the main Sarvam microphone for automatic language detection.");
-      return;
-    }
-    if (speechMode === "transcribe" && language === "auto") {
-      setError("The browser microphone needs a manually selected input language. Use the main Sarvam microphone for automatic detection.");
-      return;
-    }
-
-    const browserWindow = window as unknown as {
-      SpeechRecognition?: BrowserRecognitionConstructor;
-      webkitSpeechRecognition?: BrowserRecognitionConstructor;
-    };
-    const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
-    if (!Recognition) {
-      setError("This browser does not provide built-in speech recognition. Use the main Sarvam microphone button, or open Bharat Voice in Chrome or Edge.");
-      return;
-    }
-
-    try {
-      const recognition = new Recognition();
-      recognition.lang = speechMode === "translate" ? translationSourceLanguage : language;
-      recognition.continuous = false;
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        const spoken = Array.from(event.results)
-          .map((part) => part[0]?.transcript ?? "")
-          .join(" ")
-          .trim();
-
-        if (!spoken) {
-          setError("The browser did not detect any speech. Try speaking closer to the microphone.");
-          return;
-        }
-
-        if (speechMode === "translate") {
-          setTranscribing(true);
-          setNotice("Speech captured. Translating it into your selected language…");
-          setProvider("Browser speech recognition");
-          void api<{ translated_text: string; provider?: string }>("/ai/translate", {
-            method: "POST",
-            body: JSON.stringify({
-              text: spoken,
-              source_language: translationSourceLanguage,
-              target_language: translationTargetLanguage,
-            }),
-          }).then((result) => {
-            setSourceTranscript(spoken);
-            setTranscript(result.translated_text);
-            setDetectedSpokenLanguage(translationSourceLanguage);
-            setProvider("Browser speech recognition + Sarvam Translate");
-            setNotice("Speech translated into your selected language. Review the result before listening.");
-          }).catch((caught) => {
-            setTranscript(spoken);
-            setProvider("Browser speech recognition");
-            setError(caught instanceof ApiError
-              ? `Speech was captured, but translation failed: ${caught.message}`
-              : "Speech was captured, but it could not be translated. Your original transcript is available above.");
-            setNotice("");
-          }).finally(() => {
-            setTranscribing(false);
-          });
-          return;
-        }
-
-        setTranscript(spoken);
-        setProvider("Browser speech recognition");
-        const command = matchVoiceCommand(spoken);
-        setRecognizedCommand(command);
-        setNotice(command
-          ? `Command understood: ${command.label}. Select Run command to continue.`
-          : "Browser speech recognition completed. Review the transcript before using it.");
-      };
-
-      recognition.onerror = (event) => {
-        setError(event.error === "not-allowed"
-          ? "Microphone permission was denied. Allow microphone access for this site in your browser settings."
-          : `Browser speech recognition failed (${event.error || "unknown error"}). Try the main Sarvam microphone button instead.`);
-      };
-      recognition.onend = () => {
-        setListening(false);
-        browserRecognitionRef.current = null;
-      };
-      browserRecognitionRef.current = recognition;
-      recognition.start();
-      setListening(true);
-      setNotice(speechMode === "translate"
-        ? `Listening with your browser. The captured transcript will be translated into ${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.`
-        : "Using your browser's microphone speech recognition…");
-    } catch {
-      setListening(false);
-      browserRecognitionRef.current = null;
-      setError("The browser could not start speech recognition. Check microphone permission and try again.");
-    }
-  }
-
   function stopRecording() {
     if (timerRef.current) clearTimeout(timerRef.current);
     setChatMicListening(false);
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-    if (browserRecognitionRef.current) {
-      browserRecognitionRef.current.stop();
-      browserRecognitionRef.current = null;
-      setListening(false);
-    }
   }
 
   async function readAloud() {
@@ -834,14 +708,6 @@ export default function VoicePage() {
           <button className="btn btn-secondary" onClick={clearTranscript} disabled={listening || transcribing || (!transcript && !audioUrl)}>Clear</button>
           <button className="btn btn-primary" onClick={readAloud} disabled={!transcript.trim() || listening || transcribing}>
             <Volume2 size={15} /> {playbackMode === "spell" ? "Spell text out" : speechMode === "translate" ? "Listen to translation" : "Read transcript aloud"}
-          </button>
-          <button
-            className="btn btn-secondary"
-            onClick={startBrowserRecognition}
-            disabled={listening || transcribing || (speechMode === "translate" && translationSourceLanguage === "auto") || (speechMode === "transcribe" && language === "auto")}
-            title={speechMode === "translate" ? "Browser fallback requires a manually selected spoken language; the main Sarvam microphone supports auto-detection." : "Browser fallback requires a manually selected input language; the main Sarvam microphone supports auto-detection."}
-          >
-            Use browser microphone instead
           </button>
         </div>
 
