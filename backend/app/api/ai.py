@@ -116,7 +116,7 @@ async def _transcribe_audio(
     mode: str = "transcribe",
 ) -> dict:
     """Use a selected ASR engine or fall back to SraVaani after Sarvam."""
-    selected = (provider or "auto").strip().lower()
+    selected = (provider if isinstance(provider, str) and provider.strip() else "auto").strip().lower()
     if selected not in {"auto", "sarvam", "google", "sravaani"}:
         raise HTTPException(
             422,
