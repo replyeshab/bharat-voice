@@ -16,8 +16,9 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const resetToken = params.get("token") ?? "";
+    const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    const resetToken = fragment.get("token") ?? query.get("token") ?? "";
     setToken(resetToken);
 
     // The bearer token is needed only for the reset POST. Remove it from browser
