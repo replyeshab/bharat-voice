@@ -133,3 +133,30 @@ def test_bodhan_preview_tts_languages_are_marked_separately():
 
     assert {"mni", "brx", "sat"} <= BODHAN_TTS_PREVIEW_LANGUAGES
     assert {"en", "hi", "bn"} <= BODHAN_TTS_PRODUCTION_LANGUAGES
+
+
+@pytest.mark.asyncio
+async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch):
+    from types import SimpleNamespace
+    from app.api import languages
+
+    monkeypatch.setattr(
+        languages,
+        "settings",
+        SimpleNamespace(
+            google_vision_ready=False,
+            bodhan_api_key="test-bodhan-key",
+            sarvam_ready=False,
+        ),
+    )
+    result = await languages.list_languages()
+    entries = {item["code"]: item for item in result["languages"]}
+
+    for code in ("mni", "brx", "sat"):
+        assert entries[code]["capabilities"]["ocr"]["providers"]["bodhan_indic_ocr"]["configured"]
+        assert entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["configured"]
+    assert entries["mni"]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["quality"] == "preview"
+
+    for code in ("gon", "grt", "trp"):
+        assert not entries[code]["capabilities"]["ocr"]["providers"]["bodhan_indic_ocr"]["supported"]
+        assert not entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["supported"]
