@@ -15,6 +15,7 @@ class FakeDatabase:
         self.executed = []
         self.flushed = False
         self.committed = False
+        self.commit_calls = 0
         self.rolled_back = False
 
     async def scalar(self, statement):
@@ -31,6 +32,7 @@ class FakeDatabase:
 
     async def commit(self):
         self.committed = True
+        self.commit_calls += 1
 
     async def rollback(self):
         self.rolled_back = True
@@ -78,13 +80,16 @@ async def test_forgot_password_delivery_failure_does_not_reveal_existing_account
     result = await auth.forgot_password(ForgotPasswordRequest(email=user.email), db)
 
     assert result == {"message": auth.GENERIC_RESET_MESSAGE}
-    assert db.rolled_back
-    assert not db.committed
+    assert db.committed
+    assert not db.rolled_back
+    assert db.commit_calls == 2
     assert sent["email"] == user.email
-    token = sent["url"].split("token=", 1)[1]
+    assert "#token=" in sent["url"]
+    token = sent["url"].split("#token=", 1)[1]
     stored = db.added[0]
     assert stored.token_hash != token
     assert len(stored.token_hash) == 64
+    assert stored.used_at is not None
 
 
 @pytest.mark.asyncio
