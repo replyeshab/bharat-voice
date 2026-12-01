@@ -124,7 +124,7 @@ async def _transcribe_audio(
 
     requested = (language_code or "unknown").strip().lower().replace("_", "-")
     requested_short = requested.split("-", 1)[0]
-    if selected == "auto" and requested_short in {"gon", "grt", "trp"}:
+    if selected == "auto" and requested_short in SRAVAANI_LANGUAGE_CODES and requested_short not in SPEECH_LANGUAGES:
         selected = "sravaani"
 
     if selected == "sravaani":
@@ -600,7 +600,7 @@ async def speech_to_text(
         short_code = language_code.strip().lower().replace("_", "-").split("-", 1)[0]
         if speech_provider in {"google", "sravaani"}:
             normalized_language = language_code
-        elif short_code in {"gon", "grt", "trp"} and speech_provider == "auto":
+        elif short_code in SRAVAANI_LANGUAGE_CODES and short_code not in SPEECH_LANGUAGES and speech_provider == "auto":
             normalized_language = language_code
             effective_provider = "sravaani"
         else:
