@@ -593,6 +593,7 @@ async def speech_translate(
         raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
     if not audio:
         raise HTTPException(422, "Audio file is empty")
+
     try:
         target = SarvamClient.normalize_language(target_language)
         if target not in TRANSLATION_LANGUAGES:
@@ -607,6 +608,7 @@ async def speech_translate(
         else:
             source = "unknown"
             speech_code = "unknown"
+
         recognition = await _transcribe_audio(
             file.filename or "bharat-voice-translation",
             file.content_type or "application/octet-stream",
@@ -617,6 +619,7 @@ async def speech_translate(
         transcript = str(recognition.get("transcript") or "").strip()
         if not transcript:
             raise HTTPException(422, "No speech was recognised. Please try recording again.")
+
         detected_code = recognition.get("language_code")
         if auto_detect:
             if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
@@ -630,6 +633,7 @@ async def speech_translate(
                         "Select the spoken language manually and retry.",
                     )
                 source = prediction[0]
+
         if source == "unknown" or source not in TRANSLATION_LANGUAGES:
             raise HTTPException(
                 422,
@@ -642,6 +646,7 @@ async def speech_translate(
                 422,
                 "The spoken language and target language are the same. Choose a different target language, or switch to Transcribe mode.",
             )
+
         translated_text = await SarvamClient().translate(transcript, source, target)
         return {
             "transcript": transcript,
@@ -652,7 +657,18 @@ async def speech_translate(
             "provider": f"{recognition.get('provider', 'Speech recognition')} + Sarvam Translate",
             "auto_detected": auto_detect,
         }
-    except HTT@router.post("/text-to-speech")
+    except HTTPException:
+        raise
+    except (
+        SarvamNotConfigured,
+        SarvamProviderError,
+        GoogleGeminiNotConfigured,
+        GoogleGeminiProviderError,
+    ) as exc:
+        raise _provider_http_error(exc) from exc
+
+
+@router.post("/text-to-speech")
 async def text_to_speech(
     payload: dict,
     user: User = Depends(get_current_user),
@@ -675,7 +691,8 @@ async def text_to_speech(
                 raise _provider_http_error(sarvam_error) from sarvam_error
             raise HTTPException(
                 502,
-                f"Sarvam text-to-speech failed ({sarvam_error}); Google Gemini TTS fallback also failed ({google_error}).",
+                f"Sarvam text-to-speech failed ({sarvam_error}); "
+                f"Google Gemini TTS fallback also failed ({google_error}).",
             ) from google_error
     return Response(
         content=audio,
