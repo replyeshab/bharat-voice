@@ -188,10 +188,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .reader-action:hover { color:var(--brand); }
 .voice-panel { padding:28px; display:grid; justify-items:center; text-align:center; min-height:350px; }
 .mic-orbit { position:relative; width:150px; height:150px; display:grid; place-items:center; margin:12px 0 20px; }
-.mic-ring { position:absolute; inset:0; border-radius:50%; border:1px solid var(--line); }
+.mic-orbit-control { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:50%; display:grid; place-items:center; background:transparent; cursor:pointer; }
+.mic-orbit-control:disabled { cursor:wait; }
+.mic-orbit-control:not(:disabled):hover .mic-button { transform:scale(1.06); }
+.mic-ring { position:absolute; inset:0; border-radius:50%; border:1px solid var(--line); pointer-events:none; }
 .mic-ring:nth-child(2) { inset:14px; border-color:rgba(29,73,61,.18); }
-.mic-button { width:76px; height:76px; border:0; border-radius:50%; display:grid; place-items:center; color:#fff; background:var(--brand); cursor:pointer; box-shadow:0 10px 25px rgba(29,73,61,.22); }
-.mic-button.listening { background:#b55d52; box-shadow:0 0 0 10px rgba(181,93,82,.1),0 10px 25px rgba(181,93,82,.22); }
+.mic-button { width:76px; height:76px; border:0; border-radius:50%; display:grid; place-items:center; color:#fff; background:var(--brand); box-shadow:0 10px 25px rgba(29,73,61,.22); pointer-events:none; transition:transform .18s,background .18s,box-shadow .18s; }
+.mic-orbit-control.listening .mic-button { background:#b55d52; box-shadow:0 0 0 10px rgba(181,93,82,.1),0 10px 25px rgba(181,93,82,.22); }
 .voice-panel h2 { font-family:Georgia,"Noto Serif",serif; font-size:21px; font-weight:500; margin:0; }
 .voice-panel p { color:var(--muted); font-size:10px; line-height:1.6; max-width:360px; margin:8px auto 15px; }
 .transcript-box { width:min(100%,600px); min-height:75px; padding:13px; border:1px solid var(--line); border-radius:9px; background:var(--surface-2); color:var(--ink); font-size:11px; line-height:1.6; text-align:left; white-space:pre-wrap; }
