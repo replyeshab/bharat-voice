@@ -163,3 +163,12 @@ async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch
         assert not entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["supported"]
         assert entries[code]["capabilities"]["speech_recognition"]["providers"]["sravaani"]["supported"]
         assert entries[code]["capabilities"]["speech_recognition"]["status"] == "available"
+
+
+def test_bodhan_uses_speaker_recorded_in_each_language():
+    from app.services.bodhan import BODHAN_LANGUAGE_VOICES
+
+    assert BODHAN_LANGUAGE_VOICES["mni"] == "Thoibi"
+    assert BODHAN_LANGUAGE_VOICES["brx"] == "Gwrbw"
+    assert BODHAN_LANGUAGE_VOICES["sat"] == "Phulmani"
+    assert BODHAN_LANGUAGE_VOICES["en"] == "Amit"
