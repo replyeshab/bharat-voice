@@ -8,6 +8,7 @@ from app.services.sarvam import (
     TRANSLATION_LANGUAGES,
     TTS_LANGUAGES,
 )
+from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.google_vision import (
     GOOGLE_VISION_EXPERIMENTAL_LANGUAGES,
     GOOGLE_VISION_LANGUAGES,
@@ -65,34 +66,78 @@ async def list_languages():
     langs = []
     for item in LANGUAGES:
         code = item["code"]
-        supported_ocr_modes = ["document", "scene"] if code in GOOGLE_VISION_LANGUAGES else []
-        ocr_modes = supported_ocr_modes if settings.google_vision_ready else []
+        google_supported_modes = ["document", "scene"] if code in GOOGLE_VISION_LANGUAGES else []
+        bodhan_supported_modes = ["document"] if code in BODHAN_OCR_LANGUAGES else []
+        google_configured = bool(settings.google_vision_ready)
+        bodhan_configured = bool(settings.bodhan_api_key)
+        provider_options = {
+            "google_vision": {
+                "supported": bool(google_supported_modes),
+                "configured": google_configured,
+                "modes": google_supported_modes,
+            },
+            "bodhan_indic_ocr": {
+                "supported": bool(bodhan_supported_modes),
+                "configured": bodhan_configured,
+                "modes": bodhan_supported_modes,
+            },
+        }
+        configured_modes = set()
+        supported_modes = set()
+        if google_supported_modes:
+            supported_modes.update(google_supported_modes)
+            if google_configured:
+                configured_modes.update(google_supported_modes)
+        if bodhan_supported_modes:
+            supported_modes.update(bodhan_supported_modes)
+            if bodhan_configured:
+                configured_modes.update(bodhan_supported_modes)
 
-        if ocr_modes:
+        configured_providers = [
+            name for name, option in provider_options.items()
+            if option["supported"] and option["configured"]
+        ]
+        supported_providers = [
+            name for name, option in provider_options.items()
+            if option["supported"]
+        ]
+        if configured_modes:
             ocr_quality = (
                 "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
                 else "experimental" if code in GOOGLE_VISION_EXPERIMENTAL_LANGUAGES
                 else "supported"
             )
+            provider_names = {
+                "google_vision": "Google Cloud Vision",
+                "bodhan_indic_ocr": "Bodhan IndicOCR",
+            }
             ocr_capability = {
                 "status": "available",
-                "provider": "Google Cloud Vision",
+                "provider": " + ".join(provider_names[name] for name in configured_providers),
                 "quality": ocr_quality,
-                "modes": ocr_modes,
-                "supported_modes": supported_ocr_modes,
+                "modes": sorted(configured_modes),
+                "supported_modes": sorted(supported_modes),
+                "providers": provider_options,
                 "note": (
-                    "Google Vision maps this language to a general Latin model; accuracy may be lower."
-                    if code in GOOGLE_VISION_MAPPED_LANGUAGES
+                    "Bodhan IndicOCR is an optional metered cloud API; Google Vision is also available where listed. Review names, numbers and reading order."
+                    if len(configured_providers) > 1
+                    else "Bodhan IndicOCR is an optional metered hosted API. Review names, numbers and reading order."
+                    if configured_providers == ["bodhan_indic_ocr"]
                     else "Google Vision document and scene text recognition are configured. Review names, numbers and low-resolution text."
                 ),
             }
-        elif supported_ocr_modes:
+        elif supported_providers:
+            provider_names = {
+                "google_vision": "Google Cloud Vision",
+                "bodhan_indic_ocr": "Bodhan IndicOCR",
+            }
             ocr_capability = {
                 "status": "provider_available_unconfigured",
-                "provider": "Google Cloud Vision",
+                "provider": " + ".join(provider_names[name] for name in supported_providers),
                 "modes": [],
-                "supported_modes": supported_ocr_modes,
-                "note": "Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment to enable Google Vision OCR.",
+                "supported_modes": sorted(supported_modes),
+                "providers": provider_options,
+                "note": "Add the API key for Google Vision or Bodhan to enable the corresponding OCR provider. Bodhan is metered after its starter credit.",
             }
         else:
             ocr_capability = {
@@ -100,8 +145,9 @@ async def list_languages():
                 "provider": None,
                 "modes": [],
                 "supported_modes": [],
+                "providers": provider_options,
                 "note": (
-                    "Google Cloud Vision does not list this language/script in its OCR language support table. "
+                    "Neither Google Vision nor Bodhan IndicOCR lists this language/script in its OCR language coverage. "
                     "Do not assume that a related script baseline is equivalent."
                 ),
             }
@@ -134,9 +180,9 @@ async def list_languages():
     return {
         "languages": langs,
         "note": (
-            "Google Cloud Vision is the only OCR provider. Document mode uses DOCUMENT_TEXT_DETECTION; scene mode uses TEXT_DETECTION. "
+            "Google Cloud Vision supports document and scene OCR; Bodhan IndicOCR is an optional metered document-OCR provider that processes PDF pages separately. "
             "Khasi is mapped to Google's Latin recognition model and should be treated as lower-confidence. "
-            "Gondi, Mundari, Garo, Kokborok and Santali are not listed by Google in its OCR language support table. "
+            "Bodhan lists scheduled Indian languages including Manipuri, Bodo and Santali; neither provider should be assumed to support Gondi, Mundari, Garo or Kokborok OCR. "
             "Translation, speech recognition and TTS are separate capabilities and continue to use their configured language services."
         ),
     }
