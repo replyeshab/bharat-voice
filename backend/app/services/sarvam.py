@@ -28,7 +28,8 @@ LANGUAGE_CODES: dict[str, str] = {
 }
 
 TRANSLATION_LANGUAGES = set(LANGUAGE_CODES)
-# Saaras v4 currently documents these 22 Indian languages plus English.
+# Saaras v4 documents 22 scheduled Indian languages plus English. This includes Northeast languages
+# Assamese, Manipuri and Bodo, as well as Santali. Provider quality still needs real-audio evaluation.
 SPEECH_LANGUAGES = set(LANGUAGE_CODES)
 # Bulbul v3 documents 11 language codes; `or` is retained as an app alias for `od`.
 TTS_LANGUAGES = {"en", "bn", "hi", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
@@ -56,7 +57,7 @@ SUMMARY_LANGUAGE_NAMES = {
     "kok": "Konkani", "ks": "Kashmiri", "mai": "Maithili", "mni": "Manipuri",
     "ne": "Nepali", "sa": "Sanskrit", "sd": "Sindhi", "ur": "Urdu",
 }
-DETECTION_LANGUAGES = {"en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
+DETECTION_LANGUAGES = set(SPEECH_LANGUAGES)
 
 
 class SarvamClient:
