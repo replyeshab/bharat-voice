@@ -328,8 +328,11 @@ export default function VoicePage() {
     setError("");
     setNotice(chatMicModeRef.current ? "Detecting your spoken language and preparing your newspaper question…" : "Sending your recording for speech recognition…");
     try {
-      const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
-      const audioFile = new File([blob], `bharat-voice-recording.${extension}`, { type: mimeType || "audio/webm" });
+      // MediaRecorder may return values such as "audio/webm;codecs=opus".
+      // Send only the base MIME type; Sarvam's upload allowlist rejects codec parameters.
+      const normalizedMimeType = (mimeType || "audio/webm").split(";", 1)[0].trim().toLowerCase() || "audio/webm";
+      const extension = normalizedMimeType.includes("mp4") ? "m4a" : normalizedMimeType.includes("ogg") ? "ogg" : "webm";
+      const audioFile = new File([blob], `bharat-voice-recording.${extension}`, { type: normalizedMimeType });
 
       if (speechMode === "translate" && !chatMicModeRef.current) {
         const form = new FormData();
