@@ -595,13 +595,25 @@ async def speech_translate(
         raise HTTPException(422, "Audio file is empty")
 
     try:
-        target = SarvamClient.normalize_language(target_language)
+        try:
+            target = SarvamClient.normalize_language(target_language)
+        except SarvamProviderError as exc:
+            raise HTTPException(
+                422,
+                f"Translation is not configured for '{target_language}'. Choose a language supported by Sarvam Translate.",
+            ) from exc
         if target not in TRANSLATION_LANGUAGES:
             raise HTTPException(422, f"Translation is not configured for '{target_language}'")
         requested_source = source_language.strip().lower()
         auto_detect = requested_source in {"", "auto", "unknown"}
         if not auto_detect:
-            source = SarvamClient.normalize_language(requested_source)
+            try:
+                source = SarvamClient.normalize_language(requested_source)
+            except SarvamProviderError as exc:
+                raise HTTPException(
+                    422,
+                    f"Speech recognition may support '{source_language}', but Sarvam Translate does not. Use Transcribe mode for the original-language transcript.",
+                ) from exc
             if source not in SPEECH_LANGUAGES or source not in TRANSLATION_LANGUAGES:
                 raise HTTPException(422, f"Speech translation is not configured for '{source_language}'")
             speech_code = LANGUAGE_CODES[source]
@@ -623,7 +635,13 @@ async def speech_translate(
         detected_code = recognition.get("language_code")
         if auto_detect:
             if detected_code and str(detected_code).lower() not in {"unknown", "null"}:
-                source = SarvamClient.normalize_language(str(detected_code))
+                try:
+                    source = SarvamClient.normalize_language(str(detected_code))
+                except SarvamProviderError as exc:
+                    raise HTTPException(
+                        422,
+                        f"Speech recognized '{detected_code}', but Sarvam Translate does not support that language yet. Switch to Transcribe mode to keep the original transcript.",
+                    ) from exc
             else:
                 prediction = await SarvamClient().detect_language(transcript)
                 if prediction is None:
