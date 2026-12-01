@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     google_cloud_vision_api_key: str | None = None
     google_cloud_project_id: str | None = None
     google_cloud_location: str = "global"
+    sravaani_space_id: str = "ARTPARK-IISc/SraVaani-Multilingual-ASR"
+    huggingface_token: str | None = None
     sarvam_chat_model: str = "sarvam-105b"
     sarvam_conversation_model: str = "sarvam-105b-conversations"
     tesseract_cmd: str = "/usr/bin/tesseract"
