@@ -15,8 +15,8 @@ const speechLanguages = [
   { code: "od-IN", name: "Odia", native: "ଓଡ଼ିଆ", tts: true },
   { code: "ta-IN", name: "Tamil", native: "தமிழ்", tts: true },
   { code: "te-IN", name: "Telugu", native: "తెలుగు", tts: true },
-  { code: "brx-IN", name: "Bodo", native: "बड़ो", region: "Northeast", tts: false },
-  { code: "sat-IN", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ", region: "Eastern India", tts: false },
+  { code: "brx-IN", name: "Bodo", native: "बड़ो", region: "Northeast · tribal", tts: false },
+  { code: "sat-IN", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ", region: "Eastern India · tribal", tts: false },
   { code: "gu-IN", name: "Gujarati", native: "ગુજરાતી", tts: true },
   { code: "kn-IN", name: "Kannada", native: "ಕನ್ನಡ", tts: true },
   { code: "ml-IN", name: "Malayalam", native: "മലയാളം", tts: true },
@@ -110,6 +110,8 @@ export default function VoicePage() {
   const [translationSourceLanguage, setTranslationSourceLanguage] = useState("auto");
   const [translationTargetLanguage, setTranslationTargetLanguage] = useState("hi-IN");
   const [listening, setListening] = useState(false);
+  const [startingRecording, setStartingRecording] = useState(false);
+  const [detectedLanguageConfidence, setDetectedLanguageConfidence] = useState<number | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -132,6 +134,7 @@ export default function VoicePage() {
   const [recognizedCommand, setRecognizedCommand] = useState<{ label: string; href: string } | null>(null);
   const router = useRouter();
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const startingRecordingRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -339,8 +342,12 @@ export default function VoicePage() {
         setSourceTranscript(result.transcript);
         setTranscript(result.translated_text);
         setDetectedSpokenLanguage(result.source_language);
+        setDetectedLanguageConfidence(result.language_probability ?? null);
         setProvider(result.provider);
-        setNotice(`Detected ${speechLanguages.find(item => item.code.toLowerCase().startsWith(result.source_language))?.name ?? result.source_language}; translated into ${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.`);
+        const confidenceNote = typeof result.language_probability === "number"
+          ? ` · ${Math.round(result.language_probability * 100)}% language confidence`
+          : "";
+        setNotice(`Detected ${speechLanguages.find(item => item.code.toLowerCase().startsWith(result.source_language))?.name ?? result.source_language}${confidenceNote}; translated into ${speechLanguages.find(item => item.code === translationTargetLanguage)?.name ?? translationTargetLanguage}.`);
         return;
       }
 
@@ -355,6 +362,7 @@ export default function VoicePage() {
       setTranscript(result.transcript);
       setSourceTranscript("");
       setDetectedSpokenLanguage(result.language_code || "");
+      setDetectedLanguageConfidence(result.language_probability ?? null);
       setProvider(result.provider || "Sarvam Saaras v4");
       if (chatMicModeRef.current && result.transcript.trim()) {
         const detectedLanguage = result.language_code || (chatInputLanguage === "auto" ? "" : chatInputLanguage);
@@ -388,12 +396,19 @@ export default function VoicePage() {
   }
 
   async function startRecording() {
+    // Guard synchronously so rapid taps cannot open multiple microphone streams
+    // while the browser's permission prompt is still pending.
+    if (startingRecordingRef.current || recorderRef.current?.state === "recording") return;
+    startingRecordingRef.current = true;
+    setStartingRecording(true);
     setError("");
     setNotice("");
     setProvider("");
     setAudioUrl("");
     setRecognizedCommand(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      startingRecordingRef.current = false;
+      setStartingRecording(false);
       setError("This browser cannot record microphone audio. Open Bharat Voice in the latest Chrome or Edge over HTTPS.");
       chatMicModeRef.current = false;
       setChatMicListening(false);
@@ -428,15 +443,21 @@ export default function VoicePage() {
         void transcribeRecording(blob, actualMime);
       };
       recorder.start(250);
+      startingRecordingRef.current = false;
+      setStartingRecording(false);
       setListening(true);
       if (chatMicModeRef.current) setChatMicListening(true);
-      setNotice(chatMicModeRef.current ? "Listening for your newspaper question. Speak naturally in your language." : "Listening… Speak clearly. This recording will stop automatically after 25 seconds.");
+      setNotice(chatMicModeRef.current
+        ? "Listening for your newspaper question. Speak naturally in your language, then tap the stop control."
+        : "Listening… Speak clearly. Tap the circle again when you are done. It also stops automatically after 25 seconds.");
       timerRef.current = setTimeout(() => {
         if (recorder.state === "recording") recorder.stop();
       }, 25_000);
     } catch (caught) {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
+      startingRecordingRef.current = false;
+      setStartingRecording(false);
       setListening(false);
       setChatMicListening(false);
       chatMicModeRef.current = false;
@@ -645,6 +666,7 @@ export default function VoicePage() {
     setTranscript("");
     setSourceTranscript("");
     setDetectedSpokenLanguage("");
+    setDetectedLanguageConfidence(null);
     setAudioUrl("");
     setRecognizedCommand(null);
     setError("");
@@ -690,27 +712,34 @@ export default function VoicePage() {
       <div className="card voice-panel voice-experience-card">
         <span className="eyebrow">{speechMode === "translate" ? "SPEECH TRANSLATION" : "VOICE TRANSCRIPTION"}</span>
         <div className="mic-orbit">
-          <span className="mic-ring" /><span className="mic-ring" />
           <button
-            className={`mic-button ${listening ? "listening" : ""}`}
-            aria-label={listening ? "Stop recording" : "Start voice recording"}
+            type="button"
+            className={`mic-orbit-control ${listening ? "listening" : ""}`}
+            aria-label={listening ? "Stop recording" : startingRecording ? "Opening microphone" : "Start voice recording"}
+            aria-pressed={listening}
             onClick={listening ? stopRecording : startRecording}
-            disabled={transcribing}
+            disabled={transcribing || startingRecording}
           >
-            {listening ? <MicOff size={28} /> : <Mic size={28} />}
+            <span className="mic-ring" aria-hidden="true" />
+            <span className="mic-ring" aria-hidden="true" />
+            <span className="mic-button" aria-hidden="true">
+              {listening ? <MicOff size={28} /> : <Mic size={28} />}
+            </span>
           </button>
         </div>
-        <h2>{listening ? "Listening…" : transcribing ? (speechMode === "translate" ? "Transcribing and translating…" : "Transcribing your voice…") : speechMode === "translate" ? "What would you like translated?" : "What would you like to say?"}</h2>
+        <h2>{startingRecording ? "Connecting to your microphone…" : listening ? "Listening…" : transcribing ? (speechMode === "translate" ? "Transcribing and translating…" : "Transcribing your voice…") : speechMode === "translate" ? "What would you like translated?" : "What would you like to say?"}</h2>
         <p>
-          {listening
-            ? "Speak naturally. Tap the microphone again to finish early."
-            : transcribing
+          {startingRecording
+            ? "Allow microphone access in your browser. Recording will start as soon as permission is granted."
+            : listening
+              ? "Speak naturally. Tap anywhere inside the circle to stop recording."
+              : transcribing
               ? speechMode === "translate"
                 ? "Your speech is being recognised, then translated into your chosen destination language."
                 : "Your recording is being transcribed securely through your configured speech provider."
               : speechMode === "translate"
-                ? "Tap the microphone to record up to 25 seconds. Choose the language you will speak and the language you want to receive. BharatVoice will translate the recording."
-                : "Tap the microphone to record up to 25 seconds. You can edit the transcript, run a navigation command, or listen with text-to-speech."}
+                ? "Tap the circle to start recording, then tap it again to stop. Choose your destination language; BharatVoice will identify supported spoken languages automatically. Clips stop after 25 seconds."
+                : "Tap the circle to start recording, then tap it again to stop. You can edit the transcript, run a navigation command, or listen with text-to-speech. Clips stop after 25 seconds."}
         </p>
 
         <div className="voice-language-control">
@@ -752,13 +781,16 @@ export default function VoicePage() {
           {speechMode === "translate" && <small>
             Translation is bidirectional: English ↔ Indian languages and Indian language ↔ Indian language (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi). Saaras recognises supported spoken languages; Sarvam Translate handles the selected source-to-target direction. Playback uses Bulbul only for its 11 supported languages, otherwise an installed device voice is attempted.
           </small>}
+          <small className="field-help" style={{display:"block",marginTop:8}}>
+            Tribal-language coverage: automatic speech recognition and translation currently include Bodo and Santali. {researchLanguages.map((item) => item.label.split(" — ")[0]).join(", ")} are not yet supported by the connected speech recognizer; they need a validated language-specific model before BharatVoice can claim to detect them.
+          </small>
         </div>
 
         {sourceTranscript && speechMode==="translate" && <div className="field-help" style={{width:"min(100%,620px)",marginTop:12,textAlign:"left"}}>
-          **Recognised speech** · {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}
+          **Recognised speech** · {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}{typeof detectedLanguageConfidence === "number" ? ` · ${Math.round(detectedLanguageConfidence * 100)}% confidence` : ""}
           <p style={{whiteSpace:"pre-wrap",margin:"5px 0"}}>{sourceTranscript}</p>
         </div>}
-        {detectedSpokenLanguage && speechMode==="transcribe" && <div className="field-help">Detected language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}</div>}
+        {detectedSpokenLanguage && speechMode==="transcribe" && <div className="field-help">Detected language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(detectedSpokenLanguage.toLowerCase().split("-")[0]))?.name ?? detectedSpokenLanguage}{typeof detectedLanguageConfidence === "number" ? ` · ${Math.round(detectedLanguageConfidence * 100)}% confidence` : ""}{typeof detectedLanguageConfidence === "number" && detectedLanguageConfidence < 0.7 ? " · Please verify the transcript; language detection is uncertain." : ""}</div>}
         {speechMode === "translate" && <label className="form-label" htmlFor="voice-translation-output" style={{display:"block",textAlign:"left",width:"min(100%,620px)",margin:"14px auto 6px"}}>
           Translation output · {speechLanguages.find(item=>item.code===translationTargetLanguage)?.name ?? translationTargetLanguage}
         </label>}
@@ -875,7 +907,7 @@ export default function VoicePage() {
         <label className="form-label" htmlFor="news-chat-question">Ask about the article</label>
         <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
         <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10, flexWrap:"wrap" }}>
-          <button type="button" className="btn btn-secondary" onClick={()=>void startChatRecording()} disabled={chatBusy||transcribing||(!chatMicListening&&listening)||!selectedDocument}>
+          <button type="button" className="btn btn-secondary" onClick={()=>void startChatRecording()} disabled={chatBusy||transcribing||startingRecording||(!chatMicListening&&listening)||!selectedDocument}>
             {chatMicListening?<><MicOff size={15}/> Stop voice question</>:<><Mic size={15}/> Ask by voice</>}
           </button>
           <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
