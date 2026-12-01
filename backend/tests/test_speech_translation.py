@@ -133,3 +133,63 @@ async def test_speech_translate_rejects_same_source_and_target_language(monkeypa
 
     assert error.value.status_code == 422
     assert "same" in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_speech_translate_supports_manipuri_to_english(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_speech_to_text(self, filename, content_type, audio, language_code, mode):
+        captured["speech_language"] = language_code
+        return {"transcript": "ꯃꯤꯇꯩꯂꯣꯟ", "language_code": "mni-IN", "language_probability": 0.98}
+
+    async def fake_translate(self, text, source_language, target_language):
+        captured["pair"] = (source_language, target_language)
+        return "Manipuri text translated to English."
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fake_speech_to_text)
+    monkeypatch.setattr(ai.SarvamClient, "translate", fake_translate)
+    upload = UploadFile(filename="question.webm", file=BytesIO(b"fake-audio"))
+
+    result = await ai.speech_translate(
+        upload,
+        source_language="mni-IN",
+        target_language="en-IN",
+        user=SimpleNamespace(id="user-1"),
+    )
+
+    assert captured["speech_language"] == "mni-IN"
+    assert captured["pair"] == ("mni", "en")
+    assert result["source_language"] == "mni"
+    assert result["target_language"] == "en"
+
+
+@pytest.mark.asyncio
+async def test_speech_translate_supports_english_to_assamese(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_speech_to_text(self, filename, content_type, audio, language_code, mode):
+        captured["speech_language"] = language_code
+        return {"transcript": "The community meeting starts tomorrow.", "language_code": "en-IN"}
+
+    async def fake_translate(self, text, source_language, target_language):
+        captured["pair"] = (source_language, target_language)
+        return "সম্প্ৰদায়ৰ সভাখন কাইলৈ আৰম্ভ হ'ব।"
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fake_speech_to_text)
+    monkeypatch.setattr(ai.SarvamClient, "translate", fake_translate)
+    upload = UploadFile(filename="question.webm", file=BytesIO(b"fake-audio"))
+
+    result = await ai.speech_translate(
+        upload,
+        source_language="en-IN",
+        target_language="as-IN",
+        user=SimpleNamespace(id="user-1"),
+    )
+
+    assert captured["speech_language"] == "en-IN"
+    assert captured["pair"] == ("en", "as")
+    assert result["source_language"] == "en"
+    assert result["target_language"] == "as"
