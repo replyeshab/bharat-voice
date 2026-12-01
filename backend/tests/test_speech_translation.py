@@ -285,3 +285,83 @@ def test_speech_content_type_strips_media_recorder_codec_parameters(monkeypatch)
     assert captured["mime_type"] == "audio/webm"
     assert captured["filename"] == "recording.webm"
     assert result["transcript"] == "hello"
+
+
+@pytest.mark.asyncio
+async def test_explicit_google_provider_uses_gemini_audio_recognition(monkeypatch):
+    captured = {}
+
+    class FakeGoogleClient:
+        async def speech_to_text(self, filename, content_type, audio, language_code):
+            captured.update({
+                "filename": filename,
+                "content_type": content_type,
+                "audio": audio,
+                "language_code": language_code,
+            })
+            return {
+                "transcript": "ꯃꯩꯇꯩꯂꯣꯟ",
+                "language_code": "mni",
+                "language_probability": None,
+                "provider": "Google Gemini test",
+                "mode": "transcribe",
+            }
+
+    async def should_not_call_sarvam(*args, **kwargs):
+        raise AssertionError("Explicit Google selection must not call Sarvam.")
+
+    monkeypatch.setattr(ai, "GoogleGeminiSpeechClient", FakeGoogleClient)
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", should_not_call_sarvam)
+    result = await ai._transcribe_audio(
+        "manipuri.webm", "audio/webm;codecs=opus", b"audio", "mni-IN", "google"
+    )
+    assert captured["language_code"] == "mni-IN"
+    assert result["language_code"] == "mni"
+
+
+@pytest.mark.asyncio
+async def test_auto_speech_provider_falls_back_to_gemini_when_saaras_fails(monkeypatch):
+    monkeypatch.setattr(ai.settings, "google_cloud_project_id", "demo-project")
+
+    async def fail_saaras(self, *args, **kwargs):
+        raise ai.SarvamProviderError("Saaras unavailable")
+
+    class FakeGoogleClient:
+        async def speech_to_text(self, filename, content_type, audio, language_code):
+            return {
+                "transcript": "Meiteilon audio transcript",
+                "language_code": "mni",
+                "language_probability": None,
+                "provider": "Google Gemini test",
+                "mode": "transcribe",
+            }
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fail_saaras)
+    monkeypatch.setattr(ai, "GoogleGeminiSpeechClient", FakeGoogleClient)
+    result = await ai._transcribe_audio(
+        "manipuri.webm", "audio/webm", b"audio", "unknown", "auto"
+    )
+    assert result["language_code"] == "mni"
+    assert result["provider"] == "Google Gemini test"
+
+
+@pytest.mark.asyncio
+async def test_text_to_speech_uses_gemini_when_bulbul_does_not_support_language(monkeypatch):
+    from types import SimpleNamespace
+
+    async def fail_bulbul(self, text, language):
+        raise ai.SarvamProviderError("Bulbul does not support Manipuri")
+
+    class FakeGoogleClient:
+        async def text_to_speech(self, text):
+            assert text == "ꯃꯩꯇꯩꯂꯣꯟ"
+            return b"fake-wav"
+
+    monkeypatch.setattr(ai.SarvamClient, "text_to_speech", fail_bulbul)
+    monkeypatch.setattr(ai, "GoogleGeminiSpeechClient", FakeGoogleClient)
+    response = await ai.text_to_speech(
+        {"text": "ꯃꯩꯇꯩꯂꯣꯟ", "language": "mni"},
+        user=SimpleNamespace(id="user-1"),
+    )
+    assert response.body == b"fake-wav"
+    assert response.headers["X-Speech-Provider"] == "Google Gemini 3.8 Flash TTS"
