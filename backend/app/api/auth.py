@@ -1,12 +1,13 @@
 import hashlib
 import html
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -23,6 +24,8 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.storage import get_storage
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 SESSION_COOKIE = "bv_session"
@@ -123,22 +126,48 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
             detail="Password-reset email is not configured yet. The service owner must configure Resend in Render.",
         )
 
-    user = await db.scalar(select(User).where(User.email == payload.email.lower(), User.is_active.is_(True)))
+    user = await db.scalar(
+        select(User)
+        .where(User.email == payload.email.lower(), User.is_active.is_(True))
+        .with_for_update()
+    )
     if not user:
         return {"message": GENERIC_RESET_MESSAGE}
 
-    raw_token = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
+    recent_requests = await db.scalar(
+        select(func.count(PasswordResetToken.id)).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.created_at >= now - timedelta(hours=1),
+        )
+    )
+    # Keep the response identical for existing and unknown accounts. The user-row
+    # lock serializes concurrent requests for this address before this limit check.
+    if int(recent_requests or 0) >= 3:
+        return {"message": GENERIC_RESET_MESSAGE}
+
+    # Keep short-lived request history so the per-account limit cannot be bypassed
+    # by deleting earlier outstanding reset tokens.
+    await db.execute(
+        delete(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.created_at < now - timedelta(days=1),
+        )
+    )
+    await db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+
+    raw_token = secrets.token_urlsafe(32)
     token_record = PasswordResetToken(
         user_id=user.id,
         token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         expires_at=now + timedelta(minutes=PASSWORD_RESET_MINUTES),
-    )
-    await db.execute(
-        delete(PasswordResetToken).where(
-            PasswordResetToken.user_id == user.id,
-            PasswordResetToken.used_at.is_(None),
-        )
     )
     db.add(token_record)
     await db.flush()
@@ -146,9 +175,15 @@ async def forgot_password(payload: ForgotPasswordRequest, db: AsyncSession = Dep
     reset_url = f"{settings.frontend_url.rstrip('/')}/reset-password?token={quote(raw_token, safe='')}"
     try:
         await send_password_reset_email(user.email, user.full_name, reset_url)
-    except HTTPException:
+    except HTTPException as exc:
         await db.rollback()
-        raise
+        # Do not distinguish a provider delivery failure for a registered address
+        # from the normal response for an unknown address.
+        logger.warning(
+            "password_reset_email_delivery_failed",
+            extra={"user_id": str(user.id), "status_code": exc.status_code},
+        )
+        return {"message": GENERIC_RESET_MESSAGE}
 
     await db.commit()
     return {"message": GENERIC_RESET_MESSAGE}
@@ -178,10 +213,13 @@ async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depen
     user.password_changed_at = now
     token_record.used_at = now
     await db.execute(
-        delete(PasswordResetToken).where(
+        update(PasswordResetToken)
+        .where(
             PasswordResetToken.user_id == user.id,
             PasswordResetToken.id != token_record.id,
+            PasswordResetToken.used_at.is_(None),
         )
+        .values(used_at=now)
     )
     await db.commit()
     return {"message": "Your password has been updated. Please sign in with your new password."}
