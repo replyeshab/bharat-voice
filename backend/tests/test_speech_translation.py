@@ -365,3 +365,31 @@ async def test_text_to_speech_uses_gemini_when_bulbul_does_not_support_language(
     )
     assert response.body == b"fake-wav"
     assert response.headers["X-Speech-Provider"] == "Google Gemini 3.8 Flash TTS"
+
+
+@pytest.mark.asyncio
+async def test_google_detected_language_without_sarvam_translation_is_a_clear_422(monkeypatch):
+    class FakeGoogleClient:
+        async def speech_to_text(self, filename, content_type, audio, language_code):
+            return {
+                "transcript": "Bonjour, comment allez-vous?",
+                "language_code": "fr",
+                "language_probability": None,
+                "provider": "Google Gemini test",
+                "mode": "transcribe",
+            }
+
+    monkeypatch.setattr(ai, "GoogleGeminiSpeechClient", FakeGoogleClient)
+    upload = UploadFile(filename="french.webm", file=BytesIO(b"fake-audio"))
+
+    with pytest.raises(ai.HTTPException) as error:
+        await ai.speech_translate(
+            upload,
+            source_language="auto",
+            target_language="hi-IN",
+            speech_provider="google",
+            user=SimpleNamespace(id="user-1"),
+        )
+
+    assert error.value.status_code == 422
+    assert "Sarvam Translate does not support that language yet" in error.value.detail
