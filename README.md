@@ -111,35 +111,34 @@ When Sarvam is not configured or the model call fails, the endpoint returns a vi
 
 ## Voice assistant, cross-language translation and read-aloud
 
-BharatVoice has two speech workflows. They are related, but they solve different tasks:
+BharatVoice has two speech workflows:
 
-### 1. Translate speech
+### 1. Bidirectional speech translation
 
-- Choose **Translate speech into a language you choose** on the Voice page.
-- Speak in a source language selected manually, or use Saaras to detect it automatically.
-- BharatVoice transcribes the recording first, then sends the transcript to Sarvam Translate to convert it into the target language you selected.
-- The source and target must be different languages; the app rejects an identity translation instead of presenting the unchanged transcript as a translation.
-- Example: **Bengali speech → Bengali transcript → Hindi translation**. English-to-Indian-language and Indian-language-to-English directions are supported when the configured provider supports the selected pair.
+- Choose a spoken source language manually or use Saaras v4 auto-detection.
+- Choose a different destination language. The source and destination can be any pair exposed by Sarvam Translate, including **English ↔ Indian languages** and **Indian language ↔ Indian language** (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi).
+- BharatVoice recognises the recording with Sarvam Saaras v4, then translates the transcript with Sarvam Translate.
+- The source transcript and translated output are shown separately. Identity translation is rejected.
+- Translation support does not imply speech-output support: playback uses Bulbul v3 for its 11 documented languages or an installed browser/device voice when available.
 
 ### 2. Ask a newspaper by voice
 
 - Select a completed newspaper and ask a question using the microphone.
-- The **Spoken question language** and **Answer language** are independent controls. Saaras can detect the spoken language, or you can choose it manually.
-- When the spoken question and newspaper use different supported languages, BharatVoice translates the question into the newspaper's language for retrieval. The assistant then answers in the separately selected answer language.
-- The answer is grounded in retrieved OCR passages and includes source references. The Voice Edition can then read the answer aloud in the selected answer language.
-- Example: **Bengali voice question → English newspaper retrieval → Hindi answer → Hindi speech**.
+- The **Spoken question language** and **Answer language** are independent controls.
+- When the spoken question and newspaper use different supported languages, BharatVoice translates the question into the newspaper's language for retrieval. The assistant answers in the separately selected answer language.
+- Answers use retrieved OCR passages, citation validation and page references where available.
 
-### Speech providers and limitations
+### Speech providers and Northeast-language coverage
 
-- The main microphone uses the configured **Sarvam Saaras** speech service. The browser microphone fallback requires a manually selected source language; automatic detection is provided by Saaras.
-- Translation uses **Sarvam Translate**. Recognition, translation and text-to-speech have different language coverage; support for one does not imply support for all three.
-- Natural server-generated read-aloud uses **Sarvam Bulbul v3**. Its documented language set in this project is English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia.
-- Where Bulbul v3 is not available for a selected voice workflow, the browser/device voice may be used when available; pronunciation and voice quality then depend on the user's device.
-- Gondi, Mundari, Khasi, Garo and Kokborok are not claimed as fully integrated end-to-end speech/translation languages. Dedicated OCR, translation and speech work for these languages remains a research and roadmap area.
-- Long passages are split into provider-sized chunks and merged into a single WAV response. The Reader and Voice Edition include a playable audio control if browser autoplay is blocked.
-- Character-by-character spelling remains a separate browser speech feature and depends on an installed voice for the selected script.
+- **Speech recognition:** Saaras v4 supports 22 Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. Real-world accuracy still needs evaluation on representative accents, dialects and recording conditions.
+- **Text translation:** Sarvam Translate supports bidirectional translation across English and the 22 scheduled Indian languages, including Assamese, Manipuri, Bodo and Santali.
+- **Text-to-speech:** Bulbul v3 supports 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. For other recognized/translated languages, the app attempts an installed browser/device voice; availability and quality depend on that device.
+- **Gondi, Mundari, Khasi, Garo and Kokborok** are not advertised as integrated speech/translation languages. They remain research targets requiring validated language-specific speech and translation systems, suitable datasets and human evaluation.
+- Speech recognition, translation and speech synthesis are separate capabilities. A language appearing in one capability does not imply support in the others.
+- Long text-to-speech passages are split into provider-sized chunks and merged into one WAV response. Audio controls are provided if browser autoplay is blocked.
 
 Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits.
+
 ## Technology
 
 | Area | Technologies |
