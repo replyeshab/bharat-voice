@@ -149,6 +149,7 @@ async def _transcribe_audio(
             raise _provider_http_error(exc) from exc
 
     sarvam_error: Exception | None = None
+    sarvam_recognition: dict | None = None
     try:
         recognition = await SarvamClient().speech_to_text(
             filename, content_type, audio, language_code, mode
@@ -158,6 +159,7 @@ async def _transcribe_audio(
         has_manual_language = requested_short not in {"", "unknown", "auto"}
         if selected == "sarvam" or has_detected_language or has_manual_language:
             return recognition
+        sarvam_recognition = recognition
         sarvam_error = SarvamProviderError(
             "Saaras returned a transcript without a reliable language label."
         )
@@ -183,6 +185,12 @@ async def _transcribe_audio(
             filename, content_type, audio, language_code
         )
     except SraVaaniProviderError as sravaani_error:
+        if sarvam_recognition and str(sarvam_recognition.get("transcript") or "").strip():
+            # Keep a usable transcript even when the fallback demo is sleeping,
+            # rate-limited or temporarily unavailable.
+            sarvam_recognition["provider"] = "Sarvam Saaras v4 · language label unavailable; SraVaani fallback failed"
+            sarvam_recognition["fallback_notice"] = str(sravaani_error)
+            return sarvam_recognition
         if sarvam_error:
             raise HTTPException(
                 502,
