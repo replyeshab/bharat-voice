@@ -2,6 +2,7 @@ import io
 import wave
 
 import pytest
+from PIL import Image
 
 from app.services.bodhan import (
     BODHAN_OCR_LANGUAGES,
@@ -172,3 +173,53 @@ def test_bodhan_uses_speaker_recorded_in_each_language():
     assert BODHAN_LANGUAGE_VOICES["brx"] == "Gwrbw"
     assert BODHAN_LANGUAGE_VOICES["sat"] == "Phulmani"
     assert BODHAN_LANGUAGE_VOICES["en"] == "Amit"
+
+
+def _sample_png() -> bytes:
+    image = Image.new("RGB", (480, 180), "white")
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    image.close()
+    return output.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_bodhan_ocr_retries_empty_page_with_enhanced_scan(monkeypatch):
+    client = object.__new__(BodhanClient)
+    attempts = []
+
+    async def fake_page(self, image_bytes):
+        attempts.append(image_bytes)
+        if len(attempts) == 1:
+            raise BodhanProviderError("Bodhan OCR returned an empty page.")
+        return "Recovered Indic newspaper headline and body text."
+
+    monkeypatch.setattr(client, "_post_ocr_page", fake_page.__get__(client, BodhanClient))
+    monkeypatch.setattr(
+        BodhanClient,
+        "_enhance_scan_image",
+        staticmethod(lambda _image: b"enhanced-scan-image"),
+    )
+
+    result = await client.extract_document_text(_sample_png(), "image/png")
+
+    assert result == "Recovered Indic newspaper headline and body text."
+    assert attempts[0] != attempts[1]
+    assert len(attempts) == 2
+
+
+@pytest.mark.asyncio
+async def test_bodhan_ocr_does_not_retry_quota_or_provider_errors(monkeypatch):
+    client = object.__new__(BodhanClient)
+    calls = {"count": 0}
+
+    async def fail_quota(self, _image_bytes):
+        calls["count"] += 1
+        raise BodhanProviderError("Bodhan credit or quota limit was reached.")
+
+    monkeypatch.setattr(client, "_post_ocr_page", fail_quota.__get__(client, BodhanClient))
+
+    with pytest.raises(BodhanProviderError, match="quota"):
+        await client.extract_document_text(_sample_png(), "image/png")
+
+    assert calls["count"] == 1
