@@ -115,9 +115,10 @@ BharatVoice has two speech workflows:
 
 ### 1. Bidirectional speech translation
 
-- Choose a spoken source language manually or use Saaras v4 auto-detection.
+- Choose a spoken source language manually or use automatic language detection.
+- Choose **Automatic**, **Sarvam Saaras v4**, or **Google Gemini 3.8 Flash** as the speech-recognition engine. Automatic mode tries Saaras first and uses Gemini when Saaras fails or cannot identify the language, provided Google Vertex AI credentials are configured.
 - Choose a different destination language. The source and destination can be any pair exposed by Sarvam Translate, including **English ↔ Indian languages** and **Indian language ↔ Indian language** (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi).
-- BharatVoice recognises the recording with Sarvam Saaras v4, then translates the transcript with Sarvam Translate.
+- BharatVoice can recognise the recording with Sarvam Saaras v4 or Google Gemini 3.8 Flash audio understanding, then translates the transcript with Sarvam Translate. Gemini transcription is an experimental general-audio-model route, not a dedicated Manipuri ASR benchmark; transcripts should be reviewed by a fluent speaker.
 - The source transcript and translated output are shown separately. Identity translation is rejected.
 - Translation support does not imply speech-output support: playback uses Bulbul v3 for its 11 documented languages or an installed browser/device voice when available.
 
@@ -130,9 +131,9 @@ BharatVoice has two speech workflows:
 
 ### Speech providers and Northeast-language coverage
 
-- **Speech recognition:** Saaras v4 supports 22 Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. Real-world accuracy still needs evaluation on representative accents, dialects and recording conditions.
+- **Speech recognition:** Saaras v4 supports 22 Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. Google Gemini 3.8 Flash accepts audio input and its documented Gemini language coverage includes Meiteilon (Manipuri); this is a general audio-understanding/transcription route and needs speaker-based evaluation before being treated as dependable Manipuri ASR. Automatic mode tries Saaras first and falls back to Gemini only when Google credentials are configured and Saaras fails or cannot identify a language.
 - **Text translation:** Sarvam Translate supports bidirectional translation across English and the 22 scheduled Indian languages, including Assamese, Manipuri, Bodo and Santali.
-- **Text-to-speech:** Bulbul v3 supports 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. For other recognized/translated languages, the app attempts an installed browser/device voice; availability and quality depend on that device.
+- **Text-to-speech:** Bulbul v3 supports 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. When Bulbul does not support a language, BharatVoice tries Google Gemini 3.8 Flash TTS if configured; Google documents 132 TTS languages, including Assamese, Manipuri and Santali. Otherwise the app attempts an installed browser/device voice when available.
 - **Gondi, Mundari, Khasi, Garo and Kokborok** are not advertised as integrated speech/translation languages. They remain research targets requiring validated language-specific speech and translation systems, suitable datasets and human evaluation.
 - Speech recognition, translation and speech synthesis are separate capabilities. A language appearing in one capability does not imply support in the others.
 - Long text-to-speech passages are split into provider-sized chunks and merged into one WAV response. Audio controls are provided if browser autoplay is blocked.
@@ -149,8 +150,8 @@ Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits
 | Background infrastructure | Redis and ARQ; the current upload endpoint still runs OCR inline |
 | OCR | Google Cloud Vision REST API, PyMuPDF for searchable PDF text-layer extraction, Pillow for image normalization |
 | Translation | Sarvam Translate |
-| Speech recognition | Sarvam Saaras |
-| Text-to-speech | Sarvam Bulbul v3 |
+| Speech recognition | Sarvam Saaras v4; optional Google Gemini 3.8 Flash |
+| Text-to-speech | Sarvam Bulbul v3; optional Google Gemini 3.8 Flash TTS |
 | Hosting | Frontend on Vercel; backend on Render or another Python host |
 
 ## Run locally
@@ -183,6 +184,9 @@ Create a backend `.env` file:
     CORS_ORIGINS=http://localhost:3000
     ALLOWED_HOSTS=localhost,127.0.0.1
     GOOGLE_CLOUD_VISION_API_KEY=your_google_vision_key
+    GOOGLE_CLOUD_PROJECT_ID=your_google_cloud_project_id
+    GOOGLE_CLOUD_LOCATION=global
+    GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
     SARVAM_API_KEY=your_sarvam_key
     SARVAM_CHAT_MODEL=sarvam-105b
     SARVAM_CONVERSATION_MODEL=sarvam-105b-conversations
@@ -191,7 +195,7 @@ Create a backend `.env` file:
     LOCAL_STORAGE_PATH=./var/uploads
     FRONTEND_URL=http://localhost:3000
 
-Never commit real keys. Use your backend host's secret/environment-variable store in deployment.
+Never commit real keys. Use your backend host's secret/environment-variable store in deployment. For Gemini speech, enable the Gemini Enterprise Agent Platform / Vertex AI API, attach billing, grant the service account permission to invoke Vertex AI models (for example, Vertex AI User), and configure Application Default Credentials. On Render, upload the service-account JSON as a secret file and set `GOOGLE_APPLICATION_CREDENTIALS` to its mounted path. The existing `GOOGLE_CLOUD_VISION_API_KEY` is not a substitute for these OAuth credentials.
 
 Apply migrations and start the API:
 
@@ -239,7 +243,7 @@ The Reader's original text box is editable to make this correction step practica
 
 - Deploy the frontend from `frontend/` to Vercel.
 - Deploy the backend from `backend/` to Render or another Python host.
-- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and supported speech services.
+- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and the existing speech services. To enable Gemini speech recognition and TTS, also configure `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_LOCATION=global`, and `GOOGLE_APPLICATION_CREDENTIALS` with a service-account secret file authorized for Vertex AI. The Gemini speech integration is optional; Sarvam-only operation remains supported.
 - The backend startup command runs Alembic migrations; ensure the new `0006_google_vision_ocr_mode` migration is applied.
 - Check `GET /health`, `GET /ready` and `GET /api/v1/languages` after deployment.
 
@@ -260,6 +264,10 @@ The Reader's original text box is editable to make this correction step practica
 - [Google Vision feature list](https://docs.cloud.google.com/vision/docs/features-list)
 - [Google Vision full-text annotations](https://docs.cloud.google.com/vision/docs/fulltext-annotations)
 - [Google Vision language support](https://docs.cloud.google.com/vision/docs/languages)
+- [Gemini audio understanding](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/audio-understanding)
+- [Gemini 3.8 Flash audio model](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-flash)
+- [Gemini 3.8 Flash TTS languages and API](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/text-to-speech/overview)
+- [Google Gemini language support](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/google-models)
 - [Sarvam Translate and speech model coverage](https://docs.sarvam.ai/api/getting-started/models)
 - [Sarvam Bulbul v3 best practices and language-specific speakers](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/bulbul-v3-best-practices)
 - [Sarvam Bulbul supported languages](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/how-to/set-the-language)
