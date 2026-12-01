@@ -3,7 +3,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeftRight, Copy, Languages, LoaderCircle, ScanText, Sparkles, Square, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
-import { api, apiBlob } from "@/lib/api";
+import { api, apiBlobResponse } from "@/lib/api";
 import { languageOptions, isTranslationReady } from "@/lib/languages";
 import { useAuth } from "@/components/auth-provider";
 import { spellOutForSpeech } from "@/lib/speech";
@@ -72,6 +72,7 @@ function ReaderContent() {
   const [speaking,setSpeaking]=useState(false);
   const [audioLoading,setAudioLoading]=useState(false);
   const [audioUrl,setAudioUrl]=useState("");
+  const [audioProvider,setAudioProvider]=useState("");
   const [audioKey,setAudioKey]=useState("");
   const audioRef=useRef<HTMLAudioElement|null>(null);
   const autoExtractionDocumentRef=useRef<string|null>(null);
@@ -250,11 +251,12 @@ function ReaderContent() {
     setAudioUrl("");
     setAudioKey("");
     try{
-      const blob=await apiBlob("/ai/text-to-speech",{
+      const audioResult=await apiBlobResponse("/ai/text-to-speech",{
         method:"POST",
         body:JSON.stringify({text:text.slice(0,30000),language}),
       });
-      const url=URL.createObjectURL(blob);
+      const url=URL.createObjectURL(audioResult.blob);
+      setAudioProvider(audioResult.headers.get("X-Speech-Provider") || "Server speech provider");
       setAudioKey(nextKey);
       setAudioUrl(url);
     }catch(e){
@@ -469,7 +471,7 @@ function ReaderContent() {
     </section>
 
     {audioUrl && <div className="card" style={{padding:14,marginTop:14}}>
-      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><Volume2 size={15}/><strong>Generated speech audio</strong><span className="field-help">Server voice · Sarvam Bulbul</span></div>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}><Volume2 size={15}/><strong>Generated speech audio</strong><span className="field-help">Server voice · {audioProvider || "configured provider"}</span></div>
       <audio ref={audioRef} controls preload="auto" src={audioUrl} onPlay={()=>setSpeaking(true)} onPause={()=>setSpeaking(false)} onEnded={()=>setSpeaking(false)} onError={()=>{setSpeaking(false);setError("The generated audio could not be decoded by this browser. Try generating it again.");}} style={{width:"100%"}}>Your browser does not support audio playback.</audio>
     </div>}
   </>;
