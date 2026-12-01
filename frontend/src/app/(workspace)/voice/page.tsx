@@ -35,8 +35,6 @@ const speechLanguages = [
 
 const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
 
-const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
-
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
   const shortCode = item.code.toLowerCase().split("-", 1)[0];
   const playbackHint = !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
