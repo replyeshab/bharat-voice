@@ -38,11 +38,11 @@ function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showP
 }
 
 const researchLanguages = [
-  { code: "gon", label: "Gondi — no validated speech/translation provider integrated yet" },
-  { code: "unr", label: "Mundari — no validated speech/translation provider integrated yet" },
-  { code: "kha", label: "Khasi — no validated speech/translation provider integrated yet" },
-  { code: "grt", label: "Garo — no validated speech/translation provider integrated yet" },
-  { code: "trp", label: "Kokborok — no validated speech/translation provider integrated yet" },
+  { code: "gon", label: "Gondi — SraVaani ASR candidate; not integrated or field-tested here" },
+  { code: "unr", label: "Mundari — no validated ASR route integrated yet" },
+  { code: "kha", label: "Khasi — no validated ASR route integrated yet" },
+  { code: "grt", label: "Garo — SraVaani ASR candidate; not integrated or field-tested here" },
+  { code: "trp", label: "Kokborok — SraVaani ASR candidate; not integrated or field-tested here" },
 ];
 
 type SpeechResult = {
@@ -405,6 +405,7 @@ export default function VoicePage() {
     setNotice("");
     setProvider("");
     setAudioUrl("");
+    setDetectedLanguageConfidence(null);
     setRecognizedCommand(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       startingRecordingRef.current = false;
@@ -745,7 +746,7 @@ export default function VoicePage() {
         <div className="voice-language-control">
           {speechMode === "transcribe" && <>
             <label className="form-label" htmlFor="voice-language">Spoken language</label>
-            <select id="voice-language" className="field" value={language} disabled={listening || transcribing} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
+            <select id="voice-language" className="field" value={language} disabled={startingRecording || listening || transcribing} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");setDetectedLanguageConfidence(null);}}>
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item) => (
                 <option key={item.code} value={item.code}>{speechLanguageOptionLabel(item, true)}</option>
@@ -754,26 +755,26 @@ export default function VoicePage() {
             <small>{language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
           </>}
           <label className="form-label" htmlFor="speech-mode">Voice task</label>
-          <select id="speech-mode" className="field" value={speechMode} disabled={listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
+          <select id="speech-mode" className="field" value={speechMode} disabled={startingRecording || listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
             <option value="translate">Translate speech into a language you choose</option>
           </select>
           {speechMode === "translate" && <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:8}}>
             <div>
               <label className="form-label" htmlFor="translation-source">I will speak in</label>
-              <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
+              <select id="translation-source" className="field" value={translationSourceLanguage} disabled={startingRecording||listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
                 <option value="auto">Auto-detect my language</option>
                 {speechLanguages.map(item=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div>
               <label className="form-label" htmlFor="translation-target">Translate into</label>
-              <select id="translation-target" className="field" value={translationTargetLanguage} disabled={listening||transcribing} onChange={event=>{setTranslationTargetLanguage(event.target.value);clearTranscript();}}>
+              <select id="translation-target" className="field" value={translationTargetLanguage} disabled={startingRecording||listening||transcribing} onChange={event=>{setTranslationTargetLanguage(event.target.value);clearTranscript();}}>
                 {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={translationSourceLanguage !== "auto" && item.code === translationSourceLanguage}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div style={{display:"flex",alignItems:"end"}}>
-              <button type="button" className="btn btn-secondary" onClick={swapTranslationLanguages} disabled={listening||transcribing||translationSourceLanguage==="auto"} title={translationSourceLanguage==="auto" ? "Choose a spoken language to swap direction" : "Swap spoken and destination languages"}>
+              <button type="button" className="btn btn-secondary" onClick={swapTranslationLanguages} disabled={startingRecording||listening||transcribing||translationSourceLanguage==="auto"} title={translationSourceLanguage==="auto" ? "Choose a spoken language to swap direction" : "Swap spoken and destination languages"}>
                 <ArrowLeftRight size={15}/> Swap languages
               </button>
             </div>
@@ -782,7 +783,7 @@ export default function VoicePage() {
             Translation is bidirectional: English ↔ Indian languages and Indian language ↔ Indian language (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi). Saaras recognises supported spoken languages; Sarvam Translate handles the selected source-to-target direction. Playback uses Bulbul only for its 11 supported languages, otherwise an installed device voice is attempted.
           </small>}
           <small className="field-help" style={{display:"block",marginTop:8}}>
-            Tribal-language coverage: automatic speech recognition and translation currently include Bodo and Santali. {researchLanguages.map((item) => item.label.split(" — ")[0]).join(", ")} are not yet supported by the connected speech recognizer; they need a validated language-specific model before BharatVoice can claim to detect them.
+            Tribal-language coverage: the connected Saaras recognizer includes Bodo and Santali. SraVaani 1.0 lists Gondi, Garo and Kokborok, but that separate model is not integrated or field-tested in BharatVoice yet. Khasi and Mundari do not have a validated speech-recognition route in this build.
           </small>
         </div>
 
