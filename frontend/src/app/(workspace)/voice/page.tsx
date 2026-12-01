@@ -39,6 +39,7 @@ const speechLanguages: VoiceLanguage[] = [
 ];
 
 const BODHAN_INDIC_SPEAK_LANGUAGES = new Set(["as", "bn", "brx", "doi", "en", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur"]);
+const BODHAN_INDIC_SPEAK_PREVIEW_LANGUAGES = new Set(["brx", "doi", "kok", "ks", "mai", "mni", "ne", "sa", "sat", "sd"]);
 const SRAVAANI_ASR_LANGUAGES = new Set(["gon", "grt", "trp"]);
 
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
@@ -46,7 +47,7 @@ function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showP
   const playbackHint = SRAVAANI_ASR_LANGUAGES.has(shortCode)
     ? " · SraVaani ASR (experimental)"
     : !item.tts && BODHAN_INDIC_SPEAK_LANGUAGES.has(shortCode)
-      ? " · Bodhan Indic-Speak when configured"
+      ? BODHAN_INDIC_SPEAK_PREVIEW_LANGUAGES.has(shortCode) ? " · Bodhan Indic-Speak preview" : " · Bodhan Indic-Speak when configured"
       : showPlaybackHint && !item.tts
         ? " · device voice for playback"
         : "";
