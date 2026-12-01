@@ -69,6 +69,8 @@ async def upload_document(
     if ocr_mode not in {"document", "scene"}:
         raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
 
+    if ocr_provider == "bodhan_indic_ocr":
+        ocr_provider = "bodhan"
     if ocr_provider not in {"google_vision", "bodhan"}:
         raise HTTPException(422, "Choose Google Vision or Bodhan IndicOCR.")
 
