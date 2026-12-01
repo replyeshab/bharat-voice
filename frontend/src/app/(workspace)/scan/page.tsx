@@ -32,7 +32,7 @@ export default function ScanPage() {
   const [cameraError,setCameraError]=useState("");
   const [ocrLanguages,setOcrLanguages]=useState<string[]>([]);
   const [ocrProvider,setOcrProvider]=useState<"google_vision"|"bodhan_indic_ocr">("google_vision");
-  const [ocrModesByLanguage,setOcrModesByLanguage]=useState<Record<string,{available:string[];supported:string[];providers:Record<string,{supported:boolean;configured:boolean;modes:string[]}>}>>({});
+  const [ocrModesByLanguage,setOcrModesByLanguage]=useState<Record<string,{available:string[];supported:string[];providers:Record<string,{supported:boolean;configured:boolean;modes?:string[]}>}>>({});
   const [capabilityLoading,setCapabilityLoading]=useState(true);
   const [capabilityError,setCapabilityError]=useState("");
   const [paidOcrConsent,setPaidOcrConsent]=useState(false);
@@ -61,8 +61,8 @@ export default function ScanPage() {
   function capturePhoto(){const video=videoRef.current;if(!video||!video.videoWidth)return;const canvas=document.createElement("canvas");canvas.width=video.videoWidth;canvas.height=video.videoHeight;const context=canvas.getContext("2d");if(!context)return;context.drawImage(video,0,0);canvas.toBlob(blob=>{if(blob){const captured=new File([blob],`bharat-voice-capture-${Date.now()}.jpg`,{type:"image/jpeg"});choose(captured);setCameraOpen(false);}},"image/jpeg",.92);}
   const languageOcrModes=ocrModesByLanguage[language]??{available:[],supported:[],providers:{}};
   const providerOption=languageOcrModes.providers[ocrProvider] ?? {supported:false,configured:false,modes:[]};
-  const modesForLanguage=providerOption.configured ? providerOption.modes : [];
-  const supportedModesForLanguage=providerOption.supported ? providerOption.modes : [];
+  const modesForLanguage=providerOption.configured ? (providerOption.modes ?? []) : [];
+  const supportedModesForLanguage=providerOption.supported ? (providerOption.modes ?? []) : [];
   const availableProviders=Object.entries(languageOcrModes.providers)
     .filter(([,option])=>option.supported)
     .map(([key])=>key);
