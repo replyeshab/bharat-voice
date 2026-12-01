@@ -2,6 +2,12 @@
 
 **News, in your language.** BharatVoice is an AI-powered multilingual news-accessibility platform that turns newspaper images, PDFs and text in the world around us into searchable, editable content, translated stories, clear summaries and speech. Readers can ask questions grounded in a selected newspaper and speak in one language while receiving an answer in another, where the configured language services support that pair.
 
+## Live demo
+
+**[Open the BharatVoice live demo](https://bharat-voice-sigma.vercel.app/)**
+
+Use the deployed app to explore the workspace, scan a newspaper, review extracted stories and advertisements, translate supported content, try voice features and ask questions about a completed upload. Some actions depend on the backend being online and on provider keys, account quotas and third-party service availability; a feature in the codebase is not a guarantee that every provider is configured or available on every deployment.
+
 ## How it works
 
 1. Upload a newspaper, poster, signboard or photo.
@@ -35,15 +41,29 @@ Google describes `DOCUMENT_TEXT_DETECTION` as optimized for dense text and docum
 
 ### Language coverage and limitations
 
-The Google Vision and Bodhan capability maps are shown independently in the scanner. Bodhan IndicOCR lists English and the 22 scheduled Indian languages; this includes Manipuri, Bodo and Santali, but does not establish support for non-scheduled tribal languages such as Gondi, Garo or Kokborok:
+Provider support is checked separately in the language registry and scanner. A language is selectable only when the chosen provider lists it; it still needs real-world evaluation.
 
-- **Listed for OCR:** English, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil and Telugu.
-- **Experimental in the current project registry:** Assamese, Odia, Sanskrit and Urdu. Test these carefully with real samples.
-- **Mapped:** Khasi is mapped to a general Latin recognition model. This is not a Khasi-finetuned recognizer and should be treated as lower-confidence.
-- **Bodhan IndicOCR:** the model card lists English plus the 22 scheduled Indian languages. It includes Manipuri, Bodo and Santali, but not Gondi, Mundari, Khasi, Garo or Kokborok.
-- **Not listed by Google Vision in this project's OCR map:** Gondi, Mundari, Garo, Kokborok, Santali and Bodo. Google Vision is not claimed for these languages.
+**Google Cloud Vision (configured through `GOOGLE_CLOUD_VISION_API_KEY`)**
 
-Selecting a related script or a language hint does not make an unsupported language model-supported. Gondi, Mundari, Khasi, Garo and Kokborok remain an important roadmap area for OCR and translation. Speech recognition has a separate SraVaani route for several of these languages; this does not imply OCR or translation support.
+- The project's regular Google Vision OCR map includes English, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil and Telugu.
+- Assamese, Odia, Sanskrit and Urdu are included as experimental Google Vision options in the project registry. Treat results as provisional and validate them with representative local print.
+- Khasi (`kha`) is mapped to Google's general Latin recognition path. This is not a Khasi-specific model and may misread Khasi words, spelling conventions and names.
+- Gondi, Mundari, Garo, Kokborok, Bodo, Santali and Manipuri are not listed in this project's Google Vision OCR map. The project does not claim dedicated Google OCR support for them.
+
+**Bodhan IndicOCR (optional, hosted and metered; requires `BODHAN_API_KEY`)**
+
+- The current project integration exposes English and these language codes: Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu and Urdu.
+- This adds document OCR coverage for Bodo, Manipuri and Santali when Bodhan is configured. Bodhan is document OCR only; scene OCR remains on Google Vision.
+- It does not list Gondi, Mundari, Khasi, Garo or Kokborok. Note that the provider code `kok` in this project means **Konkani**, not Kokborok; Kokborok is represented as `trp` in the language registry and is not in the Bodhan OCR allowlist.
+- Bodhan sends page images to its hosted service. It is not a local/offline OCR engine, and usage is metered. Check the provider dashboard for current pricing and any account credit; the project does not promise a free tier or a fixed starter credit.
+
+**Important distinctions**
+
+- A script-compatible recognizer is only a starting point. Devanagari OCR does not automatically become Gondi or Mundari OCR; Latin-script OCR does not automatically become Khasi or Garo OCR; Bengali-script support does not automatically become Kokborok OCR.
+- Speech recognition via SraVaani is an audio capability. It does not perform newspaper OCR or translate recognized text into another language.
+- **PaddleOCR PP-OCRv5 is not installed or integrated in the current backend.** It is a possible open-source baseline to benchmark locally, not a working provider in the scanner today. Its general script models must not be advertised as dedicated Gondi, Mundari, Khasi, Garo or Kokborok OCR.
+
+Selecting a related script or language hint does not make an unsupported language model-supported. For the five focus languages, the current state is summarised in the speech coverage section below.
 
 ### Google Cloud configuration
 
@@ -53,7 +73,7 @@ Selecting a related script or a language hint does not make an unsupported langu
 4. Add the key to the backend host as `GOOGLE_CLOUD_VISION_API_KEY`.
 5. Keep the key on the backend only. Never place it in frontend code or a `NEXT_PUBLIC_` variable.
 
-To enable Bodhan IndicOCR, create a key at [Bodhan AI Developer Console](https://console.bodhan.ai/) and add `BODHAN_API_KEY` to the backend environment. New accounts currently receive ₹10 starter credit without a card; usage is metered after that credit. The scanner requests explicit cloud-processing consent before sending a file to either provider.
+To enable Bodhan IndicOCR, create an API key at the [Bodhan AI Developer Console](https://console.bodhan.ai/) and add `BODHAN_API_KEY` to the backend environment. Bodhan is optional and metered; check its dashboard for current pricing and account-credit terms rather than assuming that a free trial is available. The scanner requests explicit cloud-processing consent before sending a file to either provider.
 
 ## Translation
 
@@ -61,7 +81,7 @@ The backend integrates **Sarvam Translate** in formal mode. The application's tr
 
 The Reader lets users select source and target language separately. Long passages are split into bounded provider requests. The source and target must differ.
 
-Gondi, Mundari, Khasi, Garo and Kokborok are not included in the current translation integration. Their automatic translation is not advertised as supported.
+Gondi, Mundari, Khasi, Garo and Kokborok are not included in the current Sarvam Translate integration. Their automatic text translation and speech-to-translation are not supported. SraVaani can produce an experimental transcript for Gondi, Garo and Kokborok, but the app cannot translate those transcripts through the current Sarvam translation map.
 
 Machine translation may miss dialect, idioms, names and context. Compare names, places, dates and figures with the source text.
 
@@ -131,14 +151,46 @@ BharatVoice has two speech workflows:
 - When the spoken question and newspaper use different supported languages, BharatVoice translates the question into the newspaper's language for retrieval. The assistant answers in the separately selected answer language.
 - Answers use retrieved OCR passages, citation validation and page references where available.
 
-### Speech providers and Northeast-language coverage
+### Speech providers and regional-language coverage
 
-- **Speech recognition:** Saaras v4 supports 22 scheduled Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. SraVaani 1.0, from ARTPARK-IISc / Project Vaani, is a 65-language/dialect model that lists low-resource languages including Gondi, Garo and Kokborok. BharatVoice currently exposes Gondi, Garo and Kokborok in its voice selector and calls the official public Hugging Face Space through the Gradio API. This uses shared third-party hosting and requires no Google Cloud credential or paid Render machine. The SraVaani checkpoint is MIT-licensed and about 900 MB, but the model repository requires users to accept its access conditions. Automatic mode falls back to SraVaani after Saaras fails or returns no language label.
-- **Text translation:** Sarvam Translate supports bidirectional translation across English and the 22 scheduled Indian languages, including Assamese, Manipuri, Bodo and Santali.
-- **Text-to-speech:** Sarvam Bulbul v3 remains the first choice for its 11 supported languages. When Bulbul cannot speak the selected language, BharatVoice can use Bodhan Indic-Speak if `BODHAN_API_KEY` is configured. Bodhan lists 13 production languages and 10 preview languages; Manipuri, Bodo and Santali are preview-tier and need speaker review. Gondi, Garo and Kokborok are not listed by Indic-Speak. Otherwise the app attempts an installed browser/device voice when available.
-- **Gondi, Garo and Kokborok** have experimental ASR through SraVaani; this is recognition only, not translation or TTS. **Mundari and Khasi** are not listed in the SraVaani 1.0 model card and have no validated speech route in this build. SraVaani publishes language-specific WER measurements that vary widely (for example, Garo 9.5, Manipuri 41.6, Santali 57.3 and Kokborok 68.2 on its reported test sets). A listed language is not a guarantee of usable accuracy; check transcripts with fluent speakers. ARTPARK's DhVaani 0.5 is an interesting 27-language TTS research candidate including Manipuri, Bodo and Santali, but its Hugging Face model card currently identifies a CC-BY-NC-4.0 restriction and the authors have confirmed the inherited non-commercial restriction; do not use it in a monetised service unless ARTPARK provides a separate commercial licence.
-- Speech recognition, translation and speech synthesis are separate capabilities. A language appearing in one capability does not imply support in the others.
-- Long text-to-speech passages are split into provider-sized chunks and merged into one WAV response. Audio controls are provided if browser autoplay is blocked.
+Speech recognition (ASR), machine translation (MT) and text-to-speech (TTS) are separate model capabilities. A language being available in one column does not imply that it is available in the others.
+
+- **Sarvam Saaras v4 (ASR):** the configured language map covers English and the 22 scheduled Indian languages used by the current Sarvam integration, including Assamese, Bodo, Manipuri and Santali. It requires `SARVAM_API_KEY` and provider access.
+- **ARTPARK-IISc SraVaani 1.0 (ASR):** BharatVoice calls the official [hosted Hugging Face Space](https://huggingface.co/spaces/ARTPARK-IISc/SraVaani-Multilingual-ASR) through `gradio_client`; the approximately 900 MB checkpoint is not downloaded onto the free Render backend. The integration exposes Gondi (`gon`), Garo (`grt`) and Kokborok (`trp`) in addition to the listed scheduled-language set. This is an experimental shared public service: it can sleep, queue, rate-limit or become unavailable, and accuracy must be checked with fluent speakers. It is ASR only—not OCR, translation or TTS.
+- **Automatic ASR mode:** tries Saaras first. When Saaras fails or cannot return a reliable language label, the backend can try the optional Google Gemini route only when its Google Cloud project is configured, and then SraVaani. The explicit SraVaani option uses the hosted Space directly. The optional Gemini path is not required for the default no-Google-Cloud workflow.
+- **Sarvam Translate (MT):** the application mapping covers English and the 22 scheduled Indian languages, including Assamese, Bodo, Manipuri and Santali. Speech-to-translation uses an ASR transcript followed by Sarvam Translate; therefore it is limited by both the ASR result and the Sarvam translation map.
+- **Sarvam Bulbul v3 (TTS):** server-generated speech is integrated for 11 languages: English, Bengali, Hindi, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu.
+- **Optional Bodhan Indic-Speak (TTS):** the project has a fallback adapter for Bodhan's broader listed language set. It is called only when `BODHAN_API_KEY` is configured; usage is metered. Bodo, Dogri, Konkani, Kashmiri, Maithili, Manipuri, Nepali, Sanskrit, Santali and Sindhi are marked preview quality in the current project registry. Preview availability is not a production-quality guarantee. Verify current pricing and provider status before enabling it.
+- **Browser/device speech fallback:** when server TTS cannot serve a language, the frontend attempts a matching voice installed in the user's browser or operating system. This depends on the device and installed voice catalogue; it is not a BharatVoice-hosted neural voice and may be unavailable or less natural.
+
+### Status of the five focus languages
+
+| Focus language | Newspaper OCR | Speech recognition | Text / speech translation | Server-generated voice |
+|---|---|---|---|---|
+| **Gondi** | Not supported by the configured Google Vision/Bodhan language maps | SraVaani experimental | Not integrated | No configured provider lists Gondi TTS |
+| **Mundari** | Not supported by the configured Google Vision/Bodhan language maps | No integrated validated ASR route | Not integrated | No configured provider lists Mundari TTS |
+| **Khasi** | Google Vision Latin-model mapping only; lower-confidence, not Khasi-finetuned | No integrated validated ASR route | Not integrated | No configured provider lists Khasi TTS |
+| **Garo** | Not supported by the configured Google Vision/Bodhan language maps | SraVaani experimental | Not integrated | No configured provider lists Garo TTS |
+| **Kokborok** | Not supported by the configured Google Vision/Bodhan language maps | SraVaani experimental | Not integrated | No configured provider lists Kokborok TTS |
+
+The browser may still have a device voice for a language, but that cannot be assumed. In particular, Gondi/Garo/Kokborok recognition does not make those languages translatable or speakable in the app. Mundari and Khasi need separate ASR research as well as OCR, translation and TTS work.
+
+### What the current models do not solve yet
+
+- **Script and orthography variation:** language communities may use more than one script or spelling convention. A generic script recognizer can produce plausible-looking but linguistically wrong text, especially for names, dialect words and uncommon letter combinations.
+- **Insufficient public, high-quality training/evaluation data:** low-resource OCR, ASR, translation and TTS need consented examples and native-speaker transcripts/recordings. Without ground truth, model quality cannot be measured reliably or improved safely.
+- **Layout and print variation:** newspaper columns, small fonts, halftone photos, skew, glare, old paper, mixed scripts and low-resolution scans can break reading order or cause text omissions. Contrast enhancement helps some pages but cannot restore missing detail.
+- **Model coverage gaps:** the current hosted providers focus on listed languages and do not expose dedicated Gondi, Mundari, Khasi, Garo or Kokborok models across all four tasks. We should not treat a model's script support or ASR coverage as evidence of OCR, translation or TTS support.
+- **External-service dependence:** Google Vision, Sarvam and Bodhan require provider credentials and may consume credits. SraVaani uses a shared hosted Space whose queue and availability are outside BharatVoice's control. Provider failure can interrupt a feature even when the application code is working.
+
+### How these gaps can be addressed
+
+1. **Build community-reviewed datasets:** collect licensed newspaper scans, posters and audio with consent; obtain line-level OCR transcripts, verbatim speech transcripts and bilingual translations from fluent speakers. Record script, dialect, region and orthography for each sample.
+2. **Benchmark before claiming support:** report OCR character error rate (CER), word error rate (WER), page/column reading order and critical-field accuracy; report ASR WER by language and recording condition; have native speakers rate translation meaning and TTS pronunciation/naturalness.
+3. **Evaluate open models safely:** benchmark PaddleOCR and other open OCR candidates locally on the actual scripts and print materials. PaddleOCR is not currently a dependency or deployed provider. Only integrate it if it improves measured results and can run within the memory/CPU budget of a separate worker.
+4. **Fine-tune or commission language-specific models:** use script-aware OCR recognition, low-resource ASR and translation approaches with community partners. TTS needs a licensed, speaker-consented voice dataset and a suitable multilingual or language-specific synthesis model.
+5. **Keep a human correction loop:** let readers fix OCR output, retain source-page references and—where legally and ethically permitted—use corrections as reviewed evaluation data rather than silently treating user edits as verified labels.
+6. **Keep provider fallbacks explicit:** expose whether the result came from Google Vision, Bodhan, Sarvam, SraVaani or a browser voice; retain clear warnings for experimental and preview outputs.
 
 Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits.
 
@@ -165,7 +217,7 @@ Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits
 - PostgreSQL
 - Google Cloud Vision API key for Google OCR (optional when Bodhan is configured)
 - Sarvam API key for translation and Saaras/Bulbul speech
-- Optional Bodhan API key for IndicOCR and Indic-Speak (₹10 starter credit, then metered)
+- Optional Bodhan API key for hosted IndicOCR and Indic-Speak (metered; check current provider terms)
 
 ### Backend
 
@@ -187,9 +239,10 @@ Create a backend `.env` file:
     CORS_ORIGINS=http://localhost:3000
     ALLOWED_HOSTS=localhost,127.0.0.1
     GOOGLE_CLOUD_VISION_API_KEY=your_google_vision_key
-    BODHAN_API_KEY=your_bodhan_api_key
+    # Optional: Bodhan IndicOCR / Indic-Speak (hosted, metered)
+    # BODHAN_API_KEY=your_bodhan_api_key
     BODHAN_API_BASE_URL=https://api.bodhan.ai/v1
-    BODHAN_TTS_VOICE=Kavya
+    BODHAN_TTS_VOICE=auto
     SRAVAANI_SPACE_ID=ARTPARK-IISc/SraVaani-Multilingual-ASR
     HUGGINGFACE_TOKEN=optional_free_huggingface_token
     SARVAM_API_KEY=your_sarvam_key
@@ -202,7 +255,7 @@ Create a backend `.env` file:
     RESET_EMAIL_FROM=Bharat Voice <auth@your-verified-domain.com>
     FRONTEND_URL=http://localhost:3000
 
-Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional. Bodhan OCR and TTS are optional hosted APIs: the API key enables them, and usage beyond the limited ₹10 starter credit is metered. Google Gemini requires separate Vertex AI credentials; the default voice workflow does not depend on it.
+Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional. Bodhan OCR and TTS are optional hosted, metered APIs: leave `BODHAN_API_KEY` unset when you do not want to use Bodhan. Check the Bodhan console for current pricing and account-credit terms. Google Gemini requires separate Vertex AI credentials; the default voice workflow does not depend on it.
 
 Apply migrations and start the API:
 
@@ -251,24 +304,26 @@ The Reader's original text box is editable to make this correction step practica
 - Deploy the frontend from `frontend/` to Vercel.
 - Deploy the backend from `backend/` to Render or another Python host.
 - For password recovery, create a free Resend account, verify a domain you control in Resend, create an API key, then set `RESEND_API_KEY`, `RESET_EMAIL_FROM` (an address on that verified domain), and `FRONTEND_URL` (the actual public Vercel URL, or your custom frontend domain) in Render. The reset sender is not the Google Cloud Vision key. Resend's current Free plan allows 3,000 emails/month, 100/day and 1 custom sending domain; that is enough for a small hackathon demo, subject to its domain-verification requirements.
-- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and Saaras/Bulbul. SraVaani uses the public hosted Space and requires no Google Cloud authentication. Bodhan OCR/TTS are optional: set `BODHAN_API_KEY` to enable them; starter credit is limited and subsequent requests are metered. Optionally set `SRAVAANI_SPACE_ID` and `HUGGINGFACE_TOKEN` for the hosted SraVaani route.
+- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables its listed OCR languages; Sarvam enables translation, Saaras speech recognition, Bulbul speech synthesis and the AI newspaper features. SraVaani uses the public hosted Space by default and requires no Google Cloud authentication. Bodhan OCR/TTS are optional metered services: set `BODHAN_API_KEY` only when you intend to use them, and check the provider console for current pricing/credit terms. `SRAVAANI_SPACE_ID` can override the Space; `HUGGINGFACE_TOKEN` is optional.
 - The backend startup command runs Alembic migrations; ensure the new `0006_google_vision_ocr_mode` migration is applied.
 - Check `GET /health`, `GET /ready` and `GET /api/v1/languages` after deployment.
 
-**OCR coverage and quality:** Google Vision uses `DOCUMENT_TEXT_DETECTION` for newspaper pages and `TEXT_DETECTION` for scene photos; it reuses searchable PDF text layers, renders scanned PDF pages at high resolution, and retries once with a contrast/sharpened scan only when no text is found. Bodhan IndicOCR is the stronger Indic document/layout alternative already integrated for its listed 22 Indian languages plus English, including Bodo, Manipuri and Santali; it is metered after its starter credit. For a page on which Bodhan returns no text, BharatVoice now makes one additional request using a grayscale/autocontrast/sharpened variant; this can consume one extra OCR call for that page. Quota, billing, authentication and network failures are not retried. Neither provider lists Gondi, Mundari, Garo or Kokborok as a dedicated OCR language model. Khasi is currently mapped to Google's Latin script OCR and should be treated as experimental, not Khasi-finetuned. PaddleOCR PP-OCRv5 is a useful open-source script baseline (its Devanagari model lists languages including Maithili and Santali in Devanagari), but it does not provide a dedicated Meitei Mayek, Ol Chiki or Gondi/Garo/Kokborok OCR model. Do not equate script compatibility with language-level accuracy. Benchmark every provider against human-transcribed scans and report character error rate (CER), word error rate (WER), layout/reading-order quality, and errors in dates, names and numbers.
+**OCR coverage and quality:** Google Vision uses `DOCUMENT_TEXT_DETECTION` for newspaper pages and `TEXT_DETECTION` for scene photos; it reuses searchable PDF text layers, renders scanned PDF pages at high resolution, and retries once with a contrast/sharpened scan only when no text is found. Bodhan IndicOCR is an optional hosted document/layout alternative already integrated for its listed language set, including Bodo, Manipuri and Santali; it requires `BODHAN_API_KEY` and is metered. For a page on which Bodhan returns no text, BharatVoice now makes one additional request using a grayscale/autocontrast/sharpened variant; this can consume one extra OCR call for that page. Quota, billing, authentication and network failures are not retried. Neither Google Vision nor Bodhan lists Gondi, Mundari, Garo or Kokborok as a dedicated OCR language model. Khasi is currently mapped to Google's general Latin OCR path and should be treated as lower-confidence, not Khasi-finetuned. PaddleOCR PP-OCRv5 is not installed or integrated; it is only a candidate for local evaluation. Do not equate script compatibility with language-level accuracy. Benchmark every provider against human-transcribed scans and report character error rate (CER), word error rate (WER), layout/reading-order quality, and errors in dates, names and numbers.
  
 **Operational limitation:** the current `/documents` endpoint creates a job record but executes OCR inline in the API request. For production or higher traffic, move Google Vision/Bodhan calls to the existing Redis/ARQ worker path, add provider timeout/retry monitoring, and track page-level OCR metadata and cost.
 
 ## Roadmap
 
-- Preserve word/line bounding boxes and per-word confidence from Google's `fullTextAnnotation` or Bodhan layout output in the Reader for manual correction.
-- Add automatic page rotation, perspective correction, de-skew and region-crop controls before OCR.
-- Build a human-grounded OCR benchmark for each focus language and its actual script (including Ol Chiki and Meitei Mayek where source material is available) before advertising tribal OCR support.
-- Evaluate PaddleOCR PP-OCRv5 as an optional script-based local baseline only on a worker with enough memory; its Devanagari model is not a substitute for language-finetuned tribal OCR.
-- Build a human-transcribed evaluation set for Bengali newspapers, posters and supported scripts; report CER/WER by material and language.
-- Add dedicated OCR and translation research for Gondi, Mundari, Khasi, Garo, Kokborok and Santali with community-reviewed data.
-- Move all OCR jobs to the worker queue and track model, page count, latency, retry count and cost.
-- Evaluate speaker pronunciation by language and add a voice selector using each language's documented Bulbul v3 speakers.
+- Build and publish a community-reviewed benchmark for each focus language and the scripts actually used in newspapers and public notices. Include Gondi scripts, Mundari orthographies, Khasi/Garo Latin text, and Kokborok Latin/Bengali materials where available.
+- Evaluate PaddleOCR PP-OCRv5 and other open-source OCR engines locally; integrate only a tested model that improves CER, reading order and critical-field accuracy without exceeding the deployment memory budget.
+- Add dedicated OCR research for Gondi, Mundari, Garo and Kokborok, and improve Khasi beyond generic Latin mapping. Include script identification, skew/perspective correction, de-speckling and region-aware OCR.
+- Add a reviewed human correction workflow and preserve page, block, line and word coordinates/confidence where providers return them.
+- Find or train licensed low-resource ASR models for Mundari and Khasi; evaluate SraVaani recordings for Gondi, Garo and Kokborok with fluent speakers before describing those routes as reliable.
+- Build translation datasets and evaluate community-reviewed translation models for Gondi, Mundari, Khasi, Garo and Kokborok. Keep translation disabled until meaning, names and dialect handling meet an agreed threshold.
+- Develop ethical TTS datasets with informed speaker consent for languages that lack a suitable server voice. Evaluate pronunciation, prosody, intelligibility and dialect representation with native speakers.
+- Move OCR processing from the synchronous `/documents` request into the existing Redis/ARQ worker path; add job retries, provider health checks, per-page usage/cost tracking and visible failure recovery.
+- Add provider status/quality badges in the UI so users can distinguish production-listed, experimental, preview, mapped and unavailable capabilities.
+- Expand retrieval beyond BM25 keyword matching only after building a document-grounded Q&A evaluation set; compare hybrid/semantic retrieval without weakening source citations and abstention behaviour.
 
 ## Provider references
 
