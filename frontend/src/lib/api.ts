@@ -42,7 +42,12 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return (await response.json()) as T;
 }
 
-export async function apiBlob(path: string, options: RequestInit = {}): Promise<Blob> {
+export type ApiBlobResponse = {
+  blob: Blob;
+  headers: Headers;
+};
+
+export async function apiBlobResponse(path: string, options: RequestInit = {}): Promise<ApiBlobResponse> {
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -54,7 +59,12 @@ export async function apiBlob(path: string, options: RequestInit = {}): Promise<
     cache: "no-store",
   });
   if (!response.ok) throw new ApiError(await readError(response), response.status);
-  return response.blob();
+  return { blob: await response.blob(), headers: response.headers };
+}
+
+export async function apiBlob(path: string, options: RequestInit = {}): Promise<Blob> {
+  const result = await apiBlobResponse(path, options);
+  return result.blob;
 }
 
 export type DocumentRecord = {
