@@ -33,6 +33,10 @@ const speechLanguages = [
   { code: "ur-IN", name: "Urdu", native: "اردو", tts: false },
 ];
 
+function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
+  return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${showPlaybackHint && !item.tts ? " · device voice for playback" : ""}`;
+}
+
 const researchLanguages = [
   { code: "gon", label: "Gondi — no validated speech/translation provider integrated yet" },
   { code: "unr", label: "Mundari — no validated speech/translation provider integrated yet" },
@@ -715,7 +719,7 @@ export default function VoicePage() {
             <select id="voice-language" className="field" value={language} disabled={listening || transcribing} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item) => (
-                <option key={item.code} value={item.code}>{item.native} — {item.name}{item.region ? ` · ${item.region}` : ""}{item.tts ? "" : " · device voice for audio"}</option>
+                <option key={item.code} value={item.code}>{speechLanguageOptionLabel(item, true)}</option>
               ))}
             </select>
             <small>{language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
@@ -730,7 +734,7 @@ export default function VoicePage() {
               <label className="form-label" htmlFor="translation-source">I will speak in</label>
               <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
                 <option value="auto">Auto-detect my language</option>
-                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}{item.region ? ` · ${item.region}` : ""}</option>)}
+                {speechLanguages.map(item=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div>
@@ -837,14 +841,14 @@ export default function VoicePage() {
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
             </select>
-            <small className="field-help">Choose a supported spoken language, or let Saaras v4 detect it automatically. Assamese, Bodo, Santali and Manipuri are included for recognition; device voices may be needed for playback.</small>
+            <small className="field-help">Choose the language you will speak, or let Saaras v4 detect it automatically. Northeast-language recognition includes Assamese, Bodo and Manipuri; Santali is also supported. The answer-language menu is limited by the current Sarvam-105B model coverage.</small>
           </div>
           <div>
             <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
             <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
           {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
             </select>
-            <small className="field-help">BharatVoice replies and reads the answer aloud in this selected language, independently of the spoken question language.</small>
+            <small className="field-help">The answer language is independent of the spoken question language. The current Sarvam-105B and Bulbul v3 voice workflows support 11 languages; other answer languages need a separately evaluated language-model and speech route.</small>
           </div>
         </div>
         {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
@@ -891,7 +895,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation from your selected source language into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras supports English, Bodo and Santali among its documented languages; Gondi, Mundari, Khasi, Garo and Kokborok are shown as research-only because this speech route does not yet support them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation from your selected source language into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras v4 supports all 22 scheduled Indian languages plus English, including the Northeast languages Assamese, Bodo and Manipuri. Sarvam Translate supports bidirectional text translation across the same language set. Bulbul v3 voice output is limited to 11 languages, so BharatVoice attempts an installed device voice for other languages. Gondi, Mundari, Khasi, Garo and Kokborok remain research-only for speech and translation because no validated provider route is integrated for them.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
