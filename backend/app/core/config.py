@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     sarvam_api_key: str | None = None
     sarvam_api_base_url: str = "https://api.sarvam.ai"
     google_cloud_vision_api_key: str | None = None
+    google_cloud_project_id: str | None = None
+    google_cloud_location: str = "global"
     sarvam_chat_model: str = "sarvam-105b"
     sarvam_conversation_model: str = "sarvam-105b-conversations"
     tesseract_cmd: str = "/usr/bin/tesseract"
