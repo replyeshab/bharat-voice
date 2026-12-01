@@ -38,15 +38,15 @@ const speechLanguages: VoiceLanguage[] = [
   { code: "trp-IN", name: "Kokborok", native: "Kokborok", region: "Northeast · tribal", tts: false, translation: false },
 ];
 
-const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
+const BODHAN_INDIC_SPEAK_LANGUAGES = new Set(["as", "bn", "brx", "doi", "en", "gu", "hi", "kn", "ks", "kok", "mai", "ml", "mni", "mr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "te", "ur"]);
 const SRAVAANI_ASR_LANGUAGES = new Set(["gon", "grt", "trp"]);
 
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
   const shortCode = item.code.toLowerCase().split("-", 1)[0];
   const playbackHint = SRAVAANI_ASR_LANGUAGES.has(shortCode)
     ? " · SraVaani ASR (experimental)"
-    : !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
-      ? " · Google Gemini TTS when configured"
+    : !item.tts && BODHAN_INDIC_SPEAK_LANGUAGES.has(shortCode)
+      ? " · Bodhan Indic-Speak when configured"
       : showPlaybackHint && !item.tts
         ? " · device voice for playback"
         : "";
@@ -642,7 +642,7 @@ export default function VoicePage() {
                 <option key={item.code} value={item.code}>{speechLanguageOptionLabel(item, true)}</option>
               ))}
             </select>
-            <small>{language==="auto" ? "The selected speech engine will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Sarvam speech recognition and Bulbul audio are configured for this language." : GOOGLE_GEMINI_TTS_LANGUAGES.has(language.toLowerCase().split("-",1)[0]) ? "Speech recognition is available; Google Gemini TTS can provide server read-aloud when configured." : "Speech transcription may be available; natural server voice depends on provider support. A device voice is attempted when available."}</small>
+            <small>{language==="auto" ? "The selected speech engine will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Sarvam speech recognition and Bulbul audio are configured for this language." : BODHAN_INDIC_SPEAK_LANGUAGES.has(language.toLowerCase().split("-",1)[0]) ? "Speech recognition is available; Bodhan Indic-Speak can provide server read-aloud when configured (metered API credits apply)." : "Speech transcription may be available; natural server voice depends on provider support. A device voice is attempted when available."}</small>
           </>}
           <label className="form-label" htmlFor="speech-provider">Speech recognition engine</label>
           <select
@@ -796,7 +796,7 @@ export default function VoicePage() {
                 </div>)}
               </div> : null;
             })()}
-            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content,message.responseLanguage ?? chatResponseLanguage.toLowerCase().split("-",1)[0])} disabled={chatBusy || !speechLanguages.find((item) => item.code.toLowerCase().startsWith((message.responseLanguage ?? chatResponseLanguage).toLowerCase().split("-",1)[0]))?.tts}><Volume2 size={13}/> Read this answer aloud</button>}
+            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content,message.responseLanguage ?? chatResponseLanguage.toLowerCase().split("-",1)[0])} disabled={chatBusy || !(() => { const code=(message.responseLanguage ?? chatResponseLanguage).toLowerCase().split("-",1)[0]; const item=speechLanguages.find((language)=>language.code.toLowerCase().startsWith(code)); return item?.tts || BODHAN_INDIC_SPEAK_LANGUAGES.has(code); })()}><Volume2 size={13}/> Read this answer aloud</button>}
           </div>)}
         </div>}
         <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
