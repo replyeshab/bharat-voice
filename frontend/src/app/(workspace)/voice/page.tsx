@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, AudioLines, CheckCircle2, Mic, MicOff, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
-import { ApiError, api, apiBlob, type DocumentRecord } from "@/lib/api";
+import { ApiError, api, apiBlob, apiBlobResponse, type DocumentRecord } from "@/lib/api";
 import { spellOutForSpeech } from "@/lib/speech";
 
 const speechLanguages = [
@@ -35,14 +35,16 @@ const speechLanguages = [
 
 const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
 
+const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
+
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
   const shortCode = item.code.toLowerCase().split("-", 1)[0];
   const playbackHint = !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
-    ? " · Google Gemini TTS fallback"
+    ? " · Google Gemini TTS when configured"
     : showPlaybackHint && !item.tts
       ? " · device voice for playback"
       : "";
-  return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${showPlaybackHint ? playbackHint : ""}`;
+  return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${playbackHint}`;
 }
 
 const researchLanguages = [
@@ -517,14 +519,14 @@ export default function VoicePage() {
 
     setNotice("Preparing audio…");
     try {
-      const audioBlob = await apiBlob("/ai/text-to-speech", {
+      const audioResult = await apiBlobResponse("/ai/text-to-speech", {
         method: "POST",
         body: JSON.stringify({ text: transcript.slice(0, 30000), language: outputLanguage }),
       });
-      const nextUrl = URL.createObjectURL(audioBlob);
+      const nextUrl = URL.createObjectURL(audioResult.blob);
       setAudioUrl(nextUrl);
       setNotice("Audio is ready. Press play below to listen.");
-      setProvider("Sarvam Bulbul v3");
+      setProvider(audioResult.headers.get("X-Speech-Provider") || "Server speech provider");
     } catch (caught) {
       const browserVoice = "speechSynthesis" in window
         ? window.speechSynthesis.getVoices().find((voice) =>
