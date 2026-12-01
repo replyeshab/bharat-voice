@@ -15,6 +15,12 @@ from app.core.dependencies import get_current_user
 from app.models.entities import Document, Job, User, ProcessingStatus
 from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.file_validation import inspect_file
+from app.services.bodhan import (
+    BODHAN_OCR_LANGUAGES,
+    BodhanClient,
+    BodhanNotConfigured,
+    BodhanProviderError,
+)
 from app.services.storage import get_storage
 from app.services.google_vision import (
     GOOGLE_VISION_LANGUAGES,
@@ -42,6 +48,7 @@ async def upload_document(
     source_language: str = Form(default="en"),
     paid_ocr_consent: bool = Form(default=False),
     ocr_mode: str = Form(default="document"),
+    ocr_provider: str = Form(default="google_vision"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -62,32 +69,47 @@ async def upload_document(
     if ocr_mode not in {"document", "scene"}:
         raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
 
-    if source_language not in GOOGLE_VISION_LANGUAGES:
-        raise HTTPException(
-            422,
-            "Google Cloud Vision does not list this language for the current OCR workflow. "
-            "Choose a supported language or select a different source-language code.",
-        )
-    if ocr_mode == "scene":
-        if file.content_type not in {"image/png", "image/jpeg", "image/webp"}:
+    if ocr_provider not in {"google_vision", "bodhan"}:
+        raise HTTPException(422, "Choose Google Vision or Bodhan IndicOCR.")
+
+    if ocr_provider == "google_vision":
+        if source_language not in GOOGLE_VISION_LANGUAGES:
             raise HTTPException(
                 422,
-                "Scene OCR accepts image files only. Use Document OCR for PDFs.",
+                "Google Cloud Vision does not list this language in its OCR language support table.",
             )
-    if ocr_mode == "document" and file.content_type not in {
+        if not settings.google_vision_ready:
+            raise HTTPException(
+                503,
+                "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
+            )
+        if ocr_mode not in {"document", "scene"}:
+            raise HTTPException(422, "Choose document or scene OCR.")
+    else:
+        if source_language not in BODHAN_OCR_LANGUAGES:
+            raise HTTPException(
+                422,
+                "Bodhan IndicOCR does not list this source language in its published OCR coverage.",
+            )
+        if ocr_mode != "document":
+            raise HTTPException(
+                422,
+                "Bodhan IndicOCR is a document OCR service. Choose Document OCR; scene OCR remains on Google Vision.",
+            )
+        if not settings.bodhan_api_key:
+            raise HTTPException(
+                503,
+                "Bodhan IndicOCR is not configured. Add BODHAN_API_KEY to the backend environment.",
+            )
+
+    if file.content_type not in {
         "application/pdf", "image/png", "image/jpeg", "image/webp"
     }:
         raise HTTPException(422, "Document OCR accepts PDF, PNG, JPEG or WEBP files.")
-
-    if not settings.google_vision_ready:
-        raise HTTPException(
-            503,
-            "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
-        )
     if not paid_ocr_consent:
         raise HTTPException(
             400,
-            "Confirm that Google Cloud Vision may process this file and consume paid API quota.",
+            "Confirm that the selected cloud OCR provider may process this file and consume its API credits.",
         )
 
     data = await file.read(settings.max_upload_bytes + 1)
@@ -98,7 +120,7 @@ async def upload_document(
                 if pdf.page_count > 30:
                     raise HTTPException(
                         413,
-                        "Google Vision document OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
+                        "Cloud document OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
                     )
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
@@ -137,18 +159,24 @@ async def upload_document(
     # before production or large-document traffic.
     try:
         content = await storage.get(key)
-        vision = GoogleVisionClient()
-        if ocr_mode == "scene":
-            extracted = await vision.extract_scene_text(
-                content,
-                document.content_type,
-                document.source_language,
-            )
+        if ocr_provider == "google_vision":
+            vision = GoogleVisionClient()
+            if ocr_mode == "scene":
+                extracted = await vision.extract_scene_text(
+                    content,
+                    document.content_type,
+                    document.source_language,
+                )
+            else:
+                extracted = await vision.extract_document_text(
+                    content,
+                    document.content_type,
+                    document.source_language,
+                )
         else:
-            extracted = await vision.extract_document_text(
+            extracted = await BodhanClient().extract_document_text(
                 content,
                 document.content_type,
-                document.source_language,
             )
         if not extracted.strip():
             raise ValueError("No readable text found. Try a sharper scan or a searchable PDF.")
@@ -157,9 +185,9 @@ async def upload_document(
         document.error_message = None
         job.status = ProcessingStatus.completed
         job.error_message = None
-    except (GoogleVisionNotConfigured, GoogleVisionProviderError) as exc:
+    except (GoogleVisionNotConfigured, GoogleVisionProviderError, BodhanNotConfigured, BodhanProviderError) as exc:
         document.status = ProcessingStatus.failed
-        document.error_message = str(exc)[:500] or "Google Cloud Vision OCR failed"
+        document.error_message = str(exc)[:500] or f"{ocr_provider} OCR failed"
         job.status = ProcessingStatus.failed
         job.error_message = document.error_message
     except Exception as exc:
