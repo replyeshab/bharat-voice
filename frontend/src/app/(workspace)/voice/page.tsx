@@ -7,7 +7,9 @@ import { PageTitle, StatusPill } from "@/components/ui";
 import { ApiError, api, apiBlob, apiBlobResponse, type DocumentRecord } from "@/lib/api";
 import { spellOutForSpeech } from "@/lib/speech";
 
-const speechLanguages = [
+type VoiceLanguage = { code: string; name: string; native: string; region?: string; tts: boolean; translation?: boolean };
+
+const speechLanguages: VoiceLanguage[] = [
   { code: "en-IN", name: "English (India)", native: "English", tts: true },
   { code: "hi-IN", name: "Hindi", native: "हिन्दी", tts: true },
   { code: "bn-IN", name: "Bengali", native: "বাংলা", tts: true },
@@ -31,26 +33,29 @@ const speechLanguages = [
   { code: "sa-IN", name: "Sanskrit", native: "संस्कृतम्", tts: false },
   { code: "sd-IN", name: "Sindhi", native: "سنڌي", tts: false },
   { code: "ur-IN", name: "Urdu", native: "اردو", tts: false },
+  { code: "gon-IN", name: "Gondi", native: "Gondi", region: "Central India · tribal", tts: false, translation: false },
+  { code: "grt-IN", name: "Garo", native: "Garo", region: "Northeast · tribal", tts: false, translation: false },
+  { code: "trp-IN", name: "Kokborok", native: "Kokborok", region: "Northeast · tribal", tts: false, translation: false },
 ];
 
 const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
+const SRAVAANI_ASR_LANGUAGES = new Set(["gon", "grt", "trp"]);
 
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
   const shortCode = item.code.toLowerCase().split("-", 1)[0];
-  const playbackHint = !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
-    ? " · Google Gemini TTS when configured"
-    : showPlaybackHint && !item.tts
-      ? " · device voice for playback"
-      : "";
+  const playbackHint = SRAVAANI_ASR_LANGUAGES.has(shortCode)
+    ? " · SraVaani ASR (experimental)"
+    : !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
+      ? " · Google Gemini TTS when configured"
+      : showPlaybackHint && !item.tts
+        ? " · device voice for playback"
+        : "";
   return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${playbackHint}`;
 }
 
 const researchLanguages = [
-  { code: "gon", label: "Gondi — SraVaani ASR candidate; not integrated or field-tested here" },
-  { code: "unr", label: "Mundari — no validated ASR route integrated yet" },
-  { code: "kha", label: "Khasi — no validated ASR route integrated yet" },
-  { code: "grt", label: "Garo — SraVaani ASR candidate; not integrated or field-tested here" },
-  { code: "trp", label: "Kokborok — SraVaani ASR candidate; not integrated or field-tested here" },
+  { code: "unr", label: "Mundari — not listed in the SraVaani 1.0 release; no validated ASR route integrated" },
+  { code: "kha", label: "Khasi — not listed in the SraVaani 1.0 release; no validated ASR route integrated" },
 ];
 
 type SpeechResult = {
@@ -96,7 +101,7 @@ const CHAT_RESPONSE_LANGUAGES = new Set([
 export default function VoicePage() {
   const [language, setLanguage] = useState("auto");
   const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("translate");
-  const [speechProvider, setSpeechProvider] = useState<"auto" | "sarvam" | "google">("auto");
+  const [speechProvider, setSpeechProvider] = useState<"auto" | "sarvam" | "sravaani">("auto");
   const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
   const [sourceTranscript, setSourceTranscript] = useState("");
@@ -591,8 +596,8 @@ export default function VoicePage() {
       <PageTitle
         eyebrow="SPEAK & LISTEN"
         title="Speak in one language. Get it in another."
-        subtitle="Translate speech in either direction: English ↔ supported Indian languages and Indian language ↔ Indian language. Review the translated text and listen using a supported server voice or an installed device voice; newspaper Q&A is available separately below."
-        action={<StatusPill tone="info">Saaras · Translate · Bulbul</StatusPill>}
+        subtitle="Translate speech in either direction: English ↔ supported Indian languages and Indian language ↔ Indian language. Use SraVaani for experimental Gondi, Garo and Kokborok transcription; translation remains limited to supported Sarvam pairs."
+        action={<StatusPill tone="info">Saaras · SraVaani · Translate</StatusPill>}
       />
 
       <div className="card voice-panel voice-experience-card">
@@ -645,14 +650,14 @@ export default function VoicePage() {
             className="field"
             value={speechProvider}
             disabled={startingRecording || listening || transcribing}
-            onChange={(event) => setSpeechProvider(event.target.value as "auto" | "sarvam" | "google")}
+            onChange={(event) => setSpeechProvider(event.target.value as "auto" | "sarvam" | "sravaani")}
           >
-            <option value="auto">Automatic · Sarvam first, Google fallback</option>
+            <option value="auto">Automatic · Sarvam first, SraVaani fallback</option>
             <option value="sarvam">Sarvam Saaras v4</option>
-            <option value="google">Google Gemini 3.8 Flash · experimental audio</option>
+            <option value="sravaani">SraVaani 1.0 · ARTPARK-IISc (hosted demo)</option>
           </select>
           <small>
-            Gemini audio input supports transcription and its documented language coverage includes Meiteilon (Manipuri). Google selection requires Vertex AI project credentials on the backend; transcripts should be checked by a fluent speaker.
+            SraVaani adds experimental transcription for Gondi, Garo and Kokborok, alongside languages such as Bodo, Manipuri and Santali. The public hosted demo can sleep or queue requests; low-resource accuracy varies, so review transcripts with a fluent speaker.
           </small>
           <label className="form-label" htmlFor="speech-mode">Voice task</label>
           <select id="speech-mode" className="field" value={speechMode} disabled={startingRecording || listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
@@ -664,13 +669,13 @@ export default function VoicePage() {
               <label className="form-label" htmlFor="translation-source">I will speak in</label>
               <select id="translation-source" className="field" value={translationSourceLanguage} disabled={startingRecording||listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
                 <option value="auto">Auto-detect my language</option>
-                {speechLanguages.map(item=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
+                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={item.translation === false}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div>
               <label className="form-label" htmlFor="translation-target">Translate into</label>
               <select id="translation-target" className="field" value={translationTargetLanguage} disabled={startingRecording||listening||transcribing} onChange={event=>{setTranslationTargetLanguage(event.target.value);clearTranscript();}}>
-                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={translationSourceLanguage !== "auto" && item.code === translationSourceLanguage}>{speechLanguageOptionLabel(item)}</option>)}
+                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={item.translation === false || (translationSourceLanguage !== "auto" && item.code === translationSourceLanguage)}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div style={{display:"flex",alignItems:"end"}}>
@@ -680,10 +685,10 @@ export default function VoicePage() {
             </div>
           </div>}
           {speechMode === "translate" && <small>
-            Translation is bidirectional: English ↔ Indian languages and Indian language ↔ Indian language (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi). Saaras recognises supported spoken languages; Sarvam Translate handles the selected source-to-target direction. Playback uses Bulbul only for its 11 supported languages, otherwise an installed device voice is attempted.
+            Translation is bidirectional for Sarvam-supported pairs. SraVaani adds speech-to-text only; it does not add Gondi, Garo or Kokborok to Sarvam Translate. Playback uses Bulbul for its supported languages, otherwise a configured alternative or an installed device voice is attempted.
           </small>}
           <small className="field-help" style={{display:"block",marginTop:8}}>
-            Tribal-language coverage: the connected Saaras recognizer includes Bodo and Santali. The remaining focus languages and their integration status are: {researchLanguages.map((item) => item.label).join("; ")}. SraVaani 1.0 is a separate model that may add Gondi, Garo and Kokborok after backend integration and speaker-based testing.
+            Tribal-language coverage: Sarvam supports Bodo and Santali. The SraVaani hosted demo adds experimental Gondi, Garo and Kokborok recognition. {researchLanguages.map((item) => item.label).join("; ")}. SraVaani is recognition-only and needs real-speaker testing before we claim reliable results.
           </small>
         </div>
 
@@ -766,7 +771,7 @@ export default function VoicePage() {
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item)=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
             </select>
-            <small className="field-help">Choose the language you will speak, or let Saaras v4 detect it automatically. Northeast-language recognition includes Assamese, Bodo and Manipuri; Santali is also supported. The answer-language menu is limited by the current Sarvam-105B model coverage.</small>
+            <small className="field-help">Choose the language you will speak, or let the selected engine process it. SraVaani offers experimental transcription for Gondi, Garo and Kokborok; the newspaper Q&A model may not understand every low-resource transcript. The answer-language menu remains limited by current Sarvam-105B coverage.</small>
           </div>
           <div>
             <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
@@ -820,7 +825,7 @@ export default function VoicePage() {
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
-        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to Sarvam for language detection, transcription or translation from your selected source language into your selected target language. A browser speech-recognition fallback is available when you choose a source language manually. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Saaras v4 supports all 22 scheduled Indian languages plus English, including the Northeast languages Assamese, Bodo and Manipuri. Sarvam Translate supports bidirectional text translation across the same language set. Bulbul v3 voice output is limited to 11 languages, so BharatVoice attempts an installed device voice for other languages. Gondi, Mundari, Khasi, Garo and Kokborok remain research-only for speech and translation because no validated provider route is integrated for them.
+        Microphone access starts only after you press the button. Short clips (up to 25 seconds) are sent to the selected speech provider. Automatic mode tries Sarvam first and uses the public ARTPARK-IISc SraVaani Space as an Indian-language ASR fallback. SraVaani adds experimental Gondi, Garo and Kokborok transcription; it does not provide translation or speech synthesis. English navigation commands include “open dashboard”, “scan a newspaper”, “open reader”, “open languages”, “open history” and “open settings”. Sarvam Translate continues to handle supported translation pairs. Mundari and Khasi still lack a validated speech route in this build.
         <Sparkles size={13} style={{ display: "inline", verticalAlign: "middle", marginLeft: 6 }} />
       </div>
     </>
