@@ -57,7 +57,9 @@ SUMMARY_LANGUAGE_NAMES = {
     "kok": "Konkani", "ks": "Kashmiri", "mai": "Maithili", "mni": "Manipuri",
     "ne": "Nepali", "sa": "Sanskrit", "sd": "Sindhi", "ur": "Urdu",
 }
-DETECTION_LANGUAGES = set(SPEECH_LANGUAGES)
+# Text-LID is a separate service from Saaras audio-language detection. Keep its
+# narrower documented set; Saaras v4 itself accepts every code in SPEECH_LANGUAGES.
+DETECTION_LANGUAGES = {"en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
 
 
 class SarvamClient:
