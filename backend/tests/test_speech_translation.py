@@ -193,3 +193,44 @@ async def test_speech_translate_supports_english_to_assamese(monkeypatch):
     assert captured["pair"] == ("en", "as")
     assert result["source_language"] == "en"
     assert result["target_language"] == "as"
+
+
+@pytest.mark.parametrize(
+    ("detected_code", "expected_source"),
+    [("brx-IN", "brx"), ("sat-IN", "sat")],
+)
+@pytest.mark.asyncio
+async def test_speech_translate_auto_detects_supported_tribal_languages(
+    monkeypatch, detected_code, expected_source
+):
+    captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+
+    async def fake_speech_to_text(self, filename, content_type, audio, language_code, mode):
+        captured["speech_language"] = language_code
+        return {
+            "transcript": "A community announcement in the detected language.",
+            "language_code": detected_code,
+            "language_probability": 0.96,
+        }
+
+    async def fake_translate(self, text, source_language, target_language):
+        captured["pair"] = (source_language, target_language)
+        return "Community announcement."
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fake_speech_to_text)
+    monkeypatch.setattr(ai.SarvamClient, "translate", fake_translate)
+    upload = UploadFile(filename="tribal-language.webm", file=BytesIO(b"fake-audio"))
+
+    result = await ai.speech_translate(
+        upload,
+        source_language="auto",
+        target_language="en-IN",
+        user=SimpleNamespace(id="user-1"),
+    )
+
+    assert captured["speech_language"] == "unknown"
+    assert captured["pair"] == (expected_source, "en")
+    assert result["source_language"] == expected_source
+    assert result["language_probability"] == 0.96
+    assert result["auto_detected"] is True
