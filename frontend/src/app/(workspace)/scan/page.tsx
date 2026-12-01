@@ -38,7 +38,7 @@ export default function ScanPage() {
   const [paidOcrConsent,setPaidOcrConsent]=useState(false);
   const [ocrMode,setOcrMode]=useState<"document"|"scene">("document");
   const [uploadKey,setUploadKey]=useState("");
-  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>["available","provider_available_unconfigured"].includes(item.capabilities.ocr.status)).map(item=>item.code);const modes: Record<string,{available:string[];supported:string[];providers:Record<string,{supported:boolean;configured:boolean;modes:string[]}>}> = {};
+  useEffect(()=>{let active=true;api<{languages:LanguageRecord[]}>("/languages").then(result=>{if(!active)return;const available=result.languages.filter(item=>["available","provider_available_unconfigured"].includes(item.capabilities.ocr.status)).map(item=>item.code);const modes: Record<string,{available:string[];supported:string[];providers:Record<string,{supported:boolean;configured:boolean;modes?:string[]}>}> = {};
       for (const item of result.languages) {
         modes[item.code] = {
           available: item.capabilities.ocr.modes ?? [],
