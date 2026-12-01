@@ -9,6 +9,12 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: { optimizePackageImports: ["lucide-react"] },
+  async headers() {
+    return [{
+      source: "/reset-password",
+      headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+    }];
+  },
   async rewrites() {
     return [
       {
