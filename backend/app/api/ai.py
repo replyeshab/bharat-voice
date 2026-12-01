@@ -32,6 +32,11 @@ from app.services.sarvam import (
     SarvamProviderError,
 )
 from app.services.summarizer import extractive_summary
+from app.services.sravaani import (
+    SraVaaniClient,
+    SraVaaniProviderError,
+    SUPPORTED_LANGUAGE_CODES as SRAVAANI_LANGUAGE_CODES,
+)
 from app.services.news_assistant import retrieve_evidence
 from app.services.news_extraction import extract_news_stories, localize_news_result
 
@@ -109,14 +114,33 @@ async def _transcribe_audio(
     provider: str,
     mode: str = "transcribe",
 ) -> dict:
-    """Transcribe with a selected provider or Sarvam-first automatic fallback."""
+    """Use a selected ASR engine or fall back to SraVaani after Sarvam."""
     selected = (provider or "auto").strip().lower()
-    if selected not in {"auto", "sarvam", "google"}:
-        raise HTTPException(422, "speech_provider must be 'auto', 'sarvam' or 'google'.")
-    if selected == "google" and mode != "transcribe":
-        raise HTTPException(422, "Google Gemini selection currently supports original-language transcription only.")
+    if selected not in {"auto", "sarvam", "google", "sravaani"}:
+        raise HTTPException(
+            422,
+            "speech_provider must be 'auto', 'sarvam', 'google' or 'sravaani'.",
+        )
+
+    requested = (language_code or "unknown").strip().lower().replace("_", "-")
+    requested_short = requested.split("-", 1)[0]
+    if selected == "auto" and requested_short in {"gon", "grt", "trp"}:
+        selected = "sravaani"
+
+    if selected == "sravaani":
+        try:
+            return await SraVaaniClient().speech_to_text(
+                filename, content_type, audio, language_code
+            )
+        except SraVaaniProviderError as exc:
+            raise _provider_http_error(exc) from exc
 
     if selected == "google":
+        if mode != "transcribe":
+            raise HTTPException(
+                422,
+                "Google Gemini selection currently supports original-language transcription only.",
+            )
         try:
             return await GoogleGeminiSpeechClient().speech_to_text(
                 filename, content_type, audio, language_code
@@ -124,34 +148,47 @@ async def _transcribe_audio(
         except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as exc:
             raise _provider_http_error(exc) from exc
 
+    sarvam_error: Exception | None = None
     try:
         recognition = await SarvamClient().speech_to_text(
             filename, content_type, audio, language_code, mode
         )
         detected = str(recognition.get("language_code") or "").strip().lower()
-        if selected == "sarvam" or (detected and detected != "unknown"):
+        has_detected_language = bool(detected and detected not in {"unknown", "null"})
+        has_manual_language = requested_short not in {"", "unknown", "auto"}
+        if selected == "sarvam" or has_detected_language or has_manual_language:
             return recognition
-        if mode != "transcribe" or not settings.google_cloud_project_id:
-            return recognition
-    except (SarvamNotConfigured, SarvamProviderError) as sarvam_error:
-        if selected == "sarvam" or mode != "transcribe" or not settings.google_cloud_project_id:
-            raise _provider_http_error(sarvam_error) from sarvam_error
+        sarvam_error = SarvamProviderError(
+            "Saaras returned a transcript without a reliable language label."
+        )
+    except (SarvamNotConfigured, SarvamProviderError) as exc:
+        sarvam_error = exc
+
+    if selected == "sarvam":
+        raise _provider_http_error(sarvam_error or SarvamProviderError("Sarvam ASR failed"))
+
+    # Gemini is optional and only attempted when Google Cloud credentials are
+    # configured. SraVaani is the free Indian ASR fallback and remains available
+    # without Google Vertex AI or a paid cloud plan.
+    if mode == "transcribe" and settings.google_cloud_project_id:
         try:
             return await GoogleGeminiSpeechClient().speech_to_text(
                 filename, content_type, audio, language_code
             )
-        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
-            raise HTTPException(
-                502,
-                f"Sarvam speech failed ({sarvam_error}); Google Gemini fallback also failed ({google_error}).",
-            ) from google_error
+        except (GoogleGeminiNotConfigured, GoogleGeminiProviderError):
+            pass
 
     try:
-        return await GoogleGeminiSpeechClient().speech_to_text(
+        return await SraVaaniClient().speech_to_text(
             filename, content_type, audio, language_code
         )
-    except (GoogleGeminiNotConfigured, GoogleGeminiProviderError) as google_error:
-        raise _provider_http_error(google_error) from google_error
+    except SraVaaniProviderError as sravaani_error:
+        if sarvam_error:
+            raise HTTPException(
+                502,
+                f"Sarvam speech failed ({sarvam_error}); SraVaani hosted fallback also failed ({sravaani_error}).",
+            ) from sravaani_error
+        raise _provider_http_error(sravaani_error) from sravaani_error
 
 
 @router.post("/translate", response_model=TranslateResponse)
@@ -558,9 +595,14 @@ async def speech_to_text(
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(413, "Audio file exceeds the 15 MB upload limit")
     normalized_language = "unknown"
+    effective_provider = speech_provider
     if language_code.strip().lower() != "unknown":
-        if speech_provider == "google":
+        short_code = language_code.strip().lower().replace("_", "-").split("-", 1)[0]
+        if speech_provider in {"google", "sravaani"}:
             normalized_language = language_code
+        elif short_code in {"gon", "grt", "trp"} and speech_provider == "auto":
+            normalized_language = language_code
+            effective_provider = "sravaani"
         else:
             try:
                 normalized_language = SarvamClient.normalize_language(language_code)
@@ -574,7 +616,7 @@ async def speech_to_text(
         file.content_type or "application/octet-stream",
         data,
         normalized_language,
-        speech_provider,
+        effective_provider,
         mode,
     )
 
@@ -682,6 +724,7 @@ async def speech_translate(
         SarvamProviderError,
         GoogleGeminiNotConfigured,
         GoogleGeminiProviderError,
+        SraVaaniProviderError,
     ) as exc:
         raise _provider_http_error(exc) from exc
 
