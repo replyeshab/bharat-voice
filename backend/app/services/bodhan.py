@@ -78,10 +78,11 @@ def _split_speech_text(text: str, limit: int = 360) -> list[str]:
             cut = remaining.rfind(" ", 0, limit)
         if cut < limit // 2:
             cut = limit
-        piece = remaining[:cut + (1 if remaining[cut:cut + 1] in {".", "।", "?", "!"} else 0)].strip()
+        end = cut + (1 if remaining[cut:cut + 1] in {".", "।", "?", "!"} else 0)
+        piece = remaining[:end].strip()
         if piece:
             chunks.append(piece)
-        remaining = remaining[len(piece):].strip()
+        remaining = remaining[end:].strip()
     return chunks
 
 
