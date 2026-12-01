@@ -3,8 +3,44 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import UploadFile
+from starlette.datastructures import Headers
 
 from app.api import ai
+
+
+@pytest.mark.asyncio
+async def test_speech_translate_normalizes_media_recorder_content_type(monkeypatch):
+    captured = {}
+
+    async def fake_transcribe(filename, content_type, audio, language_code, provider, mode="transcribe"):
+        captured["content_type"] = content_type
+        return {
+            "transcript": "Hello there.",
+            "language_code": "en-IN",
+            "language_probability": 0.99,
+            "provider": "Sarvam Saaras v4",
+        }
+
+    async def fake_translate(self, text, source_language, target_language):
+        return "नमस्ते।"
+
+    monkeypatch.setattr(ai, "_transcribe_audio", fake_transcribe)
+    monkeypatch.setattr(ai.SarvamClient, "translate", fake_translate)
+
+    upload = UploadFile(
+        filename="question.webm",
+        file=BytesIO(b"fake-audio"),
+        headers=Headers({"content-type": "audio/webm;codecs=opus"}),
+    )
+    result = await ai.speech_translate(
+        upload,
+        source_language="en-IN",
+        target_language="hi-IN",
+        user=SimpleNamespace(id="user-1"),
+    )
+
+    assert captured["content_type"] == "audio/webm"
+    assert result["translated_text"] == "नमस्ते।"
 
 
 @pytest.mark.asyncio
