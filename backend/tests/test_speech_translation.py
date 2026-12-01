@@ -393,3 +393,90 @@ async def test_google_detected_language_without_sarvam_translation_is_a_clear_42
 
     assert error.value.status_code == 422
     assert "Sarvam Translate does not support that language yet" in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_explicit_sravaani_provider_uses_indian_asr(monkeypatch):
+    captured = {}
+
+    class FakeSraVaaniClient:
+        async def speech_to_text(self, filename, content_type, audio, language_code):
+            captured.update({
+                "filename": filename,
+                "content_type": content_type,
+                "language_code": language_code,
+            })
+            return {
+                "transcript": "Gondi sample transcript",
+                "language_code": "gon",
+                "language_probability": None,
+                "provider": "SraVaani test",
+                "mode": "transcribe",
+            }
+
+    async def should_not_call_sarvam(self, *args, **kwargs):
+        raise AssertionError("Explicit SraVaani selection must not call Sarvam.")
+
+    monkeypatch.setattr(ai, "SraVaaniClient", FakeSraVaaniClient)
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", should_not_call_sarvam)
+
+    result = await ai._transcribe_audio(
+        "gondi.webm", "audio/webm;codecs=opus", b"audio", "gon-IN", "sravaani"
+    )
+    assert captured["language_code"] == "gon-IN"
+    assert result["language_code"] == "gon"
+    assert result["provider"] == "SraVaani test"
+
+
+@pytest.mark.asyncio
+async def test_auto_provider_falls_back_to_sravaani_after_saaras_failure(monkeypatch):
+    monkeypatch.setattr(ai.settings, "google_cloud_project_id", None)
+
+    async def fail_saaras(self, *args, **kwargs):
+        raise ai.SarvamProviderError("Saaras unavailable")
+
+    class FakeSraVaaniClient:
+        async def speech_to_text(self, filename, content_type, audio, language_code):
+            return {
+                "transcript": "Garo sample transcript",
+                "language_code": "grt",
+                "language_probability": None,
+                "provider": "SraVaani test",
+                "mode": "transcribe",
+            }
+
+    monkeypatch.setattr(ai.SarvamClient, "speech_to_text", fail_saaras)
+    monkeypatch.setattr(ai, "SraVaaniClient", FakeSraVaaniClient)
+
+    result = await ai._transcribe_audio(
+        "garo.webm", "audio/webm", b"audio", "unknown", "auto"
+    )
+    assert result["language_code"] == "grt"
+    assert result["provider"] == "SraVaani test"
+
+
+@pytest.mark.asyncio
+async def test_auto_provider_routes_manual_gondi_language_to_sravaani(monkeypatch):
+    captured = {}
+
+    async def fake_transcribe(filename, content_type, audio, language_code, provider, mode):
+        captured.update({
+            "language_code": language_code,
+            "provider": provider,
+            "mode": mode,
+        })
+        return {"transcript": "Gondi transcript", "language_code": "gon", "provider": "SraVaani"}
+
+    monkeypatch.setattr(ai, "_transcribe_audio", fake_transcribe)
+    upload = UploadFile(filename="gondi.webm", file=BytesIO(b"fake-audio"))
+
+    result = await ai.speech_to_text(
+        upload,
+        language_code="gon-IN",
+        mode="transcribe",
+        speech_provider="auto",
+        user=SimpleNamespace(id="user-1"),
+    )
+    assert captured["language_code"] == "gon-IN"
+    assert captured["provider"] == "sravaani"
+    assert result["language_code"] == "gon"
