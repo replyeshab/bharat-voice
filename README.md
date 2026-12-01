@@ -12,9 +12,9 @@
 
 > **Accuracy note:** OCR and machine translation can make mistakes. No system can guarantee zero errors on every photograph, print style, dialect or language. Verify people, place names, dates, numbers, prices and other important facts against the source before sharing or acting on the result.
 
-## OCR: Google Cloud Vision only
+## OCR: Google Vision and optional Bodhan IndicOCR
 
-Bharat Voice uses one OCR provider: **Google Cloud Vision**. The scanner exposes two task-specific Vision features:
+Bharat Voice supports Google Cloud Vision for document and scene OCR, plus **Bodhan IndicOCR** as an optional metered document-layout provider. The scanner lets the user select a configured provider; Bodhan processes one page image per API request and returns reading-ordered Markdown/layout.
 
 | OCR task | Google feature | Use it for |
 |---|---|---|
@@ -26,7 +26,8 @@ Google describes `DOCUMENT_TEXT_DETECTION` as optimized for dense text and docum
 ### Document processing
 
 - Searchable PDFs use their existing embedded text layer when it contains usable text. This is direct text extraction, not an alternate OCR engine.
-- Scanned PDF pages are rendered by page and sent to Google Vision using `DOCUMENT_TEXT_DETECTION`.
+- Scanned PDF pages are rendered at higher resolution and sent to Google Vision using `DOCUMENT_TEXT_DETECTION`; if Vision returns no readable text, one contrast/sharpened retry is attempted. Quota, authentication and network errors are not retried.
+- Bodhan IndicOCR can be selected for printed document OCR; PDFs are rendered page-by-page and sent to its hosted layout-aware model.
 - OCR page order is retained in the resulting text.
 - The upload endpoint currently limits PDFs to 30 pages and all uploads to 15 MB.
 - Images are EXIF-oriented, normalized and bounded by a pixel safety limit before being sent to Vision.
@@ -34,14 +35,15 @@ Google describes `DOCUMENT_TEXT_DETECTION` as optimized for dense text and docum
 
 ### Language coverage and limitations
 
-The project only exposes languages listed in the Google Vision language map:
+The Google Vision and Bodhan capability maps are shown independently in the scanner. Bodhan IndicOCR lists English and the 22 scheduled Indian languages; this includes Manipuri, Bodo and Santali, but does not establish support for non-scheduled tribal languages such as Gondi, Garo or Kokborok:
 
 - **Listed for OCR:** English, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Nepali, Punjabi, Tamil and Telugu.
 - **Experimental in the current project registry:** Assamese, Odia, Sanskrit and Urdu. Test these carefully with real samples.
 - **Mapped:** Khasi is mapped to a general Latin recognition model. This is not a Khasi-finetuned recognizer and should be treated as lower-confidence.
-- **Not listed by Google in the OCR language table used by this project:** Gondi, Mundari, Garo, Kokborok, Santali and Bodo. Bharat Voice does not claim Google Vision OCR support for these languages.
+- **Bodhan IndicOCR:** the model card lists English plus the 22 scheduled Indian languages. It includes Manipuri, Bodo and Santali, but not Gondi, Mundari, Khasi, Garo or Kokborok.
+- **Not listed by Google Vision in this project's OCR map:** Gondi, Mundari, Garo, Kokborok, Santali and Bodo. Google Vision is not claimed for these languages.
 
-Selecting a related script or a language hint does not make an unsupported language model-supported. The five research languages—Gondi, Mundari, Khasi, Garo and Kokborok—remain an important roadmap area for OCR and translation. Speech recognition has a separate SraVaani route for Gondi, Garo and Kokborok; this does not imply OCR or translation support.
+Selecting a related script or a language hint does not make an unsupported language model-supported. Gondi, Mundari, Khasi, Garo and Kokborok remain an important roadmap area for OCR and translation. Speech recognition has a separate SraVaani route for several of these languages; this does not imply OCR or translation support.
 
 ### Google Cloud configuration
 
@@ -51,7 +53,7 @@ Selecting a related script or a language hint does not make an unsupported langu
 4. Add the key to the backend host as `GOOGLE_CLOUD_VISION_API_KEY`.
 5. Keep the key on the backend only. Never place it in frontend code or a `NEXT_PUBLIC_` variable.
 
-The scanner requests explicit consent before sending a file to Google's paid service.
+To enable Bodhan IndicOCR, create a key at [Bodhan AI Developer Console](https://console.bodhan.ai/) and add `BODHAN_API_KEY` to the backend environment. New accounts currently receive ₹10 starter credit without a card; usage is metered after that credit. The scanner requests explicit cloud-processing consent before sending a file to either provider.
 
 ## Translation
 
@@ -133,7 +135,7 @@ BharatVoice has two speech workflows:
 
 - **Speech recognition:** Saaras v4 supports 22 scheduled Indian languages plus English, including Assamese, Manipuri, Bodo and Santali. SraVaani 1.0, from ARTPARK-IISc / Project Vaani, lists Gondi, Garo, Kokborok, Bodo, Manipuri and Santali among its supported languages. BharatVoice calls the official public Hugging Face Space through the Gradio API; this uses shared third-party hosting and requires no Google Cloud credential or paid Render machine. The SraVaani checkpoint is MIT-licensed and about 900 MB, but the model repository requires users to accept its access conditions. Automatic mode falls back to SraVaani after Saaras fails or returns no language label.
 - **Text translation:** Sarvam Translate supports bidirectional translation across English and the 22 scheduled Indian languages, including Assamese, Manipuri, Bodo and Santali.
-- **Text-to-speech:** Bulbul v3 supports 11 languages: English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu and Odia. When Bulbul does not support a language, BharatVoice tries Google Gemini 3.8 Flash TTS if configured; Google documents 132 TTS languages, including Assamese, Manipuri and Santali. Otherwise the app attempts an installed browser/device voice when available.
+- **Text-to-speech:** Sarvam Bulbul v3 remains the first choice for its 11 supported languages. When Bulbul cannot speak the selected language, BharatVoice can use Bodhan Indic-Speak if `BODHAN_API_KEY` is configured. Bodhan lists 13 production languages and 10 preview languages; Manipuri, Bodo and Santali are preview-tier and need speaker review. Gondi, Garo and Kokborok are not listed by Indic-Speak. Otherwise the app attempts an installed browser/device voice when available.
 - **Gondi, Garo and Kokborok** have experimental ASR through SraVaani; this is recognition only, not translation or TTS. **Mundari and Khasi** are not listed in the SraVaani 1.0 model card and have no validated speech route in this build. SraVaani publishes language-specific WER measurements that vary widely (for example, Garo 9.5, Manipuri 41.6, Santali 57.3 and Kokborok 68.2 on its reported test sets). A listed language is not a guarantee of usable accuracy; check transcripts with fluent speakers.
 - Speech recognition, translation and speech synthesis are separate capabilities. A language appearing in one capability does not imply support in the others.
 - Long text-to-speech passages are split into provider-sized chunks and merged into one WAV response. Audio controls are provided if browser autoplay is blocked.
@@ -148,10 +150,10 @@ Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits
 | Backend | Python 3.12, FastAPI, Pydantic 2 |
 | Database | PostgreSQL, SQLAlchemy async, Alembic |
 | Background infrastructure | Redis and ARQ; the current upload endpoint still runs OCR inline |
-| OCR | Google Cloud Vision REST API, PyMuPDF for searchable PDF text-layer extraction, Pillow for image normalization |
+| OCR | Google Cloud Vision; optional Bodhan IndicOCR; PyMuPDF; Pillow scan enhancement |
 | Translation | Sarvam Translate |
 | Speech recognition | Sarvam Saaras v4; ARTPARK-IISc SraVaani via Hugging Face Space; optional Google Gemini |
-| Text-to-speech | Sarvam Bulbul v3; device/browser voice where available |
+| Text-to-speech | Sarvam Bulbul v3; optional Bodhan Indic-Speak; device/browser voice where available |
 | Hosting | Frontend on Vercel; backend on Render or another Python host |
 
 ## Run locally
@@ -184,6 +186,9 @@ Create a backend `.env` file:
     CORS_ORIGINS=http://localhost:3000
     ALLOWED_HOSTS=localhost,127.0.0.1
     GOOGLE_CLOUD_VISION_API_KEY=your_google_vision_key
+    BODHAN_API_KEY=your_bodhan_api_key
+    BODHAN_API_BASE_URL=https://api.bodhan.ai/v1
+    BODHAN_TTS_VOICE=Kavya
     SRAVAANI_SPACE_ID=ARTPARK-IISc/SraVaani-Multilingual-ASR
     HUGGINGFACE_TOKEN=optional_free_huggingface_token
     GOOGLE_CLOUD_PROJECT_ID=your_google_cloud_project_id
@@ -197,7 +202,7 @@ Create a backend `.env` file:
     LOCAL_STORAGE_PATH=./var/uploads
     FRONTEND_URL=http://localhost:3000
 
-Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional; it can be set as a secret if you have a free Hugging Face account token and need authenticated access to the public Space. The optional Google Gemini speech route is separate and requires Vertex AI OAuth credentials.
+Never commit real keys. Use your backend host's secret/environment-variable store in deployment. SraVaani uses the public ARTPARK-IISc Hugging Face Space by default and does not require Google OAuth credentials. `HUGGINGFACE_TOKEN` is optional. Bodhan OCR and TTS are optional hosted APIs: the API key enables them, and usage beyond the limited ₹10 starter credit is metered. The Google Gemini route is separate and is not required for the free SraVaani path.
 
 Apply migrations and start the API:
 
@@ -245,7 +250,7 @@ The Reader's original text box is editable to make this correction step practica
 
 - Deploy the frontend from `frontend/` to Vercel.
 - Deploy the backend from `backend/` to Render or another Python host.
-- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and Saaras speech. SraVaani uses the public hosted Space and requires no Google Cloud authentication. Optionally set `SRAVAANI_SPACE_ID` to override the default Space and `HUGGINGFACE_TOKEN` if you want authenticated Hugging Face access. The Google Gemini route is optional and not needed for the free SraVaani fallback.
+- Add `GOOGLE_CLOUD_VISION_API_KEY` and `SARVAM_API_KEY` to the backend environment. Google Vision enables OCR; Sarvam enables translation and Saaras/Bulbul. SraVaani uses the public hosted Space and requires no Google Cloud authentication. Bodhan OCR/TTS are optional: set `BODHAN_API_KEY` to enable them; starter credit is limited and subsequent requests are metered. Optionally set `SRAVAANI_SPACE_ID` and `HUGGINGFACE_TOKEN` for the hosted SraVaani route.
 - The backend startup command runs Alembic migrations; ensure the new `0006_google_vision_ocr_mode` migration is applied.
 - Check `GET /health`, `GET /ready` and `GET /api/v1/languages` after deployment.
 
@@ -266,6 +271,9 @@ The Reader's original text box is editable to make this correction step practica
 - [Google Vision feature list](https://docs.cloud.google.com/vision/docs/features-list)
 - [Google Vision full-text annotations](https://docs.cloud.google.com/vision/docs/fulltext-annotations)
 - [Google Vision language support](https://docs.cloud.google.com/vision/docs/languages)
+- [Bodhan IndicOCR API documentation](https://docs.bodhan.ai/api-reference/indic-ocr)
+- [Bodhan Indic-Speak API documentation](https://docs.bodhan.ai/api-reference/text-to-speech)
+- [Bodhan developer console](https://console.bodhan.ai/)
 - [SraVaani 1.0 model card (ARTPARK-IISc)](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0)
 - [Official SraVaani hosted demo](https://huggingface.co/spaces/ARTPARK-IISc/SraVaani-Multilingual-ASR)
 - [Hugging Face Spaces as API endpoints](https://huggingface.co/docs/hub/spaces-api-endpoints)
