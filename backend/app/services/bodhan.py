@@ -33,6 +33,14 @@ BODHAN_MAX_PDF_PAGES = 30
 BODHAN_MAX_IMAGE_PIXELS = 24_000_000
 BODHAN_MAX_IMAGE_BYTES = 4_000_000
 BODHAN_DEFAULT_VOICE = "Kavya"
+BODHAN_LANGUAGE_VOICES = {
+    "as": "Prastuti", "bn": "Ishita", "brx": "Gwrbw", "doi": "Preeti",
+    "gu": "Dhara", "hi": "Kavya", "kn": "Deepika", "kok": "Anjali",
+    "ks": "Zoon", "mai": "Vaidehi", "ml": "Lakshmi", "mni": "Thoibi",
+    "mr": "Anagha", "ne": "Srijana", "or": "Itishree", "pa": "Kaur",
+    "sa": "Bharati", "sat": "Phulmani", "sd": "Moomal", "ta": "Anitha",
+    "te": "Sravani", "ur": "Saba", "en": "Amit",
+}
 
 
 class BodhanNotConfigured(RuntimeError):
@@ -60,7 +68,7 @@ def _clean_text(text: str) -> str:
     return text.strip()
 
 
-def _split_speech_text(text: str, limit: int = 360) -> list[str]:
+def _split_speech_text(text: str, limit: int = 220) -> list[str]:
     remaining = text.strip()
     chunks: list[str] = []
     while remaining:
@@ -292,7 +300,11 @@ class BodhanClient:
         payload = {
             "model": "indic-speak",
             "input": text,
-            "voice": settings.bodhan_tts_voice,
+            "voice": (
+                settings.bodhan_tts_voice
+                if settings.bodhan_tts_voice and settings.bodhan_tts_voice.strip().lower() != "auto"
+                else BODHAN_LANGUAGE_VOICES.get(language, BODHAN_DEFAULT_VOICE)
+            ),
             "instructions": json.dumps({"lang": language}),
         }
         try:
