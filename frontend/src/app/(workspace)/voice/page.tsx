@@ -11,12 +11,12 @@ const speechLanguages = [
   { code: "en-IN", name: "English (India)", native: "English", tts: true },
   { code: "hi-IN", name: "Hindi", native: "हिन्दी", tts: true },
   { code: "bn-IN", name: "Bengali", native: "বাংলা", tts: true },
-  { code: "as-IN", name: "Assamese", native: "অসমীয়া", tts: false },
+  { code: "as-IN", name: "Assamese", native: "অসমীয়া", region: "Northeast", tts: false },
   { code: "od-IN", name: "Odia", native: "ଓଡ଼ିଆ", tts: true },
   { code: "ta-IN", name: "Tamil", native: "தமிழ்", tts: true },
   { code: "te-IN", name: "Telugu", native: "తెలుగు", tts: true },
-  { code: "brx-IN", name: "Bodo", native: "बड़ो", tts: false },
-  { code: "sat-IN", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ", tts: false },
+  { code: "brx-IN", name: "Bodo", native: "बड़ो", region: "Northeast", tts: false },
+  { code: "sat-IN", name: "Santali", native: "ᱥᱟᱱᱛᱟᱲᱤ", region: "Eastern India", tts: false },
   { code: "gu-IN", name: "Gujarati", native: "ગુજરાતી", tts: true },
   { code: "kn-IN", name: "Kannada", native: "ಕನ್ನಡ", tts: true },
   { code: "ml-IN", name: "Malayalam", native: "മലയാളം", tts: true },
@@ -26,7 +26,7 @@ const speechLanguages = [
   { code: "kok-IN", name: "Konkani", native: "कोंकणी", tts: false },
   { code: "ks-IN", name: "Kashmiri", native: "कॉशुर", tts: false },
   { code: "mai-IN", name: "Maithili", native: "मैथिली", tts: false },
-  { code: "mni-IN", name: "Manipuri", native: "ꯃꯤꯇꯩꯂꯣꯟ", tts: false },
+  { code: "mni-IN", name: "Manipuri", native: "ꯃꯤꯇꯩꯂꯣꯟ", region: "Northeast", tts: false },
   { code: "ne-IN", name: "Nepali", native: "नेपाली", tts: false },
   { code: "sa-IN", name: "Sanskrit", native: "संस्कृतम्", tts: false },
   { code: "sd-IN", name: "Sindhi", native: "سنڌي", tts: false },
@@ -34,11 +34,11 @@ const speechLanguages = [
 ];
 
 const researchLanguages = [
-  { code: "gon", label: "Gondi — speech model not integrated yet" },
-  { code: "unr", label: "Mundari — speech model not integrated yet" },
-  { code: "kha", label: "Khasi — speech model not integrated yet" },
-  { code: "grt", label: "Garo — speech model not integrated yet" },
-  { code: "trp", label: "Kokborok — speech model not integrated yet" },
+  { code: "gon", label: "Gondi — no validated speech/translation provider integrated yet" },
+  { code: "unr", label: "Mundari — no validated speech/translation provider integrated yet" },
+  { code: "kha", label: "Khasi — no validated speech/translation provider integrated yet" },
+  { code: "grt", label: "Garo — no validated speech/translation provider integrated yet" },
+  { code: "trp", label: "Kokborok — no validated speech/translation provider integrated yet" },
 ];
 
 type SpeechResult = {
@@ -679,7 +679,7 @@ export default function VoicePage() {
       <PageTitle
         eyebrow="SPEAK & LISTEN"
         title="Speak in one language. Get it in another."
-        subtitle="Translate spoken English or a supported regional language into a different language you choose. Review the translated text and listen to it; newspaper Q&A is available separately below."
+        subtitle="Translate speech in either direction: English ↔ supported Indian languages and Indian language ↔ Indian language. Review the translated text and listen using a supported server voice or an installed device voice; newspaper Q&A is available separately below."
         action={<StatusPill tone="info">Saaras · Translate · Bulbul</StatusPill>}
       />
 
@@ -715,7 +715,7 @@ export default function VoicePage() {
             <select id="voice-language" className="field" value={language} disabled={listening || transcribing} onChange={(event) => {setLanguage(event.target.value);setDetectedSpokenLanguage("");}}>
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item) => (
-                <option key={item.code} value={item.code}>{item.native} — {item.name}{item.tts ? "" : " · device voice for audio"}</option>
+                <option key={item.code} value={item.code}>{item.native} — {item.name}{item.region ? ` · ${item.region}` : ""}{item.tts ? "" : " · device voice for audio"}</option>
               ))}
             </select>
             <small>{language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
@@ -730,7 +730,7 @@ export default function VoicePage() {
               <label className="form-label" htmlFor="translation-source">I will speak in</label>
               <select id="translation-source" className="field" value={translationSourceLanguage} disabled={listening||transcribing} onChange={event=>changeTranslationSource(event.target.value)}>
                 <option value="auto">Auto-detect my language</option>
-                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+                {speechLanguages.map(item=><option key={item.code} value={item.code}>{item.native} — {item.name}{item.region ? ` · ${item.region}` : ""}</option>)}
               </select>
             </div>
             <div>
@@ -746,7 +746,7 @@ export default function VoicePage() {
             </div>
           </div>}
           {speechMode === "translate" && <small>
-            Choose any supported source and a different destination. For example, English → Bengali, Bengali → English, Tamil → Hindi, or Hindi → Marathi. Auto-detection is handled by Saaras; the browser microphone fallback needs a manually selected source language.
+            Translation is bidirectional: English ↔ Indian languages and Indian language ↔ Indian language (for example, English → Assamese, Manipuri → Bengali, or Tamil → Hindi). Saaras recognises supported spoken languages; Sarvam Translate handles the selected source-to-target direction. Playback uses Bulbul only for its 11 supported languages, otherwise an installed device voice is attempted.
           </small>}
         </div>
 
@@ -837,7 +837,7 @@ export default function VoicePage() {
               <option value="auto">Auto-detect spoken language</option>
               {speechLanguages.map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
             </select>
-            <small className="field-help">Choose the language you will speak, or let Saaras detect it automatically.</small>
+            <small className="field-help">Choose a supported spoken language, or let Saaras v4 detect it automatically. Assamese, Bodo, Santali and Manipuri are included for recognition; device voices may be needed for playback.</small>
           </div>
           <div>
             <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
