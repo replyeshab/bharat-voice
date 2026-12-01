@@ -1,0 +1,107 @@
+import io
+import wave
+
+import pytest
+
+from app.services.bodhan import (
+    BODHAN_OCR_LANGUAGES,
+    BODHAN_TTS_LANGUAGES,
+    BodhanClient,
+    BodhanProviderError,
+    _clean_text,
+    _merge_wav_chunks,
+    _short_language,
+    _split_speech_text,
+)
+
+
+def _sample_wav(frames: int = 240) -> bytes:
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(24000)
+        wav.writeframes(b"\x00\x00" * frames)
+    return output.getvalue()
+
+
+def test_bodhan_language_coverage_includes_indic_preview_languages():
+    assert {"mni", "brx", "sat", "as", "bn"} <= BODHAN_TTS_LANGUAGES
+    assert {"mni", "brx", "sat"} <= BODHAN_OCR_LANGUAGES
+    assert {"gon", "grt", "trp", "unr", "kha"}.isdisjoint(BODHAN_TTS_LANGUAGES)
+    assert {"gon", "grt", "trp", "unr", "kha"}.isdisjoint(BODHAN_OCR_LANGUAGES)
+
+
+def test_bodhan_normalizes_language_aliases():
+    assert _short_language("mni-IN") == "mni"
+    assert _short_language("od-IN") == "or"
+    assert _short_language("sat") == "sat"
+
+
+def test_bodhan_cleans_markdown_output_without_destroying_script():
+    assert _clean_text("  ꯃꯤꯇꯩ\u00ad\n\n\nভাষা  ") == "ꯃꯤꯇꯩ\n\nভাষা"
+
+
+def test_bodhan_splits_long_speech_text_into_small_chunks():
+    text = ("A short sentence. " * 80).strip()
+    chunks = _split_speech_text(text)
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 360 for chunk in chunks)
+    assert "".join(chunks).replace(" ", "") == text.replace(" ", "")
+
+
+def test_bodhan_merges_wav_chunks():
+    merged = _merge_wav_chunks([_sample_wav(), _sample_wav(frames=120)])
+    with wave.open(io.BytesIO(merged), "rb") as wav:
+        assert wav.getframerate() == 24000
+        assert wav.getnchannels() == 1
+        assert wav.getnframes() == 360
+
+
+@pytest.mark.asyncio
+async def test_bodhan_ocr_processes_pdf_one_page_at_a_time(monkeypatch):
+    import fitz
+
+    pdf = fitz.open()
+    pdf.new_page()
+    pdf.new_page()
+    data = pdf.tobytes()
+    pdf.close()
+
+    client = object.__new__(BodhanClient)
+    seen = []
+
+    async def fake_page(self, image):
+        seen.append(image)
+        return f"Page {len(seen)} extracted text"
+
+    monkeypatch.setattr(client, "_post_ocr_page", fake_page.__get__(client, BodhanClient))
+    result = await client.extract_document_text(data, "application/pdf")
+
+    assert len(seen) == 2
+    assert "Page 1 extracted text" in result
+    assert "Page 2 extracted text" in result
+
+
+@pytest.mark.asyncio
+async def test_bodhan_tts_uses_requested_language_and_merges_audio(monkeypatch):
+    client = object.__new__(BodhanClient)
+    requested = []
+
+    async def fake_chunk(self, text, language):
+        requested.append(language)
+        return _sample_wav()
+
+    monkeypatch.setattr(client, "_post_speech_chunk", fake_chunk.__get__(client, BodhanClient))
+    result = await client.text_to_speech("ꯃꯤꯇꯩꯂꯣꯟ", "mni-IN")
+
+    assert requested == ["mni"]
+    with wave.open(io.BytesIO(result), "rb") as wav:
+        assert wav.getnframes() == 240
+
+
+@pytest.mark.asyncio
+async def test_bodhan_tts_rejects_language_outside_model_coverage():
+    client = object.__new__(BodhanClient)
+    with pytest.raises(BodhanProviderError, match="does not list"):
+        await client.text_to_speech("Gondi example", "gon")
