@@ -101,6 +101,12 @@ class NewsChatResponse(BaseModel):
     response_language: str
 
 
+def _normalize_audio_content_type(content_type: str | None) -> str:
+    """Strip MediaRecorder codec parameters before passing uploads to speech providers."""
+    normalized = (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    return normalized or "application/octet-stream"
+
+
 def _provider_http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, (SarvamNotConfigured, GoogleGeminiNotConfigured)):
         return HTTPException(503, str(exc))
@@ -622,7 +628,7 @@ async def speech_to_text(
             normalized_language = LANGUAGE_CODES[normalized_language]
     return await _transcribe_audio(
         file.filename or "bharat-voice-recording",
-        file.content_type or "application/octet-stream",
+        _normalize_audio_content_type(file.content_type),
         data,
         normalized_language,
         effective_provider,
@@ -674,7 +680,7 @@ async def speech_translate(
 
         recognition = await _transcribe_audio(
             file.filename or "bharat-voice-translation",
-            file.content_type or "application/octet-stream",
+            _normalize_audio_content_type(file.content_type),
             audio,
             speech_code,
             speech_provider,
