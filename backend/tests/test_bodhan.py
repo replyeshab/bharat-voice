@@ -105,3 +105,31 @@ async def test_bodhan_tts_rejects_language_outside_model_coverage():
     client = object.__new__(BodhanClient)
     with pytest.raises(BodhanProviderError, match="does not list"):
         await client.text_to_speech("Gondi example", "gon")
+
+
+@pytest.mark.asyncio
+async def test_bodhan_pdf_reuses_searchable_text_without_api_call(monkeypatch):
+    import fitz
+
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "This searchable newspaper page already has enough embedded text.")
+    data = pdf.tobytes()
+    pdf.close()
+
+    client = object.__new__(BodhanClient)
+
+    async def unexpected_ocr(self, image_bytes):
+        raise AssertionError("Bodhan OCR should not be charged for a searchable text layer.")
+
+    monkeypatch.setattr(client, "_post_ocr_page", unexpected_ocr.__get__(client, BodhanClient))
+    result = await client.extract_document_text(data, "application/pdf")
+
+    assert "searchable newspaper page" in result
+
+
+def test_bodhan_preview_tts_languages_are_marked_separately():
+    from app.services.bodhan import BODHAN_TTS_PREVIEW_LANGUAGES, BODHAN_TTS_PRODUCTION_LANGUAGES
+
+    assert {"mni", "brx", "sat"} <= BODHAN_TTS_PREVIEW_LANGUAGES
+    assert {"en", "hi", "bn"} <= BODHAN_TTS_PRODUCTION_LANGUAGES
