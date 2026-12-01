@@ -106,8 +106,8 @@ async def list_languages():
                 ),
             }
 
-        # Do not claim Sarvam supports the five focus languages. The current
-        # integrated Sarvam route explicitly excludes them.
+        # Do not claim Sarvam supports the five research-focus languages. The current
+        # integrated Sarvam route does not include them.
         if code in FOCUS_LANGUAGES:
             translation = {"status": "research_required", "provider": None, "quality": "research",
                            "note": "No validated translation model is integrated for this focus language yet."}
