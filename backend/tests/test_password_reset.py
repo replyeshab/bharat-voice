@@ -117,9 +117,9 @@ async def test_forgot_password_caps_requests_per_account_per_hour(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_reset_password_updates_hash_and_invalidates_existing_sessions(monkeypatch):
-    from datetime import datetime, timedelta, timezone
+async def test_reset_password_updates_hash_and_invalidates_existing_sessions():
     import hashlib
+    from datetime import datetime, timedelta, timezone
 
     from app.core.security import verify_password
     from app.schemas.auth import ResetPasswordRequest
