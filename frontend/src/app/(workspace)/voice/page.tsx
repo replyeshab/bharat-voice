@@ -740,7 +740,7 @@ export default function VoicePage() {
             <div>
               <label className="form-label" htmlFor="translation-target">Translate into</label>
               <select id="translation-target" className="field" value={translationTargetLanguage} disabled={listening||transcribing} onChange={event=>{setTranslationTargetLanguage(event.target.value);clearTranscript();}}>
-                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={translationSourceLanguage !== "auto" && item.code === translationSourceLanguage}>{item.native} — {item.name}</option>)}
+                {speechLanguages.map(item=><option key={item.code} value={item.code} disabled={translationSourceLanguage !== "auto" && item.code === translationSourceLanguage}>{speechLanguageOptionLabel(item)}</option>)}
               </select>
             </div>
             <div style={{display:"flex",alignItems:"end"}}>
@@ -839,14 +839,14 @@ export default function VoicePage() {
             <label className="form-label" htmlFor="news-chat-input-language">Spoken question language</label>
             <select id="news-chat-input-language" className="field" value={chatInputLanguage} onChange={(event)=>setChatInputLanguage(event.target.value)} disabled={chatBusy||chatMicListening||transcribing}>
               <option value="auto">Auto-detect spoken language</option>
-              {speechLanguages.map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+              {speechLanguages.map((item)=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
             </select>
             <small className="field-help">Choose the language you will speak, or let Saaras v4 detect it automatically. Northeast-language recognition includes Assamese, Bodo and Manipuri; Santali is also supported. The answer-language menu is limited by the current Sarvam-105B model coverage.</small>
           </div>
           <div>
             <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
             <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
-          {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{item.native} — {item.name}</option>)}
+          {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
             </select>
             <small className="field-help">The answer language is independent of the spoken question language. The current Sarvam-105B and Bulbul v3 voice workflows support 11 languages; other answer languages need a separately evaluated language-model and speech route.</small>
           </div>
