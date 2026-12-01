@@ -33,8 +33,16 @@ const speechLanguages = [
   { code: "ur-IN", name: "Urdu", native: "اردو", tts: false },
 ];
 
+const GOOGLE_GEMINI_TTS_LANGUAGES = new Set(["as", "mni", "sat"]);
+
 function speechLanguageOptionLabel(item: (typeof speechLanguages)[number], showPlaybackHint = false) {
-  return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${showPlaybackHint && !item.tts ? " · device voice for playback" : ""}`;
+  const shortCode = item.code.toLowerCase().split("-", 1)[0];
+  const playbackHint = !item.tts && GOOGLE_GEMINI_TTS_LANGUAGES.has(shortCode)
+    ? " · Google Gemini TTS fallback"
+    : showPlaybackHint && !item.tts
+      ? " · device voice for playback"
+      : "";
+  return `${item.native} — ${item.name}${item.region ? ` · ${item.region}` : ""}${showPlaybackHint ? playbackHint : ""}`;
 }
 
 const researchLanguages = [
@@ -88,6 +96,7 @@ const CHAT_RESPONSE_LANGUAGES = new Set([
 export default function VoicePage() {
   const [language, setLanguage] = useState("auto");
   const [speechMode, setSpeechMode] = useState<"transcribe" | "translate">("translate");
+  const [speechProvider, setSpeechProvider] = useState<"auto" | "sarvam" | "google">("auto");
   const [playbackMode, setPlaybackMode] = useState<"natural" | "spell">("natural");
   const [transcript, setTranscript] = useState("");
   const [sourceTranscript, setSourceTranscript] = useState("");
@@ -321,6 +330,7 @@ export default function VoicePage() {
         form.append("file", audioFile);
         form.append("source_language", translationSourceLanguage);
         form.append("target_language", translationTargetLanguage);
+        form.append("speech_provider", speechProvider);
         const result = await api<SpeechTranslationResult>("/ai/speech-translate", { method: "POST", body: form });
         setSourceTranscript(result.transcript);
         setTranscript(result.translated_text);
@@ -341,6 +351,7 @@ export default function VoicePage() {
         : language === "auto" ? "unknown" : language;
       form.append("language_code", inputLanguage);
       form.append("mode", "transcribe");
+      form.append("speech_provider", speechProvider);
       const result = await api<SpeechResult>("/ai/speech-to-text", { method: "POST", body: form });
       setTranscript(result.transcript);
       setSourceTranscript("");
@@ -626,8 +637,23 @@ export default function VoicePage() {
                 <option key={item.code} value={item.code}>{speechLanguageOptionLabel(item, true)}</option>
               ))}
             </select>
-            <small>{language==="auto" ? "Saaras v4 will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Saaras transcription and Bulbul audio are configured for this language." : "Speech transcription is available; natural server voice may not be. Your device voice will be used when available."}</small>
+            <small>{language==="auto" ? "The selected speech engine will identify the language from your recording. You can also choose a language manually." : selectedLanguage?.tts ? "Sarvam speech recognition and Bulbul audio are configured for this language." : GOOGLE_GEMINI_TTS_LANGUAGES.has(language.toLowerCase().split("-",1)[0]) ? "Speech recognition is available; Google Gemini TTS can provide server read-aloud when configured." : "Speech transcription may be available; natural server voice depends on provider support. A device voice is attempted when available."}</small>
           </>}
+          <label className="form-label" htmlFor="speech-provider">Speech recognition engine</label>
+          <select
+            id="speech-provider"
+            className="field"
+            value={speechProvider}
+            disabled={startingRecording || listening || transcribing}
+            onChange={(event) => setSpeechProvider(event.target.value as "auto" | "sarvam" | "google")}
+          >
+            <option value="auto">Automatic · Sarvam first, Google fallback</option>
+            <option value="sarvam">Sarvam Saaras v4</option>
+            <option value="google">Google Gemini 3.8 Flash · experimental audio</option>
+          </select>
+          <small>
+            Gemini audio input supports transcription and its documented language coverage includes Meiteilon (Manipuri). Google selection requires Vertex AI project credentials on the backend; transcripts should be checked by a fluent speaker.
+          </small>
           <label className="form-label" htmlFor="speech-mode">Voice task</label>
           <select id="speech-mode" className="field" value={speechMode} disabled={startingRecording || listening || transcribing} onChange={(event) => {setSpeechMode(event.target.value as "transcribe" | "translate");setTranscript("");setSourceTranscript("");setDetectedSpokenLanguage("");setAudioUrl("");setRecognizedCommand(null);setError("");setNotice("");}}>
             <option value="transcribe">Transcribe in the original language</option>
