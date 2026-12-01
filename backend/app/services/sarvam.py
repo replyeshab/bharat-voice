@@ -337,6 +337,13 @@ class SarvamClient:
             raise SarvamProviderError("Audio file is empty")
         if mode not in {"transcribe", "translate"}:
             raise SarvamProviderError("Speech mode must be 'transcribe' or 'translate'")
+        # MediaRecorder may report a parameterized MIME value such as
+        # "audio/webm;codecs=opus". Saaras accepts the WebM container, but its
+        # MIME allowlist expects the base media type (audio/webm).
+        normalized_content_type = (
+            (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+            or "application/octet-stream"
+        )
         requested_language = "unknown"
         if language_code and language_code.strip().lower() != "unknown":
             normalized = self.normalize_language(language_code)
@@ -356,7 +363,7 @@ class SarvamClient:
                         "mode": mode,
                         "language_code": requested_language,
                     },
-                    files={"file": (filename, audio, content_type or "application/octet-stream")},
+                    files={"file": (filename, audio, normalized_content_type)},
                 )
                 response.raise_for_status()
                 data = response.json()
