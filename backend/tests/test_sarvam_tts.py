@@ -1,10 +1,19 @@
 import base64
 import io
 import wave
+from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
-from app.services.sarvam import SarvamClient, SarvamProviderError
+from app.api import ai
+from app.services.bodhan import BodhanNotConfigured
+from app.services.sarvam import (
+    SarvamClient,
+    SarvamNotConfigured,
+    SarvamProviderError,
+    SarvamUnsupportedLanguage,
+)
 
 
 def _wav(frames: int = 12, sample_rate: int = 16000) -> bytes:
@@ -74,3 +83,43 @@ async def test_text_to_speech_rejects_unsupported_language():
 
     with pytest.raises(SarvamProviderError, match="does not list"):
         await client.text_to_speech("Hello there", "sat")
+
+
+@pytest.mark.asyncio
+async def test_tts_reports_missing_sarvam_key_as_configuration_error(monkeypatch):
+    def missing_sarvam():
+        raise SarvamNotConfigured("SARVAM_API_KEY is not configured on the backend")
+
+    class MissingBodhan:
+        def __init__(self):
+            raise BodhanNotConfigured("BODHAN_API_KEY is not configured")
+
+    monkeypatch.setattr(ai, "SarvamClient", missing_sarvam)
+    monkeypatch.setattr(ai, "BodhanClient", MissingBodhan)
+
+    with pytest.raises(HTTPException) as error:
+        await ai.text_to_speech({"text": "Hello", "language": "en"}, SimpleNamespace())
+
+    assert error.value.status_code == 503
+    assert "SARVAM_API_KEY is not configured" in error.value.detail
+    assert "does not list this language" not in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_tts_distinguishes_unsupported_language_from_missing_key(monkeypatch):
+    class UnsupportedSarvam:
+        async def text_to_speech(self, text, language):
+            raise SarvamUnsupportedLanguage("Sarvam Bulbul v3 does not list 'sat'.")
+
+    class MissingBodhan:
+        def __init__(self):
+            raise BodhanNotConfigured("BODHAN_API_KEY is not configured")
+
+    monkeypatch.setattr(ai, "SarvamClient", UnsupportedSarvam)
+    monkeypatch.setattr(ai, "BodhanClient", MissingBodhan)
+
+    with pytest.raises(HTTPException) as error:
+        await ai.text_to_speech({"text": "Hello", "language": "sat"}, SimpleNamespace())
+
+    assert error.value.status_code == 503
+    assert "does not list this language" in error.value.detail

@@ -72,6 +72,7 @@ export type DocumentRecord = {
   original_filename: string;
   content_type: string;
   size_bytes: number;
+  page_count?: number;
   status: "queued" | "processing" | "completed" | "failed";
   detected_language: string | null;
   language_confidence: number | null;

@@ -1,9 +1,8 @@
 import re
-
-import fitz
 from pathlib import PurePath
 from uuid import UUID
 
+import fitz
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
@@ -12,22 +11,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.models.entities import Document, Job, User, ProcessingStatus
+from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
-from app.services.file_validation import inspect_file
 from app.services.bodhan import (
     BODHAN_OCR_LANGUAGES,
     BodhanClient,
     BodhanNotConfigured,
     BodhanProviderError,
 )
-from app.services.storage import get_storage
+from app.services.file_validation import inspect_file
 from app.services.google_vision import (
     GOOGLE_VISION_LANGUAGES,
     GoogleVisionClient,
     GoogleVisionNotConfigured,
     GoogleVisionProviderError,
 )
+from app.services.news_assistant import document_page_count
+from app.services.storage import get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -36,7 +36,8 @@ def _document_response(document: Document) -> DocumentResponse:
     return DocumentResponse(
         id=str(document.id), original_filename=document.original_filename,
         content_type=document.content_type, size_bytes=document.size_bytes,
-        ocr_mode=document.ocr_mode, status=document.status.value, detected_language=document.detected_language,
+        ocr_mode=document.ocr_mode, page_count=document_page_count(document.ocr_text or ""),
+        status=document.status.value, detected_language=document.detected_language,
         language_confidence=document.language_confidence,
         error_message=document.error_message, created_at=document.created_at,
     )

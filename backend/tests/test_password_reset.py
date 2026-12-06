@@ -132,6 +132,7 @@ async def test_reset_password_updates_hash_and_invalidates_existing_sessions():
     )
     raw_token = "reset-token-for-a-valid-test-that-is-long-enough"
     token_record = SimpleNamespace(
+        id=uuid4(),
         user_id=user.id,
         token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),

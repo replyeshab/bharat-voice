@@ -1,6 +1,5 @@
 import base64
 import io
-import re
 import wave
 from typing import Any
 
@@ -15,6 +14,10 @@ class SarvamNotConfigured(RuntimeError):
 
 class SarvamProviderError(RuntimeError):
     pass
+
+
+class SarvamUnsupportedLanguage(SarvamProviderError):
+    """Sarvam is available, but Bulbul does not list the requested language."""
 
 
 # Internal app language codes -> Sarvam BCP-47 codes.
@@ -450,7 +453,7 @@ class SarvamClient:
     async def text_to_speech(self, text: str, language: str) -> bytes:
         normalized = self.normalize_language(language)
         if normalized not in TTS_LANGUAGES:
-            raise SarvamProviderError(
+            raise SarvamUnsupportedLanguage(
                 f"Sarvam Bulbul v3 does not list '{normalized}' for text-to-speech. "
                 "Use an installed browser voice if one is available."
             )

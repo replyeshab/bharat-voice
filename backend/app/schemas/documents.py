@@ -1,6 +1,9 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
 class DocumentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -8,6 +11,7 @@ class DocumentResponse(BaseModel):
     content_type: str
     size_bytes: int
     ocr_mode: str
+    page_count: int = 1
     status: str
     detected_language: str | None
     language_confidence: float | None

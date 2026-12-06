@@ -11,6 +11,7 @@ from app.api import ai
 @pytest.mark.asyncio
 async def test_speech_translate_normalizes_media_recorder_content_type(monkeypatch):
     captured = {}
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
 
     async def fake_transcribe(filename, content_type, audio, language_code, provider, mode="transcribe"):
         captured["content_type"] = content_type

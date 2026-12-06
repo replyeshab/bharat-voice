@@ -1,47 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400;500;600;700;800;900&display=swap');
 
-:root {
-  --page: #f7f5f5;
-  --surface: #ffffff;
-  --surface-2: #fbf8f8;
-  --ink: #171416;
-  --muted: #777075;
-  --line: #ebe5e7;
-  --brand: #bf1831;
-  --brand-dark: #971329;
-  --brand-soft: #fff0f2;
-  --accent: #e34a5f;
-  --accent-soft: #fff0f2;
-  --danger: #b42336;
-  --success: #26734d;
-  --shadow: 0 18px 50px rgba(35, 8, 15, .075);
-  --sidebar: #0d0b0d;
-  --sidebar-text: #f6f0f1;
-  --sidebar-muted: #a99da1;
-}
-:root[data-theme="dark"] {
-  --page: #0d0b0d;
-  --surface: #171316;
-  --surface-2: #201a1e;
-  --ink: #f8f1f3;
-  --muted: #b5aab0;
-  --line: #33282e;
-  --brand: #f16b7d;
-  --brand-dark: #ff91a0;
-  --brand-soft: #351a21;
-  --accent: #f16b7d;
-  --accent-soft: #351a21;
-  --danger: #ff7d8e;
-  --success: #79c99c;
-  --shadow: 0 18px 52px rgba(0,0,0,.28);
-  --sidebar: #080708;
-  --sidebar-text: #f8f1f3;
-  --sidebar-muted: #a99da1;
-}
-html, body { font-family: "Red Hat Display", "Noto Sans", "Noto Sans Bengali", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", system-ui, sans-serif; }
+html, body { font-family: var(--font-sans); }
 body { letter-spacing: -.012em; }
 button, input, textarea, select { font-family: inherit; }
-.page-heading h1, .section-head h2, .hero-copy h2, .language-group-head h3 { font-family: "Red Hat Display", sans-serif; }
+.page-heading h1, .section-head h2, .hero-copy h2, .language-group-head h3 { font-family: var(--font-display); }
 .eyebrow, .section-kicker { color: var(--brand); }
 .btn { border-radius: 11px; font-size: 12px; min-height: 43px; padding-inline: 17px; font-weight: 750; }
 .btn-primary { background: var(--brand); box-shadow: 0 8px 20px rgba(191,24,49,.17); }
@@ -64,7 +26,7 @@ button, input, textarea, select { font-family: inherit; }
   background: linear-gradient(145deg, #f05b70, #b3132c 76%);
   color: #fff; box-shadow: 0 8px 22px rgba(191,24,49,.26);
 }
-.brand-lockup strong { font-family: "Red Hat Display", sans-serif; font-size: 19px; letter-spacing: -.8px; font-weight: 850; }
+.brand-lockup strong { font-family: var(--font-display); font-size: 19px; letter-spacing: -.8px; font-weight: 850; }
 .brand-lockup small { font-size: 8px; letter-spacing: 1.65px; color: #c4adb3; }
 .sidebar-label { color: #8f7d83; letter-spacing: 1.8px; font-size: 9px; }
 .sidebar nav { gap: 5px; }
@@ -1003,5 +965,170 @@ body {
   .cinematic-brand-type small {
     font-size: 6px;
     letter-spacing: 1px;
+  }
+}
+
+/* Shared type, surface and motion tokens used by the workspace and public pages. */
+body { font-family: var(--font-sans); font-size: var(--text-body); line-height: var(--leading-body); }
+.page-heading h1,
+.public-hero h1,
+.section-head h2,
+.public-section-head h2,
+.hero-copy h2,
+.login-aside h1,
+.login-form h2,
+.paper-headline,
+.paper-masthead,
+.story-card h3,
+.feature-card h3,
+.voice-panel h2,
+.language-group-head h3,
+.settings-card h3 { font-family: var(--font-display); }
+.page-subtitle,
+.field-help { font-size: var(--text-sm); line-height: var(--leading-body); }
+.form-label { font-size: var(--text-xs); letter-spacing: .035em; }
+.field,
+.btn,
+button,
+input,
+textarea,
+select { font-family: var(--font-sans); }
+.btn { transition-duration: var(--motion-fast); }
+.card { border-radius: var(--radius-card); }
+
+.chat-document-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+.chat-document-heading .form-label { margin-bottom: 8px; }
+.chat-document-heading > span {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.chat-document-list {
+  display: grid;
+  gap: 8px;
+  max-height: 290px;
+  overflow: auto;
+  padding: 2px 3px 2px 0;
+  scrollbar-color: var(--line) transparent;
+}
+.chat-document-option {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+.chat-document-option.is-selected {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 48%, var(--surface));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--brand) 8%, transparent);
+}
+.chat-document-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+.chat-document-choice > input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--brand);
+  flex: 0 0 auto;
+}
+.chat-document-choice > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.chat-document-choice strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 750;
+}
+.chat-document-choice small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.chat-page-range {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 10px 0 0 26px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+.chat-page-range label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.chat-page-range input {
+  width: 70px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.chat-document-empty {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  text-align: center;
+}
+.chat-comparison-note,
+.claims-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--success);
+  font-size: var(--text-xs);
+  font-weight: 750;
+}
+.chat-comparison-note { margin-top: 9px; }
+.claims-verified {
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+}
+@keyframes selection-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.chat-document-option.is-selected,
+.claims-verified { animation: selection-enter var(--motion-standard) ease both; }
+@media (max-width: 540px) {
+  .chat-document-option { padding: 10px; }
+  .chat-page-range { margin-left: 0; }
+  .chat-page-range label { flex: 1 1 130px; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
   }
 }

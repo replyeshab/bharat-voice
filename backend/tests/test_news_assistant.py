@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -7,8 +8,25 @@ from fastapi import HTTPException
 from app.api import ai
 from app.api.ai import NewsChatRequest
 from app.models.entities import ProcessingStatus
-from app.services.news_assistant import chunk_article, retrieve_evidence
+from app.services.news_assistant import (
+    EvidenceDocument,
+    chunk_article,
+    document_page_count,
+    retrieve_evidence,
+    retrieve_evidence_across_documents,
+    select_page_range,
+)
 from app.services.sarvam import SarvamClient
+
+
+def _verified_claims(*source_ids: int, sentence_index: int = 1) -> str:
+    return json.dumps({
+        "claims": [{
+            "sentence_index": sentence_index,
+            "supported": True,
+            "source_ids": list(source_ids),
+        }]
+    })
 
 
 def test_article_chunking_retains_pdf_page_numbers_and_paragraphs():
@@ -57,6 +75,30 @@ def test_unicode_tokenization_retrieves_bengali_passages():
     assert "জল প্রকল্প" in evidence[0].text
 
 
+def test_page_range_selection_keeps_only_requested_pdf_pages():
+    source = "--- Page 1 ---\nFirst page facts.\n--- Page 2 ---\nSecond page facts.\n--- Page 3 ---\nThird page facts."
+
+    selected = select_page_range(source, 2, 2)
+
+    assert document_page_count(source) == 3
+    assert "Second page facts" in selected
+    assert "First page facts" not in selected
+    assert "Third page facts" not in selected
+
+
+def test_cross_document_retrieval_keeps_document_and_page_citations():
+    documents = [
+        EvidenceDocument("doc-a", "council.pdf", "--- Page 1 ---\nThe council approved a river project."),
+        EvidenceDocument("doc-b", "follow-up.pdf", "--- Page 2 ---\nThe river project will begin in April 2027."),
+    ]
+
+    evidence = retrieve_evidence_across_documents(documents, "When does the river project begin?", limit=4)
+
+    assert {item.document_id for item in evidence} == {"doc-a", "doc-b"}
+    assert {item.document_name for item in evidence} == {"council.pdf", "follow-up.pdf"}
+    assert {item.page_number for item in evidence} == {1, 2}
+
+
 @pytest.mark.asyncio
 async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(monkeypatch):
     document_id = uuid4()
@@ -65,6 +107,7 @@ async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(mo
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        original_filename="municipal-update.pdf",
         source_language="en",
         ocr_text=(
             "--- Page 1 ---\n"
@@ -81,6 +124,9 @@ async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(mo
     monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
 
     async def fake_chat(self, messages, **kwargs):
+        if kwargs.get("response_format"):
+            captured["verification"] = messages
+            return _verified_claims(1)
         captured["messages"] = messages
         captured["kwargs"] = kwargs
         return "Construction is expected to begin in April 2027 [S1]."
@@ -112,6 +158,7 @@ async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monk
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        original_filename="district-news.pdf",
         source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
@@ -166,6 +213,7 @@ async def test_news_chat_translates_question_into_document_language_for_retrieva
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        original_filename="bangla-news.pdf",
         source_language="bn",
         ocr_text="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা। প্রকল্পটি ৪২টি এলাকায় জল সরবরাহ করবে।",
     )
@@ -182,6 +230,8 @@ async def test_news_chat_translates_question_into_document_language_for_retrieva
         return "কলকাতা জল প্রকল্প"
 
     async def fake_chat(self, messages, **kwargs):
+        if kwargs.get("response_format"):
+            return _verified_claims(1)
         captured["chat"] = messages[-1]["content"]
         return "The article says the municipal body approved a new water project [S1]."
 
@@ -211,6 +261,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        original_filename="voice-news.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nKolkata's municipal body approved a new water project for 42 neighbourhoods.",
     )
@@ -227,6 +278,8 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         return "Kolkata water project"
 
     async def fake_chat(self, messages, **kwargs):
+        if kwargs.get("response_format"):
+            return _verified_claims(1)
         captured["messages"] = messages
         captured["kwargs"] = kwargs
         return "नगर निगम ने नई जल परियोजना को मंजूरी दी [S1]।"
@@ -264,6 +317,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
+        original_filename="voice-news.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nThe city council approved a new water project for 42 neighbourhoods.",
     )
@@ -279,6 +333,8 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         return "city council approved water project"
 
     async def fake_chat(self, messages, **kwargs):
+        if kwargs.get("response_format"):
+            return _verified_claims(1)
         captured["system"] = messages[0]["content"]
         return "The council approved a water project [S1]."
 
@@ -298,3 +354,107 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
 
     assert result.response_language == "hi"
     assert "Hindi" in captured["system"]
+
+
+@pytest.mark.asyncio
+async def test_news_chat_searches_selected_documents_and_keeps_only_verified_claims(monkeypatch):
+    first_id = uuid4()
+    second_id = uuid4()
+    user_id = uuid4()
+    documents = [
+        SimpleNamespace(
+            id=first_id,
+            user_id=user_id,
+            status=ProcessingStatus.completed,
+            source_language="en",
+            original_filename="council.pdf",
+            ocr_text=(
+                "--- Page 1 ---\nAn unrelated item about a school.\n"
+                "--- Page 2 ---\nThe council approved a river project last week."
+            ),
+        ),
+        SimpleNamespace(
+            id=second_id,
+            user_id=user_id,
+            status=ProcessingStatus.completed,
+            source_language="en",
+            original_filename="follow-up.pdf",
+            ocr_text="--- Page 1 ---\nAn unrelated item about a library.\n--- Page 2 ---\nRiver project construction begins in May 2027.",
+        ),
+    ]
+
+    class ResultRows:
+        def all(self):
+            return documents
+
+    class FakeDatabase:
+        async def scalars(self, statement):
+            return ResultRows()
+
+    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
+    captured = {}
+
+    async def fake_chat(self, messages, **kwargs):
+        if kwargs.get("response_format"):
+            captured["verification_prompt"] = messages[-1]["content"]
+            return json.dumps({
+                "claims": [
+                    {"sentence_index": 1, "supported": True, "source_ids": [1]},
+                    {"sentence_index": 2, "supported": False, "source_ids": []},
+                ]
+            })
+        captured["answer_prompt"] = messages[-1]["content"]
+        return "The council approved a river project [S1]. Construction begins next week [S2]."
+
+    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    result = await ai.news_chat(
+        NewsChatRequest(
+            document_ids=[first_id, second_id],
+            question="Compare what the council approved and when the river project begins.",
+            response_language="en",
+            page_ranges=[
+                {"document_id": first_id, "first_page": 2, "last_page": 2},
+                {"document_id": second_id, "first_page": 2, "last_page": 2},
+            ],
+        ),
+        SimpleNamespace(id=user_id),
+        FakeDatabase(),
+    )
+
+    assert result.claims_verified is True
+    assert "approved a river project" in result.answer
+    assert "Construction begins next week" not in result.answer
+    assert all(source.page_number == 2 for source in result.sources)
+    assert "council.pdf" in captured["answer_prompt"]
+    assert "follow-up.pdf" in captured["answer_prompt"]
+    assert "Page 1" not in captured["answer_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_news_chat_rejects_a_page_range_outside_the_document():
+    document_id = uuid4()
+    user_id = uuid4()
+    document = SimpleNamespace(
+        id=document_id,
+        user_id=user_id,
+        status=ProcessingStatus.completed,
+        source_language="en",
+        original_filename="one-page.pdf",
+        ocr_text="--- Page 1 ---\nA local council approved a water project.",
+    )
+
+    class FakeDatabase:
+        async def scalar(self, statement):
+            return document
+
+    with pytest.raises(HTTPException) as error:
+        await ai.news_chat(
+            NewsChatRequest(
+                document_ids=[document_id],
+                question="What did the council approve?",
+                page_ranges=[{"document_id": document_id, "first_page": 1, "last_page": 2}],
+            ),
+            SimpleNamespace(id=user_id),
+            FakeDatabase(),
+        )
+    assert error.value.status_code == 422

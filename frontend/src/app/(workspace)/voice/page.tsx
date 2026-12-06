@@ -69,6 +69,8 @@ type SpeechResult = {
 
 type NewsChatSource = {
   reference_id: number;
+  document_id: string | null;
+  document_name: string | null;
   page_number: number | null;
   excerpt: string;
 };
@@ -76,6 +78,7 @@ type NewsChatMessage = {
   role: "user" | "assistant";
   content: string;
   sources?: NewsChatSource[];
+  claimsVerified?: boolean;
   responseLanguage?: string;
   languageNote?: string;
 };
@@ -84,6 +87,7 @@ type NewsChatResult = {
   sources: NewsChatSource[];
   model: string;
   grounded: boolean;
+  claims_verified: boolean;
   response_language: string;
 };
 type SpeechTranslationResult = {
@@ -119,7 +123,9 @@ export default function VoicePage() {
   const [audioUrl, setAudioUrl] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
-  const [selectedDocument, setSelectedDocument] = useState("");
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>([]);
+  const [documentPageRanges, setDocumentPageRanges] = useState<Record<string, { first: number; last: number }>>({});
+  const selectedDocument = selectedDocumentIds[0] ?? "";
   const [chatQuestion, setChatQuestion] = useState("");
   const [chatInputLanguage, setChatInputLanguage] = useState("auto");
   const [chatResponseLanguage, setChatResponseLanguage] = useState("en-IN");
@@ -139,6 +145,33 @@ export default function VoicePage() {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatMicModeRef = useRef(false);
+
+  function toggleChatDocument(documentId: string, checked: boolean) {
+    if (checked && !selectedDocumentIds.includes(documentId) && selectedDocumentIds.length >= 5) {
+      setChatError("Choose up to five newspapers at a time.");
+      return;
+    }
+    setSelectedDocumentIds((current) => checked
+      ? current.includes(documentId) ? current : [...current, documentId]
+      : current.filter((id) => id !== documentId));
+    setChatMessages([]);
+    setChatError("");
+    setChatAudioUrl("");
+  }
+
+  function updateChatPageRange(documentId: string, edge: "first" | "last", value: number) {
+    const pageCount = documents.find((item) => item.id === documentId)?.page_count ?? 1;
+    const page = Math.min(pageCount, Math.max(1, Number.isFinite(value) ? value : 1));
+    setDocumentPageRanges((current) => {
+      const range = current[documentId] ?? { first: 1, last: pageCount };
+      return {
+        ...current,
+        [documentId]: edge === "first"
+          ? { first: page, last: Math.max(page, range.last) }
+          : { first: Math.min(range.first, page), last: page },
+      };
+    });
+  }
 
   useEffect(() => {
     return () => {
@@ -169,9 +202,14 @@ export default function VoicePage() {
       if (!active) return;
       const ready = rows.filter((item) => item.status === "completed");
       setDocuments(ready);
-      setSelectedDocument((current) => current && ready.some((item) => item.id === current)
-        ? current
-        : ready[0]?.id ?? "");
+      setSelectedDocumentIds((current) => {
+        const stillReady = current.filter((id) => ready.some((item) => item.id === id));
+        return stillReady.length ? stillReady : ready[0] ? [ready[0].id] : [];
+      });
+      setDocumentPageRanges((current) => Object.fromEntries(ready.map((item) => [
+        item.id,
+        current[item.id] ?? { first: 1, last: item.page_count ?? 1 },
+      ])));
     }).catch((caught) => {
       if (active) setChatError(caught instanceof Error ? caught.message : "Could not load your newspapers.");
     });
@@ -218,6 +256,12 @@ export default function VoicePage() {
         method: "POST",
         body: JSON.stringify({
           document_id: selectedDocument,
+          document_ids: selectedDocumentIds,
+          page_ranges: selectedDocumentIds.map((documentId) => ({
+            document_id: documentId,
+            first_page: documentPageRanges[documentId]?.first ?? 1,
+            last_page: documentPageRanges[documentId]?.last ?? (documents.find((item) => item.id === documentId)?.page_count ?? 1),
+          })),
           question,
           response_language: responseLanguage,
           detected_language: speakReply ? detectedLanguage ?? undefined : undefined,
@@ -234,7 +278,7 @@ export default function VoicePage() {
       setChatMessages((current) => [
         ...current,
         { role: "user", content: question },
-        { role: "assistant", content: result.answer, sources: result.sources, responseLanguage: answerLanguage, languageNote },
+        { role: "assistant", content: result.answer, sources: result.sources, claimsVerified: result.claims_verified, responseLanguage: answerLanguage, languageNote },
       ]);
       setChatModel(result.model);
       setChatDetectedLanguage(detectedLanguage || "");
@@ -367,6 +411,8 @@ export default function VoicePage() {
       setDetectedSpokenLanguage(result.language_code || "");
       setDetectedLanguageConfidence(result.language_probability ?? null);
       setProvider(result.provider || "Sarvam Saaras v4");
+      const navigationCommand = chatMicModeRef.current ? null : matchVoiceCommand(result.transcript);
+      setRecognizedCommand(navigationCommand);
       if (chatMicModeRef.current && result.transcript.trim()) {
         const detectedLanguage = result.language_code || (chatInputLanguage === "auto" ? "" : chatInputLanguage);
         const detected = detectedLanguage.toLowerCase().split("-", 1)[0] || "";
@@ -374,8 +420,10 @@ export default function VoicePage() {
         await askNewspaper(result.transcript, detectedLanguage, true);
       } else {
         const detected = result.language_code?.split("-", 1)[0] || "";
-        setNotice(result.transcript.trim()
-          ? `Transcription complete. ${detected ? `Detected language: ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected}.` : "Review the transcript before listening."}`
+        setNotice(navigationCommand
+          ? `Recognized “${navigationCommand.label}”. Choose Open to navigate.`
+          : result.transcript.trim()
+            ? `Transcription complete. ${detected ? `Detected language: ${speechLanguages.find(item => item.code.toLowerCase().startsWith(detected))?.name ?? detected}.` : "Review the transcript before listening."}`
           : "No speech was detected. Try a clearer or slightly longer recording.");
       }
     } catch (caught) {
@@ -761,13 +809,37 @@ export default function VoicePage() {
           </div>
           <StatusPill tone="info">Voice Edition · AI</StatusPill>
         </div>
-        <label className="form-label" htmlFor="news-chat-document">Your newspaper</label>
-        <select id="news-chat-document" className="field" value={selectedDocument} onChange={(event) => {setSelectedDocument(event.target.value);setChatMessages([]);setChatError("");setChatAudioUrl("");}} disabled={chatBusy || documents.length===0}>
-          <option value="">Choose a completed newspaper…</option>
-          {documents.map((item) => <option key={item.id} value={item.id}>{item.original_filename}</option>)}
-        </select>
-        <small className="field-help">Only your completed uploads are available. Questions are answered from that newspaper, not from live web news.</small>
-        <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open this newspaper in the AI News Desk (filters ads)</button>
+        <div className="chat-document-heading">
+          <label className="form-label" id="news-chat-document-label">Newspapers to search</label>
+          <span>{selectedDocumentIds.length}/5 selected</span>
+        </div>
+        <div className="chat-document-list" role="group" aria-labelledby="news-chat-document-label">
+          {documents.map((item) => {
+            const selected = selectedDocumentIds.includes(item.id);
+            const pageCount = item.page_count ?? 1;
+            const range = documentPageRanges[item.id] ?? { first: 1, last: pageCount };
+            return <div key={item.id} className={`chat-document-option${selected ? " is-selected" : ""}`}>
+              <label className="chat-document-choice">
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  disabled={chatBusy || (!selected && selectedDocumentIds.length >= 5)}
+                  onChange={(event) => toggleChatDocument(item.id, event.target.checked)}
+                  aria-label={`Include ${item.original_filename}`}
+                />
+                <span><strong>{item.original_filename}</strong><small>{item.content_type === "application/pdf" ? `${pageCount} ${pageCount === 1 ? "page" : "pages"} · PDF` : "Image · Page 1"}</small></span>
+              </label>
+              {selected && <div className="chat-page-range">
+                <label>From page <input type="number" min={1} max={pageCount} value={range.first} disabled={chatBusy} onChange={(event) => updateChatPageRange(item.id, "first", Number(event.target.value))} /></label>
+                <label>To page <input type="number" min={1} max={pageCount} value={range.last} disabled={chatBusy} onChange={(event) => updateChatPageRange(item.id, "last", Number(event.target.value))} /></label>
+              </div>}
+            </div>;
+          })}
+          {documents.length === 0 && <div className="chat-document-empty">No completed uploads yet. Scan one or more PDFs, then return here after OCR finishes.</div>}
+        </div>
+        <small className="field-help">Select up to five completed uploads and choose a page range for each. Answers search only those pages and include document and page citations. Live web news is not searched.</small>
+        {selectedDocumentIds.length > 1 && <div className="chat-comparison-note"><Sparkles size={14}/> Comparing evidence across {selectedDocumentIds.length} newspapers</div>}
+        <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open the first newspaper in the AI News Desk</button>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:12}}>
           <div>
             <label className="form-label" htmlFor="news-chat-input-language">Spoken question language</label>
@@ -790,12 +862,13 @@ export default function VoicePage() {
             <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
             <p style={{ margin:"6px 0 0", whiteSpace:"pre-wrap", lineHeight:1.7, fontSize:13 }}>{message.content}</p>
             {message.role==="assistant" && message.languageNote && <small className="field-help" style={{display:"block",marginTop:7}}>{message.languageNote}</small>}
+            {message.role==="assistant" && message.claimsVerified && <span className="claims-verified"><CheckCircle2 size={12}/> Cited claims checked against the selected pages</span>}
             {message.role==="assistant" && message.sources && (() => {
               const cited = new Set(Array.from(message.content.matchAll(/\[S(\d+)\]/g), (match) => Number(match[1])));
               const sources = message.sources.filter((source) => cited.has(source.reference_id));
               return sources.length>0 ? <div style={{ marginTop:10, display:"grid", gap:7 }}>
                 {sources.map((source) => <div key={source.reference_id} style={{ padding:"8px 10px", borderRadius:8, background:"var(--surface-2)", fontSize:11, lineHeight:1.6 }}>
-                  <strong>[S{source.reference_id}] {source.page_number ? `· Page ${source.page_number}` : "· Newspaper passage"}</strong>
+                  <strong>[S{source.reference_id}] · {source.document_name || "Newspaper"}{source.page_number ? ` · Page ${source.page_number}` : ""}</strong>
                   <div>{source.excerpt}</div>
                 </div>)}
               </div> : null;
@@ -806,7 +879,7 @@ export default function VoicePage() {
         <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
           {["Who is involved?","What are the key dates and figures?","What remains unclear?","Explain the main event simply."].map((prompt) => <button key={prompt} type="button" className="reader-action" onClick={()=>{setChatQuestion(prompt);setChatError("");}} disabled={chatBusy}>{prompt}</button>)}
         </div>
-        <label className="form-label" htmlFor="news-chat-question">Ask about the article</label>
+        <label className="form-label" htmlFor="news-chat-question">Ask about the selected pages</label>
         <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
         <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10, flexWrap:"wrap" }}>
           <button type="button" className="btn btn-secondary" onClick={()=>void startChatRecording()} disabled={chatBusy||transcribing||startingRecording||(!chatMicListening&&listening)||!selectedDocument}>

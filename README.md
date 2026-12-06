@@ -92,17 +92,17 @@ Machine translation may miss dialect, idioms, names and context. Compare names, 
 
 The Voice Edition includes document-grounded, multi-turn Q&A powered by **Sarvam-105B Conversations** (\`sarvam-105b-conversations\`).
 
-- Users select one of their own completed newspaper uploads and ask typed questions or send a question captured by the voice input flow.
-- OCR text is split into page-aware paragraph chunks. A BM25 lexical retrieval pass selects the most relevant passages before the LLM is called.
-- When the selected answer language differs from the newspaper's source language, BharatVoice also translates the question into that source language before retrieval. This supports cross-language lookup (for example, asking in English about a Bengali article) when that Sarvam translation pair is available.
+- Users select up to five of their completed uploads and ask typed questions or send a question captured by the voice input flow. Multi-file intake accepts up to five PDFs per batch; each selected document has its own inclusive page range.
+- OCR text is split into page-aware paragraph chunks. Two-pass BM25 retrieval ranks passages across the selected files, then expands the second pass with rare terms from the strongest passages to help with follow-up and multi-hop questions.
+- When the question language differs from selected documents' source languages, BharatVoice can translate the question into each supported source language before retrieval. Translated queries are search hints, not answer evidence.
 - Users can enable direct voice-question mode: the next Saaras transcript is sent to the selected newspaper automatically. Answer language is selected separately from spoken input language.
-- Answers are instructed to use only those retrieved excerpts, preserve attribution, distinguish reported claims from facts, and cite passages as \`[S1]\`, \`[S2]\`, etc.
-- The backend validates citation IDs against the passages it actually retrieved. The UI displays the cited excerpt and page number when the OCR text contains page markers.
-- If retrieval finds no matching passage, or the LLM does not cite a valid passage, BharatVoice abstains rather than allowing a general model to fill the gap.
+- Answers are instructed to use only the retrieved excerpts, preserve attribution, distinguish reported claims from facts, and cite passages as \`[S1]\`, \`[S2]\`, etc.
+- The backend validates citation IDs, then runs a second model pass that checks each answer sentence against the cited excerpts. Unsupported sentences are removed; if no sentence can be verified, BharatVoice abstains.
+- The UI displays the cited excerpt, document name and OCR page. Page ranges are checked against each selected document before retrieval.
 - Short conversation history is passed for follow-up questions, but the newest newspaper evidence remains the source of truth.
 - Answers can be read aloud with the configured Bulbul v3 server voice.
 
-The first retrieval implementation is **BM25 keyword retrieval**, not a vector embedding or semantic-search system. It works best when the question shares useful terms with the newspaper text. It does not search the live web, other documents, or external news sources, and it cannot guarantee that OCR itself was correct. Citations identify retrieved OCR excerpts, not independently verified facts. Q&A responses are enabled for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi. Language-specific speech availability is a separate capability.
+Retrieval remains lexical BM25 with a second term-expansion pass; it is not vector or embedding-based semantic search. It works best when the question shares useful terms with the newspaper text. It does not search the live web or external news sources, and it cannot guarantee that OCR itself was correct. The second model check improves claim-to-citation discipline but is not independent editorial review. Citations locate retrieved OCR excerpts; they do not certify the OCR or reporting as true. Q&A responses are enabled for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi. Language-specific speech availability is a separate capability.
 
 ## AI News Desk: news stories and advertisements
 
@@ -204,7 +204,7 @@ Sarvam services require `SARVAM_API_KEY`, provider access and sufficient credits
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, Framer Motion |
 | Backend | Python 3.12, FastAPI, Pydantic 2 |
 | Database | PostgreSQL, SQLAlchemy async, Alembic |
-| Background infrastructure | Redis and ARQ; the current upload endpoint still runs OCR inline |
+| Background infrastructure | Redis and ARQ worker code; the hosted upload endpoint currently runs OCR inline |
 | OCR | Google Cloud Vision; optional Bodhan IndicOCR; PyMuPDF; Pillow scan enhancement |
 | Translation | Sarvam Translate |
 | Speech recognition | Sarvam Saaras v4; ARTPARK-IISc SraVaani via Hugging Face Space; optional Google Gemini |
@@ -287,7 +287,7 @@ From `backend/`:
 
     python -m pytest -q tests
 
-The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering, language coverage, chunked WAV generation, BM25 newspaper retrieval, document-scoped Q&A citations, multi-pass news summarization, story/ad separation, source-quote verification, and advertiser/contact-detail verification.
+The GitHub Actions backend workflow runs the regression suite. Tests cover Google Vision response parsing, scene and document OCR requests, searchable/scanned PDFs, page ordering and selection, language coverage, chunked WAV generation, cross-document BM25 retrieval, Q&A citation and claim checks, Bulbul configuration errors, multi-pass news summarization, story/ad separation, source-quote verification, and advertiser/contact-detail verification.
 
 Passing unit tests verifies the code paths and mocked provider responses. It does **not** certify real-world OCR accuracy, semantic-retrieval recall, factual completeness of every generated brief, or answer quality on every newspaper, camera, font or language. That requires a benchmark set of real images with human-transcribed ground truth and metrics such as character error rate (CER) and word error rate (WER).
 
@@ -326,7 +326,7 @@ The Reader's original text box is editable to make this correction step practica
 - Develop ethical TTS datasets with informed speaker consent for languages that lack a suitable server voice. Evaluate pronunciation, prosody, intelligibility and dialect representation with native speakers.
 - Move OCR processing from the synchronous `/documents` request into the existing Redis/ARQ worker path; add job retries, provider health checks, per-page usage/cost tracking and visible failure recovery.
 - Add provider status/quality badges in the UI so users can distinguish production-listed, experimental, preview, mapped and unavailable capabilities.
-- Expand retrieval beyond BM25 keyword matching only after building a document-grounded Q&A evaluation set; compare hybrid/semantic retrieval without weakening source citations and abstention behaviour.
+- Evaluate hybrid or semantic retrieval after building a document-grounded Q&A benchmark; compare answer quality, multi-hop recall and abstention without weakening source citations and claim checks.
 
 ## Provider references
 
