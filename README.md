@@ -5,9 +5,9 @@
 ## Live demo
 
 **[Open the BharatVoice live demo](https://bharat-voice-sigma.vercel.app/)**
--Demo credentials:-
--Username:abc@gmail.com
--Password:abcde@123456
+
+- Username:abc@gmail.com
+- Password:abcde@123456
 
 Use the deployed app to explore the workspace, scan a newspaper, review extracted stories and advertisements, translate supported content, try voice features and ask questions about a completed upload. Some actions depend on the backend being online and on provider keys, account quotas and third-party service availability; a feature in the codebase is not a guarantee that every provider is configured or available on every deployment.
 
