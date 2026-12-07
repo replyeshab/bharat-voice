@@ -80,7 +80,7 @@ export default function LandingPage() {
           <div className="cinematic-video-backdrop" aria-hidden="true">
             {!reduceMotion && (
               <video className="cinematic-video" autoPlay muted loop playsInline preload="metadata">
-                <source src="frontend/public/bharat-voice-hero.mp4" type="video/mp4" />
+                <source src="/bharat-voice-hero.mp4" type="video/mp4" />
               </video>
             )}
             <div className="cinematic-video-wash" />
