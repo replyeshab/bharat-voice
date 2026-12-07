@@ -629,3 +629,114 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   .mic-orbit::before,.mic-orbit::after,.mic-orbit-control::after,.mic-orbit-control.listening { animation: none !important; }
 }
+
+
+/* Mobile auth header: stack navigation and brand instead of letting them collide. */
+@media (max-width: 680px) {
+  .auth-form-card .auth-back-link {
+    position: static !important; inset: auto !important; display: inline-flex !important;
+    align-items: center !important; justify-content: flex-start !important;
+    width: max-content !important; max-width: 100%; margin: 0 0 22px !important;
+    padding: 0 !important; transform: none !important; z-index: auto !important;
+  }
+  .auth-form-card .auth-mobile-brand {
+    position: static !important; inset: auto !important; display: flex !important;
+    width: 100% !important; max-width: 100%; margin: 0 0 27px !important;
+    padding: 0 !important; transform: none !important; justify-content: flex-start !important;
+  }
+  .auth-form-card .auth-form-heading { margin-top: 0 !important; }
+}
+
+/* JARVIS-inspired holographic energy sphere for speech translation. */
+.mic-orbit {
+  width: min(100%,360px) !important; height: 310px !important; margin: 12px auto 4px !important;
+  padding: 0 !important; display: grid !important; place-items: center !important;
+  position: relative !important; isolation: isolate;
+}
+.mic-orbit::before {
+  content: ""; position: absolute; width: 236px; height: 236px; border-radius: 50%;
+  background: radial-gradient(circle,rgba(229,44,131,.13) 0%,rgba(229,44,131,.055) 43%,transparent 72%);
+  filter: blur(13px); animation: jarvis-aura 3.8s ease-in-out infinite;
+}
+.mic-orbit::after {
+  content: ""; position: absolute; width: 258px; height: 258px; border-radius: 50%;
+  border: 1px solid rgba(229,44,131,.22);
+  background: repeating-conic-gradient(from 0deg,rgba(229,44,131,.22) 0deg .6deg,transparent .6deg 10deg);
+  -webkit-mask: radial-gradient(circle,transparent 67%,#000 68%,#000 68.5%,transparent 69%);
+  mask: radial-gradient(circle,transparent 67%,#000 68%,#000 68.5%,transparent 69%);
+  animation: jarvis-rotate 38s linear infinite;
+}
+.mic-orbit-control {
+  width: 204px !important; height: 204px !important; padding: 0 !important;
+  display: grid !important; place-items: center !important; position: relative !important;
+  overflow: visible !important; isolation: isolate; border: 0 !important; border-radius: 50% !important;
+  background: transparent !important; box-shadow: none !important;
+  transform-style: preserve-3d; transition: transform .3s ease,filter .3s ease !important;
+}
+.mic-orbit-control::before {
+  content: ""; position: absolute; inset: 15px; z-index: 0; border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 34% 20%,rgba(255,255,255,.98) 0%,rgba(255,255,255,.48) 5%,transparent 20%),
+    radial-gradient(ellipse at 30% 27%,rgba(255,185,220,.92) 0%,rgba(239,71,154,.55) 17%,transparent 42%),
+    radial-gradient(ellipse at 68% 73%,rgba(17,9,18,.96) 0%,rgba(73,17,49,.78) 28%,transparent 57%),
+    radial-gradient(circle at 50% 48%,#f77bb7 0%,#d92c86 37%,#7d1b55 66%,#180d18 100%);
+  border: 1px solid rgba(255,255,255,.72);
+  box-shadow: inset -22px -25px 38px rgba(12,5,13,.68),inset 12px 10px 27px rgba(255,255,255,.42),
+    0 0 22px rgba(229,44,131,.2),0 0 58px rgba(229,44,131,.18);
+  animation: jarvis-sphere-breathe 5.2s ease-in-out infinite; pointer-events: none;
+}
+.mic-orbit-control::after {
+  content: ""; position: absolute; inset: 2px; z-index: -1; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.2);
+  box-shadow: 0 0 0 1px rgba(229,44,131,.12),0 0 35px rgba(229,44,131,.12);
+  pointer-events: none;
+}
+.mic-orbit-control .mic-ring {
+  inset: -5px !important; border: 1px solid rgba(255,151,202,.56) !important;
+  border-radius: 50% !important; transform: rotateX(68deg) rotateZ(-18deg);
+  box-shadow: 0 0 13px rgba(229,44,131,.16);
+}
+.mic-orbit-control .mic-ring:nth-child(2) {
+  inset: -15px !important; border-style: dashed !important; opacity: .58;
+  transform: rotateX(68deg) rotateZ(42deg);
+}
+.mic-orbit-control .mic-button {
+  width: 66px !important; height: 66px !important; z-index: 3; border-radius: 50% !important;
+  display: grid !important; place-items: center !important; position: relative !important;
+  color: #fff !important; background: radial-gradient(circle at 32% 22%,#48303f,#140e16 67%) !important;
+  border: 1px solid rgba(255,255,255,.6) !important;
+  box-shadow: 0 0 0 5px rgba(255,255,255,.09),0 8px 24px rgba(0,0,0,.4),
+    0 0 24px rgba(229,44,131,.4),inset 0 1px 0 rgba(255,255,255,.25) !important;
+}
+.mic-orbit-control .mic-button svg { position: relative; z-index: 3; filter: drop-shadow(0 0 7px rgba(255,153,207,.85)); }
+.mic-orbit-control .mic-core-glow {
+  position: absolute; inset: 4px; border-radius: 50%;
+  background: radial-gradient(circle,rgba(255,255,255,.34),rgba(229,44,131,.24) 38%,transparent 72%);
+  filter: blur(5px); opacity: .9;
+}
+.mic-orbit-control .mic-core-sheen {
+  position: absolute; top: 9px; left: 13px; width: 34px; height: 12px;
+  border-radius: 50%; background: rgba(255,255,255,.48); filter: blur(7px);
+}
+.mic-orbit-control:hover { transform: translateY(-3px) scale(1.025) !important; filter: brightness(1.08) saturate(1.12); }
+.mic-orbit-control.listening::before {
+  animation: jarvis-listening 1.25s ease-in-out infinite;
+  box-shadow: inset -22px -25px 38px rgba(12,5,13,.58),inset 12px 10px 27px rgba(255,255,255,.5),
+    0 0 30px rgba(229,44,131,.38),0 0 80px rgba(229,44,131,.32);
+}
+.mic-orbit-control.listening .mic-ring { border-color: rgba(255,112,184,.9) !important; }
+.mic-orbit-control:disabled { opacity: .9; cursor: progress; }
+@keyframes jarvis-rotate { to { transform: rotate(360deg); } }
+@keyframes jarvis-aura { 0%,100% { transform: scale(.94); opacity: .55; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes jarvis-sphere-breathe { 0%,100% { filter: brightness(.98); } 50% { filter: brightness(1.08); } }
+@keyframes jarvis-listening { 0%,100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+@media (max-width: 680px) {
+  .mic-orbit { height: 278px !important; }
+  .mic-orbit::after { width: 226px; height: 226px; }
+  .mic-orbit-control { width: 184px !important; height: 184px !important; }
+  .mic-orbit-control::before { inset: 14px; }
+  .mic-orbit-control .mic-button { width: 62px !important; height: 62px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mic-orbit::before,.mic-orbit::after,.mic-orbit-control::before,.mic-orbit-control.listening::before { animation: none !important; }
+}
