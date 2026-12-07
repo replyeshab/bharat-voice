@@ -350,3 +350,7 @@ The Reader's original text box is editable to make this correction step practica
 ---
 
 BharatVoice is a prototype focused on making regional news more accessible while being explicit about provider coverage, quality limitations and the need for human review.
+
+## RAG evaluation and tests
+
+The backend includes an offline RAG evaluation harness and unit tests. See [`backend/EVALUATION.md`](backend/EVALUATION.md) for the JSONL benchmark schema, test command, and protocol. It reports Precision@5, Recall@5, MRR@5, NDCG@5, measured retrieval latency, and separately aggregates only human-reviewed faithfulness, answer-relevance, and citation-support labels. OCR, translation, and speech quality require their own evaluation sets and are not represented by these RAG scores.
