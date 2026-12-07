@@ -12,7 +12,6 @@ const links = [
   { href: "/scan", label: "Scan a newspaper", icon: FileScan },
   { href: "/reader", label: "Translation reader", icon: BookOpenText },
   { href: "/qa", label: "Ask a newspaper", icon: MessageCircle },
-  { href: "/voice-chat", label: "Voice chat", icon: AudioLines },
   { href: "/voice", label: "Speech translation", icon: Globe2 },
   { href: "/languages", label: "Language library", icon: Globe2 },
   { href: "/history", label: "Your history", icon: Clock3 },
