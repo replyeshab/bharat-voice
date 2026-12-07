@@ -874,3 +874,55 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
   .hero-orbit--two { animation: orbitPulse 20s ease-in-out -5s infinite reverse !important; }
   .hero-orbit--three { animation: orbitPulse 24s ease-in-out -8s infinite !important; }
 }
+
+
+/* Quiet hero motion: atmospheric, slow, and deliberately secondary to the message. */
+@media (prefers-reduced-motion: no-preference) {
+  .cinematic-hero:after {
+    animation: heroHaloBreath 11s ease-in-out infinite;
+    transform-origin: center;
+  }
+  .hero-orbit--one {
+    animation: heroOrbitGlow 9s ease-in-out infinite !important;
+  }
+  .hero-orbit--two {
+    animation: heroOrbitGlow 12s ease-in-out -3s infinite !important;
+  }
+  .hero-orbit--three {
+    animation: heroOrbitGlow 15s ease-in-out -6s infinite !important;
+  }
+  .hero-card-rule {
+    background-image: linear-gradient(90deg, #d64b8b 0%, #f4b4d0 48%, #d64b8b 100%) !important;
+    background-size: 220% 100% !important;
+    animation: heroRuleSheen 8s ease-in-out infinite;
+  }
+  .hero-float-label {
+    animation: heroLabelBreath 7s ease-in-out infinite;
+  }
+}
+@keyframes heroHaloBreath {
+  0%, 100% { opacity: .58; }
+  50% { opacity: .95; }
+}
+@keyframes heroOrbitGlow {
+  0%, 100% { opacity: .34; filter: blur(0); }
+  50% { opacity: .72; filter: blur(.35px); }
+}
+@keyframes heroRuleSheen {
+  0%, 100% { background-position: 100% 50%; opacity: .78; }
+  50% { background-position: 0% 50%; opacity: 1; }
+}
+@keyframes heroLabelBreath {
+  0%, 100% { filter: drop-shadow(0 10px 22px rgba(0,0,0,.14)); }
+  50% { filter: drop-shadow(0 14px 28px rgba(214,75,139,.18)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinematic-hero:after,
+  .hero-orbit--one,
+  .hero-orbit--two,
+  .hero-orbit--three,
+  .hero-card-rule,
+  .hero-float-label {
+    animation: none !important;
+  }
+}
