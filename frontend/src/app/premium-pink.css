@@ -978,3 +978,47 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
     transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease !important;
   }
 }
+
+
+/* Softer contrast pass for the how-it-works section: warm paper, charcoal and muted rose. */
+.cinematic-section--light {
+  background: #f2efec !important;
+  color: #514b50 !important;
+}
+.cinematic-section--light .section-kicker {
+  color: #9b7487 !important;
+}
+.cinematic-section--light h2 {
+  color: #514b50 !important;
+}
+.cinematic-section--light h2 em {
+  color: #a77990 !important;
+}
+.cinematic-section-head > p {
+  color: #817980 !important;
+}
+.cinematic-step-card {
+  background: #f8f5f2 !important;
+  border-color: #e5dddc !important;
+  box-shadow: 0 7px 22px rgba(65,52,59,.028) !important;
+}
+.cinematic-step-card::before {
+  background: linear-gradient(90deg, #b58b9e, #d9c1cc, transparent 88%) !important;
+}
+.cinematic-step-card:hover {
+  border-color: #d4bdc8 !important;
+  box-shadow: 0 14px 30px rgba(91,69,81,.06) !important;
+}
+.cinematic-step-icon {
+  background: #eee5e8 !important;
+  color: #9b7487 !important;
+}
+.cinematic-step-card h3 {
+  color: #585158 !important;
+}
+.cinematic-step-card p {
+  color: #817980 !important;
+}
+.cinematic-step-line {
+  background: linear-gradient(90deg, #b58b9e, rgba(181,139,158,0)) !important;
+}
