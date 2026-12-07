@@ -18,7 +18,7 @@ class ReportingTests(unittest.TestCase):
              "relevant_chunk_ids": ["c3"], "retrieved_chunk_ids": ["c4", "c3"],
              "latency_ms": 30, "human_review": {"faithful": False}},
         ]
-        self.path.write_text("\\n".join(json.dumps(x) for x in cases) + "\\n", encoding="utf-8")
+        self.path.write_text("\n".join(json.dumps(x) for x in cases) + "\n", encoding="utf-8")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -35,6 +35,16 @@ class ReportingTests(unittest.TestCase):
     def test_comparison_keeps_runs_separate(self):
         report = compare_files({"hybrid": self.path, "dense": self.path}, k=2)
         self.assertEqual(set(report["runs"]), {"dense", "hybrid"})
+
+    def test_missing_or_malformed_review_data_is_not_counted(self):
+        cases = [
+            {"relevant_chunk_ids": ["c1"], "retrieved_chunk_ids": ["c1"], "human_review": "invalid"},
+            {"relevant_chunk_ids": ["c2"], "retrieved_chunk_ids": ["c2"]},
+        ]
+        self.path.write_text("\n".join(json.dumps(x) for x in cases) + "\n", encoding="utf-8")
+        report = evaluate_file(self.path, k=1)
+        self.assertIsNone(report["human_review"]["faithfulness_rate"])
+        self.assertEqual(report["human_review"]["faithfulness_rate_reviewed_count"], 0)
 
     def test_rejects_empty_and_invalid_k(self):
         with self.assertRaises(ValueError):
