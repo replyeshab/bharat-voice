@@ -76,11 +76,11 @@ def _summarize(cases: list[dict[str, Any]], k: int) -> dict[str, Any]:
     }
     result["human_review"] = {}
     for field, output in review_fields.items():
-        labels = [
-            case.get("human_review", {}).get(field)
-            for case in cases
-            if isinstance(case.get("human_review", {}).get(field), bool)
-        ]
+        labels = []
+        for case in cases:
+            review = case.get("human_review")
+            if isinstance(review, dict) and isinstance(review.get(field), bool):
+                labels.append(review[field])
         result["human_review"][output] = round(mean(labels), 6) if labels else None
         result["human_review"][output + "_reviewed_count"] = len(labels)
 
@@ -139,7 +139,7 @@ def main() -> None:
     report = compare_files(runs, args.k)
     rendered = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
-        Path(args.output).write_text(rendered + "\\n", encoding="utf-8")
+        Path(args.output).write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
 
