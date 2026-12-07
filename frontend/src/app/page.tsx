@@ -46,7 +46,7 @@ const languageWords = ["বাংলা", "हिन्दी", "ଓଡ଼ିଆ
 
 const sectionReveal = {
   hidden: { opacity: 0, y: 28 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] } },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] as const } },
 };
 
 export default function LandingPage() {
