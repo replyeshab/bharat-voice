@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from metrics import evaluate_case, evaluate_jsonl, mrr_at_k, ndcg_at_k, precision_at_k, recall_at_k
+from app.evaluation.metrics import evaluate_case, evaluate_jsonl, mrr_at_k, ndcg_at_k, precision_at_k, recall_at_k
 
 
 class BharatVoiceEvaluationTests(unittest.TestCase):
