@@ -4,6 +4,7 @@ import "./globals.css";
 import "./visual-refresh.css";
 import "./video-background-fix.css";
 import "./premium-pink.css";
+import "./product-experience.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 
