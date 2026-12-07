@@ -9,8 +9,7 @@ import { api, type DocumentRecord } from "@/lib/api";
 const actions = [
   { href: "/scan", title: "Scan an edition", detail: "Upload newspaper pages or a multi-page PDF", icon: FileScan, number: "01" },
   { href: "/qa", title: "Ask your newspaper", detail: "Chat with up to five selected documents", icon: MessageCircle, number: "02" },
-  { href: "/voice-chat", title: "Start voice chat", detail: "Speak naturally and hear grounded answers", icon: AudioLines, number: "03" },
-  { href: "/reader", title: "Read in your language", detail: "Explore extracted stories and translations", icon: BookOpenText, number: "04" },
+  { href: "/reader", title: "Read in your language", detail: "Explore extracted stories and translations", icon: BookOpenText, number: "03" },
 ];
 
 export default function DashboardPage() {
@@ -76,7 +75,7 @@ export default function DashboardPage() {
         {loading ? <p className="field-help">Loading your documents…</p> : documents.length ? documents.map((doc) => <div className="recent-row" key={doc.id}><div className="recent-file"><span className="file-icon"><FileScan size={16} /></span><div><strong>{doc.original_filename}</strong><small>{new Date(doc.created_at).toLocaleString()} · {(doc.size_bytes / 1024 / 1024).toFixed(1)} MB</small></div></div><StatusPill tone={doc.status === "completed" ? "success" : doc.status === "failed" ? "danger" : "warning"}>{doc.status}</StatusPill></div>) : <EmptyState title="Your reading desk is clear" detail="Upload a newspaper image or PDF and it will appear here while OCR runs." action={<Link href="/scan" className="btn btn-primary">Upload your first page <ArrowRight size={13} /></Link>} />}
       </section>
     </div>
-    <div className="dashboard-voice-footnote"><Volume2 size={15} /> Prefer listening? Your voice chat and speech-translation tools are separate, so each stays focused on its job.</div>
+    <div className="dashboard-voice-footnote"><Volume2 size={15} /> Prefer listening? Voice questions now live alongside written questions in your newspaper Q&A workspace.</div>
   </>;
 }
 
