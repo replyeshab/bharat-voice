@@ -666,6 +666,8 @@ export default function VoicePage() {
             <span className="mic-ring" aria-hidden="true" />
             <span className="mic-ring" aria-hidden="true" />
             <span className="mic-button" aria-hidden="true">
+              <span className="mic-core-glow" />
+              <span className="mic-core-sheen" />
               {listening ? <MicOff size={28} /> : <Mic size={28} />}
             </span>
           </button>
