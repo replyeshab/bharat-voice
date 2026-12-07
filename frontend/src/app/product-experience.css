@@ -1002,3 +1002,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   .auth-voice-orb, .auth-voice-orb-core { animation: none !important; }
 }
+
+
+/* Unified Q&A composer and automatic translation routing controls */
+.qa-composer-bottom { flex-wrap: wrap; gap: 12px; }
+.qa-composer-actions { display:flex; align-items:center; gap:9px; }
+.qa-composer-actions .qa-mic-action { min-height:42px; padding:0 14px; display:inline-flex; align-items:center; gap:7px; border:1px solid var(--line); border-radius:12px; background:var(--surface-2); color:var(--ink); font-size:12px; font-weight:750; }
+.qa-composer-actions .qa-mic-action:hover { color:var(--brand-dark); border-color:var(--brand); }
+.qa-composer-actions .qa-mic-action:disabled { opacity:.55; cursor:not-allowed; }
+#speech-provider, label:has(+ #speech-provider) { display:none !important; }
+div:has(> #translation-source) > div:first-child { display:none !important; }
