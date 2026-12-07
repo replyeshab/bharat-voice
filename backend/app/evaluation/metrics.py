@@ -41,6 +41,8 @@ def evaluate_case(case: dict, k: int = 5) -> dict:
     relevant = set(case.get("relevant_chunk_ids", []))
     retrieved = case.get("retrieved_chunk_ids", [])
     review = case.get("human_review", {})
+    if not isinstance(review, dict):
+        review = {}
     return {
         "precision_at_k": precision_at_k(retrieved, relevant, k),
         "recall_at_k": recall_at_k(retrieved, relevant, k),
