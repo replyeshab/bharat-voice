@@ -63,8 +63,8 @@ const inputLanguages = [
   { code: "pa-IN", label: "Punjabi" },
 ];
 
-export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
-  const isVoice = mode === "voice";
+export function NewsChatWorkspace({ mode = "qa" }: { mode?: "qa" | "voice" }) {
+  const isVoice = false;
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [ranges, setRanges] = useState<Record<string, PageRange>>({});
@@ -550,10 +550,10 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
               />
               <div className="qa-composer-bottom">
                 <span><ShieldCheck size={14} /> Your answer will include source references</span>
-                <button type="button" onClick={() => void askQuestion(question)} disabled={busy || !question.trim() || !selectedCount}>
+                <div className="qa-composer-actions"><button className="qa-mic-action" type="button" onClick={() => void toggleRecording()} disabled={busy || starting || !selectedCount} aria-label={listening ? "Stop voice question" : "Ask by voice"} title={listening ? "Stop recording" : "Ask by voice"}>{starting || busy ? <LoaderCircle className="voice-orb-spin" size={16} /> : listening ? <MicOff size={16} /> : <Mic size={16} />}<span>{listening ? "Stop" : "Voice"}</span></button><button type="button" onClick={() => void askQuestion(question)} disabled={busy || !question.trim() || !selectedCount}>
                   {busy ? <LoaderCircle className="voice-orb-spin" size={16} /> : <ArrowUp size={16} />}
                   <span>{busy ? "Thinking" : "Send question"}</span>
-                </button>
+                </button></div>
               </div>
             </div>
             {error && <div className="qa-inline-error" role="alert">{error}</div>}
