@@ -545,3 +545,63 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
   .cinematic-section--about { text-align: left; }
   .about-emblem { width: 112px; height: 112px; }
 }
+
+
+/* Keep the hero and navigation as one continuous black opening canvas. */
+.cinematic-nav {
+  background: #151316 !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid rgba(255,255,255,.09) !important;
+}
+.cinematic-hero {
+  background:
+    radial-gradient(ellipse at 78% 42%, rgba(215,47,130,.24), transparent 38%),
+    linear-gradient(115deg, #151316 0%, #19141b 62%, #241520 100%) !important;
+  color: #fff !important;
+}
+.cinematic-video-backdrop { opacity: .12 !important; }
+.cinematic-video-wash {
+  background:
+    radial-gradient(ellipse at 78% 40%, rgba(215,47,130,.24), transparent 40%),
+    linear-gradient(100deg, rgba(21,19,22,.94), rgba(21,19,22,.82) 62%, rgba(36,21,32,.86)) !important;
+}
+.cinematic-hero h1 { color: #fff !important; }
+.cinematic-hero h1 em { color: #f3a4c8 !important; }
+.cinematic-hero-lede { color: rgba(255,255,255,.72) !important; }
+.cinematic-eyebrow {
+  background: rgba(255,255,255,.07) !important;
+  border-color: rgba(243,164,200,.25) !important;
+  color: #f5c1d9 !important;
+}
+.cinematic-proofline { color: rgba(255,255,255,.58) !important; }
+.cinematic-button--red {
+  background: #d72f82 !important;
+  border-color: #d72f82 !important;
+  color: #fff !important;
+}
+.cinematic-button--red:hover {
+  background: #ef78ad !important;
+  border-color: #ef78ad !important;
+}
+.cinematic-button--ghost {
+  background: rgba(255,255,255,.055) !important;
+  border-color: rgba(255,255,255,.24) !important;
+  color: #fff !important;
+}
+.cinematic-button--ghost:hover {
+  background: rgba(215,47,130,.14) !important;
+  border-color: #f3a4c8 !important;
+  color: #f9c6df !important;
+}
+.cinematic-bottomline {
+  border-color: rgba(255,255,255,.16) !important;
+  color: rgba(255,255,255,.5) !important;
+}
+.hero-float-label {
+  background: rgba(255,255,255,.94) !important;
+  color: #352733 !important;
+}
+@media (max-width: 760px) {
+  .cinematic-nav,
+  .cinematic-nav-links { background: #151316 !important; }
+}
