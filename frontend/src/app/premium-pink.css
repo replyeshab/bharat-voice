@@ -926,3 +926,55 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
     animation: none !important;
   }
 }
+
+
+/* Softer editorial palette for the light landing sections — lower glare, gentler rose. */
+.cinematic-section--light {
+  background: #f7f5f2 !important;
+  color: #373239 !important;
+}
+.cinematic-section--light .section-kicker {
+  color: #a66d88 !important;
+}
+.cinematic-section--light h2 {
+  color: #373239 !important;
+}
+.cinematic-section--light h2 em {
+  color: #ad6687 !important;
+}
+.cinematic-section-head > p {
+  color: #777078 !important;
+}
+.cinematic-step-card {
+  background: #fcfaf8 !important;
+  border-color: #e9e2e3 !important;
+  box-shadow: 0 8px 26px rgba(52,39,47,.035) !important;
+}
+.cinematic-step-card::before {
+  background: linear-gradient(90deg, #bd829d, #e2bdcd, transparent 88%) !important;
+}
+.cinematic-step-card:hover {
+  border-color: #d9bdca !important;
+  box-shadow: 0 18px 38px rgba(91,61,77,.075) !important;
+}
+.cinematic-step-top > span:first-child {
+  color: #a49aa0 !important;
+}
+.cinematic-step-icon {
+  background: #f2e9ed !important;
+  color: #a66d88 !important;
+}
+.cinematic-step-card h3 {
+  color: #39343a !important;
+}
+.cinematic-step-card p {
+  color: #79727a !important;
+}
+.cinematic-step-line {
+  background: linear-gradient(90deg, #bd829d, rgba(189,130,157,0)) !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cinematic-step-card {
+    transition: transform .3s ease, box-shadow .3s ease, border-color .3s ease !important;
+  }
+}
