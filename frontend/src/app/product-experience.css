@@ -522,3 +522,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .voice-orb-spin,.qa-thinking span { animation: none !important; }
   .product-action-card,.nav-link,.btn,.auth-submit,.icon-button { transition: none !important; }
 }
+
+
+.voice-detected-language {
+  width: min(100%,560px); margin: 3px auto 0; color: var(--brand);
+  font-size: 9px; font-weight: 800; letter-spacing: .15px; text-align: center;
+}
+.qa-answer-player {
+  display: flex; align-items: center; gap: 12px; margin: 0 16px 15px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 13px; background: var(--surface-2);
+}
+.qa-answer-player > svg { flex: 0 0 auto; color: var(--brand); }
+.qa-answer-player > div { flex: 1; min-width: 0; }
+.qa-answer-player strong { display: block; margin-bottom: 6px; font-size: 10px; }
+.qa-answer-player audio { width: 100%; }
