@@ -102,8 +102,8 @@ export default function LandingPage() {
                 reading, understanding and listening in a familiar language.
               </p>
               <div className="cinematic-hero-actions">
-                <Link href="/login" className="cinematic-button cinematic-button--red">Explore the workspace <ArrowRight size={16} /></Link>
-                <a href="#how-it-works" className="cinematic-button cinematic-button--ghost">See how it works <ArrowDown size={15} /></a>
+                <motion.div whileHover={reduceMotion ? undefined : { y: -3, scale: 1.015 }} whileTap={reduceMotion ? undefined : { scale: 0.985 }}><Link href="/login" className="cinematic-button cinematic-button--red">Explore the workspace <ArrowRight size={16} /></Link></motion.div>
+                <motion.a href="#how-it-works" className="cinematic-button cinematic-button--ghost" whileHover={reduceMotion ? undefined : { y: -3 }} whileTap={reduceMotion ? undefined : { scale: 0.98 }}>See how it works <ArrowDown size={15} /></motion.a>
               </div>
               <div className="cinematic-proofline"><ShieldCheck size={15} /> Honest capability labels · Built for multilingual India</div>
             </motion.div>
@@ -132,7 +132,7 @@ export default function LandingPage() {
           <div className="cinematic-bottomline"><span>01 — A more connected India</span><span>Scroll to explore <ArrowDown size={13} /></span></div>
         </section>
 
-        <section className="cinematic-section cinematic-section--light" id="how-it-works">
+        <motion.section className="cinematic-section cinematic-section--light" id="how-it-works" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.12 }} variants={sectionReveal}>
           <div className="cinematic-section-head">
             <div><span className="section-kicker">A thoughtful little journey</span><h2>From a printed page<br />to <em>shared understanding.</em></h2></div>
             <p>Local news is more useful when it is accessible. Bharat Voice brings the essential steps into one calm, readable workspace.</p>
