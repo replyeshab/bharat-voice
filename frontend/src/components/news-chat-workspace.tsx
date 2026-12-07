@@ -469,6 +469,7 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
               </motion.div>
             </AnimatePresence>
             {transcriptPreview && <div className="voice-transcript-preview"><span>HEARD YOU SAY</span><p>{transcriptPreview}</p></div>}
+            {detectedLanguage && <div className="voice-detected-language">Last detected: {inputLanguages.find((item) => item.code.toLowerCase().startsWith(detectedLanguage.toLowerCase().split("-", 1)[0]))?.label ?? detectedLanguage}</div>}
             <div className="voice-stage-controls">
               <label>
                 <span>Spoken language</span>
