@@ -44,6 +44,11 @@ const steps = [
 
 const languageWords = ["বাংলা", "हिन्दी", "ଓଡ଼ିଆ", "অসমীয়া", "தமிழ்", "తెలుగు", "ᱥᱟᱱᱛᱟᱲᱤ"];
 
+const sectionReveal = {
+  hidden: { opacity: 0, y: 28 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] } },
+};
+
 export default function LandingPage() {
   const reduceMotion = useReducedMotion();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -158,9 +163,9 @@ export default function LandingPage() {
               );
             })}
           </div>
-        </section>
+        </motion.section>
 
-        <section className="cinematic-language-band" id="languages">
+        <motion.section className="cinematic-language-band" id="languages" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.12 }} variants={sectionReveal}>
           <div className="language-band-copy">
             <span className="section-kicker section-kicker--light">India does not speak in one voice</span>
             <h2>Every language<br />belongs here.</h2>
@@ -176,17 +181,18 @@ export default function LandingPage() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.45, delay: index * 0.055 }}
+                whileHover={reduceMotion ? undefined : { scale: 1.12, rotate: index % 2 === 0 ? -3 : 3 }}
               >{word}</motion.span>
             ))}
             <span className="language-band-caption">One country. Many ways to say home.</span>
           </div>
-        </section>
+        </motion.section>
 
-        <section className="cinematic-section cinematic-section--about" id="about">
+        <motion.section className="cinematic-section cinematic-section--about" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.16 }} variants={sectionReveal}>
           <div className="about-emblem"><Languages size={31} strokeWidth={1.3} /><span>BHARAT<br />VOICE</span></div>
           <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>For someone moving across states, a local newspaper can be a window into a new home. We want that window to be easier to open — without pretending that every language or dialect is already solved.</p></div>
           <div className="about-note"><Sparkles size={18} /><strong>Built with care.</strong><span>Designed to grow with better data, better evaluation and the communities whose languages it represents.</span></div>
-        </section>
+        </motion.section>
       </main>
 
       <footer className="cinematic-footer">
