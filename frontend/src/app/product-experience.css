@@ -846,3 +846,46 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .mic-orbit-control .orb-energy-stream::after,
   .mic-orbit-control .orb-energy-particles { animation: none !important; }
 }
+
+
+/* Minimal borderless orb finish: let the energy currents define the silhouette. */
+.mic-orbit::after,
+.mic-orbit-control::after,
+.mic-orbit-control .mic-ring {
+  display: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.mic-orbit-control::before {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow:
+    inset -22px -25px 38px rgba(12,5,13,.58),
+    inset 12px 10px 27px rgba(255,255,255,.34),
+    0 0 26px rgba(229,44,131,.18),
+    0 0 66px rgba(229,44,131,.2) !important;
+}
+.mic-orbit-control .mic-button {
+  width: 28px !important;
+  height: 28px !important;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: transparent !important;
+}
+.mic-orbit-control .mic-button svg {
+  display: none !important;
+}
+.mic-orbit-control .mic-core-glow {
+  inset: -15px !important;
+  opacity: .72 !important;
+  filter: blur(12px) !important;
+  background: radial-gradient(circle,rgba(255,255,255,.8) 0%,rgba(255,169,213,.48) 24%,rgba(229,44,131,.2) 48%,transparent 74%) !important;
+}
+.mic-orbit-control .mic-core-sheen {
+  display: none !important;
+}
+.mic-orbit-control.listening::before {
+  border: 0 !important;
+}
