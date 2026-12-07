@@ -34,6 +34,19 @@ export default function LoginPage() {
     <div className="auth-experience">
       <motion.aside className="auth-story-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6 }}>
         <div className="auth-story-glow auth-story-glow--one" /><div className="auth-story-glow auth-story-glow--two" />
+        <motion.div
+          className="auth-voice-orb"
+          aria-hidden="true"
+          animate={{ y: [0, -13, 0], rotate: [0, 7, 0], scale: [1, 1.035, 1] }}
+          transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
+        >
+          <motion.span
+            className="auth-voice-orb-core"
+            animate={{ scale: [1, 1.08, 1], opacity: [0.76, 1, 0.76] }}
+            transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+          />
+          <AudioLines size={31} strokeWidth={1.5} />
+        </motion.div>
         <Link href="/" className="auth-brand"><span><AudioLines size={21} /></span><strong>bharat<span>voice</span></strong></Link>
         <div className="auth-story-copy">
           <span className="auth-kicker"><i /> THE WORLD, IN YOUR WORDS</span>
