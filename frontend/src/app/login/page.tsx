@@ -59,7 +59,7 @@ export default function LoginPage() {
       <main className="auth-form-panel">
         <motion.form className="auth-form-card" onSubmit={submit} initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, delay: 0.08 }}>
           <Link href="/" className="auth-back-link"><ArrowLeft size={15} /> Back to home</Link>
-          <div className="auth-mobile-brand"><span><AudioLines size={20} /></span> bharat<span>voice</span></div>
+          <Link href="/" className="auth-mobile-brand" aria-label="Bharat Voice home"><span className="auth-mobile-brand-symbol"><AudioLines size={20} strokeWidth={2.2} /></span><strong>bharat<span>voice</span></strong></Link>
           <div className="auth-form-heading"><span className="auth-form-icon"><Mail size={19} /></span><span className="auth-kicker auth-kicker--red">YOUR READING DESK AWAITS</span><h2>{mode === "login" ? "Welcome back." : "A place for every voice."}</h2><p>{mode === "login" ? "Sign in and pick up where your stories left off." : "Create an account to start exploring your language workspace."}</p></div>
 
           <div className="auth-mode-switch" role="tablist" aria-label="Account access">
