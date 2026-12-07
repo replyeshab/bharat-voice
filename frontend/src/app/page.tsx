@@ -97,10 +97,10 @@ export default function LandingPage() {
               className="cinematic-hero-copy"
               initial={reduceMotion ? false : { opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.85, ease: "easeOut" }}
             >
               <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> A language-first news companion</div>
-              <h1 id="hero-title">Language should<br />never be the <em>barrier.</em></h1>
+              <h1 id="hero-title"><span>Language should</span><span>never be the</span><em>barrier.</em></h1>
               <p className="cinematic-hero-lede">
                 The story happening around you should feel close, wherever you come from.
                 Bharat Voice is building a simpler bridge from regional newspapers to
@@ -117,7 +117,7 @@ export default function LandingPage() {
               className="cinematic-hero-art"
               initial={reduceMotion ? false : { opacity: 0, scale: 0.94, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.9, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 1.05, delay: 0.12, ease: "easeOut" }}
               aria-label="A visual representation of a newspaper moving across languages"
             >
               <div className="hero-orbit hero-orbit--one" />
