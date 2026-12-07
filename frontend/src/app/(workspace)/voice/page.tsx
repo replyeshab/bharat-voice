@@ -800,105 +800,11 @@ export default function VoicePage() {
         {error && <div className="alert alert-danger voice-feedback" role="alert">{error}</div>}
       </div>
 
-      <section className="card" style={{ marginTop: 16, padding: 18 }}>
-        <div className="section-head" style={{ marginBottom: 12 }}>
-          <div>
-            <span className="eyebrow">ASK & UNDERSTAND</span>
-            <h2 style={{ margin: "5px 0" }}>Chat with your newspaper</h2>
-            <p>Ask follow-up questions about a scanned article. Answers use retrieved passages from your upload and include page references where available.</p>
-          </div>
-          <StatusPill tone="info">Voice Edition · AI</StatusPill>
-        </div>
-        <div className="chat-document-heading">
-          <label className="form-label" id="news-chat-document-label">Newspapers to search</label>
-          <span>{selectedDocumentIds.length}/5 selected</span>
-        </div>
-        <div className="chat-document-list" role="group" aria-labelledby="news-chat-document-label">
-          {documents.map((item) => {
-            const selected = selectedDocumentIds.includes(item.id);
-            const pageCount = item.page_count ?? 1;
-            const range = documentPageRanges[item.id] ?? { first: 1, last: pageCount };
-            return <div key={item.id} className={`chat-document-option${selected ? " is-selected" : ""}`}>
-              <label className="chat-document-choice">
-                <input
-                  type="checkbox"
-                  checked={selected}
-                  disabled={chatBusy || (!selected && selectedDocumentIds.length >= 5)}
-                  onChange={(event) => toggleChatDocument(item.id, event.target.checked)}
-                  aria-label={`Include ${item.original_filename}`}
-                />
-                <span><strong>{item.original_filename}</strong><small>{item.content_type === "application/pdf" ? `${pageCount} ${pageCount === 1 ? "page" : "pages"} · PDF` : "Image · Page 1"}</small></span>
-              </label>
-              {selected && <div className="chat-page-range">
-                <label>From page <input type="number" min={1} max={pageCount} value={range.first} disabled={chatBusy} onChange={(event) => updateChatPageRange(item.id, "first", Number(event.target.value))} /></label>
-                <label>To page <input type="number" min={1} max={pageCount} value={range.last} disabled={chatBusy} onChange={(event) => updateChatPageRange(item.id, "last", Number(event.target.value))} /></label>
-              </div>}
-            </div>;
-          })}
-          {documents.length === 0 && <div className="chat-document-empty">No completed uploads yet. Scan one or more PDFs, then return here after OCR finishes.</div>}
-        </div>
-        <small className="field-help">Select up to five completed uploads and choose a page range for each. Answers search only those pages and include document and page citations. Live web news is not searched.</small>
-        {selectedDocumentIds.length > 1 && <div className="chat-comparison-note"><Sparkles size={14}/> Comparing evidence across {selectedDocumentIds.length} newspapers</div>}
-        <button type="button" className="reader-action" style={{marginTop:8}} onClick={()=>router.push("/reader?document="+encodeURIComponent(selectedDocument))} disabled={!selectedDocument||chatBusy}><Sparkles size={13}/> Open the first newspaper in the AI News Desk</button>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:12}}>
-          <div>
-            <label className="form-label" htmlFor="news-chat-input-language">Spoken question language</label>
-            <select id="news-chat-input-language" className="field" value={chatInputLanguage} onChange={(event)=>setChatInputLanguage(event.target.value)} disabled={chatBusy||chatMicListening||transcribing}>
-              <option value="auto">Auto-detect spoken language</option>
-              {speechLanguages.map((item)=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
-            </select>
-            <small className="field-help">Choose the language you will speak, or let the selected engine process it. SraVaani offers experimental transcription for Gondi, Garo and Kokborok; the newspaper Q&A model may not understand every low-resource transcript. The answer-language menu remains limited by current Sarvam-105B coverage.</small>
-          </div>
-          <div>
-            <label className="form-label" htmlFor="news-chat-response-language">Answer language</label>
-            <select id="news-chat-response-language" className="field" value={chatResponseLanguage} onChange={(event)=>setChatResponseLanguage(event.target.value)} disabled={chatBusy}>
-          {speechLanguages.filter((item)=>item.tts && CHAT_RESPONSE_LANGUAGES.has(item.code.toLowerCase().split("-",1)[0])).map((item)=><option key={item.code} value={item.code}>{speechLanguageOptionLabel(item)}</option>)}
-            </select>
-            <small className="field-help">The answer language is independent of the spoken question language. The current Sarvam-105B and Bulbul v3 voice workflows support 11 languages; other answer languages need a separately evaluated language-model and speech route.</small>
-          </div>
-        </div>
-        {chatMessages.length>0 && <div style={{ display:"grid", gap:10, margin:"16px 0" }}>
-          {chatMessages.map((message,index) => <div key={index} style={{ justifySelf:message.role==="user"?"end":"stretch", maxWidth:message.role==="user"?"88%":"100%", padding:12, borderRadius:12, background:message.role==="user"?"var(--surface-2)":"var(--surface)", border:"1px solid var(--line)" }}>
-            <strong style={{ fontSize:11, color:"var(--muted)" }}>{message.role==="user"?"YOU":"BHARATVOICE"}</strong>
-            <p style={{ margin:"6px 0 0", whiteSpace:"pre-wrap", lineHeight:1.7, fontSize:13 }}>{message.content}</p>
-            {message.role==="assistant" && message.languageNote && <small className="field-help" style={{display:"block",marginTop:7}}>{message.languageNote}</small>}
-            {message.role==="assistant" && message.claimsVerified && <span className="claims-verified"><CheckCircle2 size={12}/> Cited claims checked against the selected pages</span>}
-            {message.role==="assistant" && message.sources && (() => {
-              const cited = new Set(Array.from(message.content.matchAll(/\[S(\d+)\]/g), (match) => Number(match[1])));
-              const sources = message.sources.filter((source) => cited.has(source.reference_id));
-              return sources.length>0 ? <div style={{ marginTop:10, display:"grid", gap:7 }}>
-                {sources.map((source) => <div key={source.reference_id} style={{ padding:"8px 10px", borderRadius:8, background:"var(--surface-2)", fontSize:11, lineHeight:1.6 }}>
-                  <strong>[S{source.reference_id}] · {source.document_name || "Newspaper"}{source.page_number ? ` · Page ${source.page_number}` : ""}</strong>
-                  <div>{source.excerpt}</div>
-                </div>)}
-              </div> : null;
-            })()}
-            {message.role==="assistant" && <button type="button" className="reader-action" style={{ marginTop:8 }} onClick={() => void readChatAnswer(message.content,message.responseLanguage ?? chatResponseLanguage.toLowerCase().split("-",1)[0])} disabled={chatBusy || !(() => { const code=(message.responseLanguage ?? chatResponseLanguage).toLowerCase().split("-",1)[0]; const item=speechLanguages.find((language)=>language.code.toLowerCase().startsWith(code)); return item?.tts || BODHAN_INDIC_SPEAK_LANGUAGES.has(code); })()}><Volume2 size={13}/> Read this answer aloud</button>}
-          </div>)}
-        </div>}
-        <div style={{ display:"flex", gap:7, flexWrap:"wrap", marginTop:14, marginBottom:8 }}>
-          {["Who is involved?","What are the key dates and figures?","What remains unclear?","Explain the main event simply."].map((prompt) => <button key={prompt} type="button" className="reader-action" onClick={()=>{setChatQuestion(prompt);setChatError("");}} disabled={chatBusy}>{prompt}</button>)}
-        </div>
-        <label className="form-label" htmlFor="news-chat-question">Ask about the selected pages</label>
-        <textarea id="news-chat-question" className="field" rows={3} value={chatQuestion} onChange={(event)=>setChatQuestion(event.target.value)} placeholder="Who made the announcement? What happened next? What dates or figures are mentioned?" disabled={chatBusy}/>
-        <div className="voice-action-row" style={{ justifyContent:"space-between", marginTop:10, flexWrap:"wrap" }}>
-          <button type="button" className="btn btn-secondary" onClick={()=>void startChatRecording()} disabled={chatBusy||transcribing||startingRecording||(!chatMicListening&&listening)||!selectedDocument}>
-            {chatMicListening?<><MicOff size={15}/> Stop voice question</>:<><Mic size={15}/> Ask by voice</>}
-          </button>
-          <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-            {transcript.trim() && <button type="button" className="btn btn-secondary" disabled={chatBusy} onClick={()=>{setChatQuestion(transcript);setChatError("");}}>Use latest transcript</button>}
-            {chatMessages.length>0 && <button type="button" className="btn btn-secondary" onClick={()=>{setChatMessages([]);setChatAudioUrl("");setChatError("");}} disabled={chatBusy}>New chat</button>}
-            <button type="button" className="btn btn-primary" onClick={()=>void askNewspaper()} disabled={chatBusy||!selectedDocument||!chatQuestion.trim()||!CHAT_RESPONSE_LANGUAGES.has(chatResponseLanguage.toLowerCase().split("-",1)[0])}>
-              {chatBusy?"Thinking…":"Ask BharatVoice"}
-            </button>
-          </div>
-        </div>
-        {chatMicListening && <div className="alert alert-info voice-feedback" role="status">Listening for your newspaper question. Speak in the selected input language (or use auto-detect), then tap Stop. BharatVoice will answer in your independently selected answer language and generate speech in that language.</div>}
-        {chatDetectedLanguage && <small className="field-help">Last detected chat language: {speechLanguages.find(item=>item.code.toLowerCase().startsWith(chatDetectedLanguage.toLowerCase().split("-")[0]))?.name ?? chatDetectedLanguage}</small>}
-        {chatModel && <div className="voice-provider" style={{ marginTop:10 }}><CheckCircle2 size={14}/> Assistant model: {chatModel}</div>}
-        {chatAudioUrl && <div className="voice-audio-player" style={{ marginTop:10 }}><AudioLines size={17}/><div><strong>Assistant answer audio</strong><audio ref={chatAudioRef} controls preload="auto" src={chatAudioUrl} style={{ width:"100%" }}>Your browser does not support audio playback.</audio></div></div>}
-        {chatError && <div className="alert alert-danger voice-feedback" role="alert" style={{ marginTop:10 }}>{chatError}</div>}
-      </section>
+      <div className="speech-desk-next-step">
+        <strong>Want to ask questions about a newspaper?</strong>
+        <p>Document Q&A and hands-free voice conversations now have their own dedicated workspaces.</p>
+        <div><button type="button" className="reader-action" onClick={() => router.push("/qa")}>Open newspaper Q&A</button><button type="button" className="reader-action" onClick={() => router.push("/voice-chat")}>Open voice chat</button></div>
+      </div>
 
       <div className="alert alert-info voice-info-note" style={{ marginTop: 15 }}>
         <ShieldCheck size={14} style={{ display: "inline", verticalAlign: "middle", marginRight: 6 }} />
