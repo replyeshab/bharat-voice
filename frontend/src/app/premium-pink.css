@@ -605,3 +605,111 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
   .cinematic-nav,
   .cinematic-nav-links { background: #151316 !important; }
 }
+
+
+/* Hero overflow guard: keep the artwork and copy inside the viewport at every breakpoint. */
+.public-page--cinematic,
+.public-page--cinematic main,
+.cinematic-hero {
+  min-width: 0;
+  max-width: 100%;
+}
+.cinematic-hero {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  padding-inline: clamp(20px, 5vw, 76px) !important;
+}
+.cinematic-hero-inner {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr) !important;
+  align-items: center;
+  width: min(100%, 1240px);
+  min-width: 0;
+  margin-inline: auto;
+  gap: clamp(24px, 4vw, 64px) !important;
+}
+.cinematic-hero-copy,
+.cinematic-hero-art {
+  min-width: 0;
+  max-width: 100%;
+}
+.cinematic-hero-copy { overflow-wrap: anywhere; }
+.cinematic-hero h1 {
+  max-width: 100%;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.cinematic-hero-art {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  min-width: 0;
+  justify-self: end;
+  aspect-ratio: 1 / 1;
+  min-height: 0 !important;
+  transform: none;
+}
+.cinematic-hero-art > * {
+  max-width: 100%;
+}
+.cinematic-video-backdrop,
+.cinematic-video,
+.cinematic-video-wash,
+.cinematic-grain {
+  max-width: 100%;
+}
+.cinematic-video { width: 100%; height: 100%; object-fit: cover; }
+.cinematic-bottomline {
+  width: min(100%, 1240px);
+  min-width: 0;
+  margin-inline: auto;
+}
+@media (max-width: 900px) {
+  .cinematic-hero-inner {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 20px !important;
+  }
+  .cinematic-hero-copy { width: 100%; }
+  .cinematic-hero-art {
+    width: min(100%, 470px);
+    justify-self: center;
+    aspect-ratio: 1 / .82;
+    margin: 0 auto !important;
+    transform: none !important;
+  }
+}
+@media (max-width: 640px) {
+  .cinematic-hero {
+    padding: 104px 20px 30px !important;
+  }
+  .cinematic-hero-inner { gap: 10px !important; }
+  .cinematic-hero h1 {
+    font-size: clamp(2.55rem, 11.5vw, 3.65rem) !important;
+    line-height: 1.02 !important;
+    letter-spacing: -.065em !important;
+  }
+  .cinematic-hero-lede {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+  .cinematic-hero-actions { flex-wrap: wrap; }
+  .cinematic-hero-actions > * { min-width: 0; max-width: 100%; }
+  .cinematic-hero-art {
+    width: 100%;
+    max-width: 360px;
+    aspect-ratio: 1 / .9;
+    min-height: 0 !important;
+    margin: 8px auto 0 !important;
+  }
+  .cinematic-hero-art .hero-float-label {
+    max-width: calc(100% - 20px);
+    white-space: normal;
+    font-size: 9px;
+  }
+  .cinematic-bottomline {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
