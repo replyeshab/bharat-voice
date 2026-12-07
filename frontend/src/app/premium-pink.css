@@ -204,3 +204,98 @@ button,a,input,textarea,select { transition:color .2s ease,background .2s ease,b
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+
+/* Landing page refresh: soft editorial whites with confident black navigation/footer. */
+.public-page--cinematic {
+  background: #f7f6f3 !important;
+  color: #211d22 !important;
+}
+.cinematic-nav {
+  background: #151316 !important;
+  border-bottom: 1px solid rgba(255,255,255,.08) !important;
+  color: #fff !important;
+  backdrop-filter: blur(18px);
+}
+.cinematic-brand-mark {
+  background: #f4edf1 !important;
+  color: #171317 !important;
+}
+.cinematic-brand-type { color: #fff !important; }
+.cinematic-brand-type > span { color: #f17db5 !important; }
+.cinematic-brand-type small { color: rgba(255,255,255,.58) !important; }
+.cinematic-nav-links a { color: rgba(255,255,255,.78) !important; }
+.cinematic-nav-links a:hover { color: #f5a2ca !important; }
+.cinematic-nav-cta,
+.cinematic-nav-mobile-cta {
+  background: #fff !important;
+  color: #171317 !important;
+  box-shadow: none !important;
+}
+.cinematic-nav-cta:hover,
+.cinematic-nav-mobile-cta:hover {
+  background: #f5a2ca !important;
+  color: #171317 !important;
+}
+.cinematic-menu-toggle { color: #fff !important; }
+.cinematic-hero {
+  background: #f5f3ef !important;
+  color: #211d22 !important;
+}
+.cinematic-video-backdrop { opacity: .075 !important; }
+.cinematic-video-wash {
+  background:
+    radial-gradient(ellipse at 78% 38%, rgba(239,166,198,.23), transparent 43%),
+    linear-gradient(110deg, rgba(248,247,244,.97), rgba(245,243,239,.91) 58%, rgba(249,237,243,.84)) !important;
+}
+.cinematic-grain { opacity: .025 !important; }
+.cinematic-hero:after {
+  border-color: rgba(38,28,35,.08) !important;
+  box-shadow: 0 0 0 55px rgba(38,28,35,.018), 0 0 0 110px rgba(38,28,35,.012) !important;
+}
+.cinematic-eyebrow { color: #8d4269 !important; }
+.eyebrow-pulse { background: #d92d83 !important; }
+.cinematic-hero h1 { color: #211d22 !important; }
+.cinematic-hero h1 em,
+.cinematic-section h2 em { color: #c52d78 !important; }
+.cinematic-hero-lede { color: #68616a !important; }
+.cinematic-button--red {
+  background: #171317 !important;
+  border-color: #171317 !important;
+  color: #fff !important;
+  box-shadow: 0 12px 28px rgba(23,19,23,.14) !important;
+}
+.cinematic-button--red:hover { background: #c52d78 !important; border-color: #c52d78 !important; }
+.cinematic-button--ghost {
+  color: #302a31 !important;
+  border-color: rgba(35,27,34,.22) !important;
+}
+.cinematic-button--ghost:hover {
+  color: #a82265 !important;
+  border-color: #d98ab1 !important;
+  background: rgba(217,45,131,.06) !important;
+}
+.cinematic-proofline,
+.cinematic-bottomline { color: #777078 !important; }
+.cinematic-section--light { background: #fbfaf8 !important; }
+.cinematic-section--about { background: #f0eeeb !important; }
+.cinematic-step-card { background: #fff !important; }
+.cinematic-footer {
+  background: #151316 !important;
+  color: rgba(255,255,255,.68) !important;
+  border-top: 1px solid rgba(255,255,255,.08) !important;
+}
+.footer-brandline { border-color: rgba(255,255,255,.14) !important; }
+.cinematic-footer .cinematic-brand-mark { background: #f4edf1 !important; color: #171317 !important; }
+.cinematic-footer .cinematic-brand-type { color: #fff !important; }
+.cinematic-footer .cinematic-brand-type > span { color: #f17db5 !important; }
+.cinematic-footer .cinematic-brand-type small { color: rgba(255,255,255,.52) !important; }
+.footer-mantra { color: rgba(255,255,255,.7) !important; }
+.footer-bottomline { color: rgba(255,255,255,.48) !important; }
+.footer-credit strong { color: #fff !important; }
+.footer-contact a { color: rgba(255,255,255,.78) !important; }
+.footer-contact a:hover { color: #f5a2ca !important; }
+@media (max-width: 760px) {
+  .cinematic-nav { background: #151316 !important; }
+  .cinematic-nav-links { background: #151316 !important; border-top: 1px solid rgba(255,255,255,.1) !important; }
+}
