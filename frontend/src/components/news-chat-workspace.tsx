@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -90,10 +90,6 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const selectedIdsRef = useRef<string[]>([]);
 
-  const selectedDocuments = useMemo(
-    () => documents.filter((document) => selectedIds.includes(document.id)),
-    [documents, selectedIds],
-  );
   const selectedCount = selectedIds.length;
 
   useEffect(() => {
@@ -144,19 +140,17 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
   }, []);
 
   function toggleDocument(id: string, checked: boolean) {
+    if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
+      setError("You can compare up to five newspapers in one conversation.");
+      return;
+    }
     setError("");
     setNotice("");
     setAnswerAudioUrl("");
     setMessages([]);
-    setSelectedIds((current) => {
-      if (checked && current.length >= 5) {
-        setError("You can compare up to five newspapers in one conversation.");
-        return current;
-      }
-      return checked
-        ? current.includes(id) ? current : [...current, id]
-        : current.filter((value) => value !== id);
-    });
+    setSelectedIds((current) => checked
+      ? current.includes(id) ? current : [...current, id]
+      : current.filter((value) => value !== id));
   }
 
   function updateRange(id: string, edge: "first" | "last", value: number) {
