@@ -377,6 +377,7 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
     setAnswerAudioUrl("");
     setAssistantModel("");
     setTranscriptPreview("");
+    setDetectedLanguage("");
   }
 
   const prompts = [
@@ -556,6 +557,7 @@ export function NewsChatWorkspace({ mode }: { mode: "qa" | "voice" }) {
               </div>
             </div>
             {error && <div className="qa-inline-error" role="alert">{error}</div>}
+            {answerAudioUrl && <div className="qa-answer-player"><AudioLines size={17} /><div><strong>Spoken answer</strong><audio ref={audioRef} controls preload="auto" src={answerAudioUrl}>Your browser does not support audio playback.</audio></div></div>}
           </section>
           <aside className="qa-side-rail">
             <DocumentPicker
