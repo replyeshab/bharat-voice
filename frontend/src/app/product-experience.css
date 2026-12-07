@@ -740,3 +740,34 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   .mic-orbit::before,.mic-orbit::after,.mic-orbit-control::before,.mic-orbit-control.listening::before { animation: none !important; }
 }
+
+
+/* Hard layout correction: these two anchors must occupy separate rows. */
+@media (max-width: 680px) {
+  .auth-form-card > .auth-back-link {
+    display: flex !important;
+    position: relative !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    margin: 0 0 26px !important;
+    align-self: flex-start !important;
+    float: none !important;
+    clear: both !important;
+  }
+  .auth-form-card > .auth-mobile-brand {
+    display: flex !important;
+    position: relative !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    margin: 0 0 30px !important;
+    align-self: flex-start !important;
+    float: none !important;
+    clear: both !important;
+  }
+  .auth-form-card > .auth-form-heading {
+    display: block !important;
+    width: 100% !important;
+    clear: both !important;
+    margin-top: 0 !important;
+  }
+}
