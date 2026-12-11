@@ -565,18 +565,18 @@ async def news_chat(
         message = "Choose at least one learning document to ask about." if learning_mode else "Choose at least one newspaper to ask about."
         raise HTTPException(422, message)
     if len(set(document_ids)) != len(document_ids):
-        raise HTTPException(422, "Choose each newspaper only once.")
+        raise HTTPException(422, "Choose each learning document only once." if learning_mode else "Choose each newspaper only once.")
     if payload.document_id and payload.document_ids and payload.document_id not in payload.document_ids:
-        raise HTTPException(422, "The primary newspaper must also appear in document_ids.")
+        raise HTTPException(422, "The primary learning document must also appear in document_ids." if learning_mode else "The primary newspaper must also appear in document_ids.")
 
     page_ranges: dict[str, tuple[int, int]] = {}
     selected_id_strings = {str(document_id) for document_id in document_ids}
     for page_range in payload.page_ranges:
         document_key = str(page_range.document_id)
         if document_key not in selected_id_strings:
-            raise HTTPException(422, "Page ranges can only be set for selected newspapers.")
+            raise HTTPException(422, "Page ranges can only be set for selected learning documents." if learning_mode else "Page ranges can only be set for selected newspapers.")
         if document_key in page_ranges:
-            raise HTTPException(422, "Choose one page range per newspaper.")
+            raise HTTPException(422, "Choose one page range per learning document." if learning_mode else "Choose one page range per newspaper.")
         if page_range.last_page < page_range.first_page:
             raise HTTPException(422, "A page range must end on or after its first page.")
         page_ranges[document_key] = (page_range.first_page, page_range.last_page)
@@ -689,7 +689,7 @@ async def news_chat(
 
     evidence_parts: list[str] = []
     for item in evidence:
-        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "newspaper").strip()[:255]
+        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or ("learning material" if learning_mode else "newspaper")).strip()[:255]
         page_label = f" [Page {item.page_number}]" if item.page_number else ""
         evidence_kind = "Learning material" if learning_mode else "Newspaper"
         evidence_parts.append(
