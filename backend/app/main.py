@@ -58,6 +58,8 @@ async def security_and_rate_limit(request: Request, call_next):
             limit = 8
         elif path.endswith("/auth/reset-password"):
             limit = 10
+        elif path.endswith("/ai/video-dubbing") and request.method == "POST":
+            limit = 3
         elif path.endswith("/documents") and request.method == "POST":
             limit = 12
         elif path.endswith("/ai/translate"):
