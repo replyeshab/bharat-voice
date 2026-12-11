@@ -28,6 +28,7 @@ dependencies = [
   "Pillow>=10.4,<13.0",
   "PyMuPDF>=1.24,<2.0",
   "httpx>=0.27,<1.0",
+  "websockets>=14,<16",
   "google-auth[requests]>=2.30,<3.0",
   "gradio_client>=1.10,<2.0",
   "structlog>=24.4,<26.0",
