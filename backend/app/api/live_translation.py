@@ -67,6 +67,11 @@ def _short_language(code: str | None) -> str | None:
 @router.websocket("/live-translation")
 async def live_translation(websocket: WebSocket):
     """Receive 16 kHz mono PCM16 frames, then stream translated speech back."""
+    origin = websocket.headers.get("origin", "")
+    if origin and not origin.startswith("chrome-extension://"):
+        await websocket.close(code=4403, reason="This endpoint is reserved for the BharatVoice browser extension.")
+        return
+
     token = _token_from_subprotocols(websocket.headers.get("sec-websocket-protocol", ""))
     if not token:
         await websocket.close(code=4401, reason="A browser extension token is required.")
