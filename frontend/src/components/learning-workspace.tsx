@@ -36,6 +36,15 @@ type SummaryResult = {
   characters_processed: number;
 };
 
+type DocumentDetail = {
+  id: string;
+  filename: string;
+  status: string;
+  ocr_text: string | null;
+  source_language: string;
+  detected_language: string | null;
+};
+
 const languages = [
   { code: "en", label: "English" },
   { code: "bn", label: "বাংলা · Bengali" },
@@ -77,6 +86,8 @@ export function LearningWorkspace() {
   const [chatBusy, setChatBusy] = useState(false);
   const [summary, setSummary] = useState<SummaryResult | null>(null);
   const [summaryBusy, setSummaryBusy] = useState<SummaryStyle | null>(null);
+  const [translatedDocument, setTranslatedDocument] = useState<string | null>(null);
+  const [translationBusy, setTranslationBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -187,6 +198,42 @@ export function LearningWorkspace() {
       setError(caught instanceof Error ? caught.message : "Could not generate the study summary.");
     } finally {
       setSummaryBusy(null);
+    }
+  }
+
+  async function translateSelectedDocument() {
+    const documentId = selectedIds[0];
+    if (!documentId) {
+      setError("Select one completed learning document before translating.");
+      return;
+    }
+    setTranslationBusy(true);
+    setError("");
+    setNotice("");
+    setTranslatedDocument(null);
+    try {
+      const document = await api<DocumentDetail>("/documents/" + documentId);
+      if (!document.ocr_text?.trim()) {
+        throw new Error("The selected document does not contain readable extracted text.");
+      }
+      const source = (document.detected_language || document.source_language || "en").toLowerCase().split("-", 1)[0];
+      if (source === responseLanguage) {
+        throw new Error("The document is already in the selected output language. Choose a different language.");
+      }
+      const result = await api<{ translated_text: string }>("/ai/translate", {
+        method: "POST",
+        body: JSON.stringify({
+          text: document.ocr_text,
+          source_language: source,
+          target_language: responseLanguage,
+          document_id: documentId,
+        }),
+      });
+      setTranslatedDocument(result.translated_text);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The document could not be translated.");
+    } finally {
+      setTranslationBusy(false);
     }
   }
 
@@ -325,7 +372,21 @@ export function LearningWorkspace() {
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">03 · Study summaries</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">03 · Multilingual access</p>
+            <h2 className="mt-1 text-xl font-semibold text-slate-900">Translate the learning material</h2>
+            <p className="mt-1 text-sm text-slate-600">Translate the extracted document text into the same language selected for your summaries and explanations.</p>
+            <button type="button" onClick={() => void translateSelectedDocument()} disabled={!selectedIds.length || translationBusy} className="mt-4 w-full rounded-lg border border-indigo-200 px-4 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50">
+              {translationBusy ? "Translating document…" : "Translate full document"}
+            </button>
+            {translatedDocument && <div className="mt-4 max-h-[420px] overflow-y-auto rounded-xl bg-slate-50 p-4">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Translated document · {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</div>
+              <div className="whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div>
+            </div>}
+            <p className="mt-3 text-xs text-slate-500">Translation uses the configured Sarvam Translate service and may consume provider credits. Always check important technical terms and formula notation against the source.</p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">04 · Study summaries</p>
             <h2 className="mt-1 text-xl font-semibold text-slate-900">Choose how you want to revise</h2>
             <label className="mt-4 block text-sm font-medium text-slate-700">
               Output language
@@ -368,7 +429,7 @@ export function LearningWorkspace() {
 
           <div className="flex min-h-[540px] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">04 · Interactive learning assistant</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">05 · Interactive learning assistant</p>
               <h2 className="mt-1 text-xl font-semibold text-slate-900">Ask about what you are learning</h2>
               <p className="mt-1 text-sm text-slate-600">Ask a question, request a simpler explanation, and continue with follow-ups. Answers cite the source pages they use.</p>
             </div>
