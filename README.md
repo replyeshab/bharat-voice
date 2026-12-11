@@ -1,10 +1,26 @@
 # Bharat Voice
 
-**News, in your language.** BharatVoice is an AI-powered multilingual news-accessibility platform that turns newspaper images, PDFs and text in the world around us into searchable, editable content, translated stories, clear summaries and speech. Readers can ask questions grounded in a selected newspaper and speak in one language while receiving an answer in another, where the configured language services support that pair.
+**Knowledge, in your language.** BharatVoice is a multilingual accessibility platform. Its existing newspaper workflow turns newspaper images, PDFs and text into searchable, translated content, summaries and speech. The Learning Studio extends the same OCR, multilingual AI and source-grounded question-answering foundations to educational documents, structured study summaries and interactive learning.
 
 ## Live demo
 
 **[Open the BharatVoice live demo](https://bharat-voice-sigma.vercel.app/)**
+
+## Learning Studio prototype
+
+The `feature/bharatvoice-learning-prototype` branch adds an education-focused workflow alongside the existing newspaper-accessibility experience.
+
+- Upload an educational PDF or scanned notes using the existing consent-gated OCR pipeline.
+- Generate **Quick Revision**, **Detailed Concept Summary**, or **Exam-Oriented Summary** in the learner's selected response language.
+- Ask questions about up to five selected documents and continue with contextual follow-ups.
+- Answers are grounded in retrieved OCR passages, include page references, and pass through the existing claim-to-citation verification step.
+- The current learning Q&A uses page-aware lexical BM25 retrieval with follow-up context; it is not yet vector/embedding retrieval.
+- Educational summaries process up to 72,000 OCR characters per document in this prototype. The current upload route supports PDF and image inputs, up to 15 MB and 30 PDF pages, subject to the configured OCR provider.
+- Summary and Q&A response languages currently include English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi.
+
+**Not yet implemented in this prototype:** uploaded-video transcription and dubbing, video summaries, and live playback translation. These remain planned extensions. Do not describe them as working features until they are implemented and tested.
+
+The prototype requires the Sarvam chat model to be configured for educational summaries and Q&A, plus a configured OCR provider (Google Cloud Vision or Bodhan IndicOCR) for new uploads. Provider usage may incur charges.
 
 - Username:abc@gmail.com
 - Password:abcde@123456
