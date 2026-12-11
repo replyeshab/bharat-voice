@@ -1,0 +1,192 @@
+let stream = null;
+let audioContext = null;
+let audioSocket = null;
+let sourceNode = null;
+let workletNode = null;
+let nextPlaybackAt = 0;
+let captureActive = false;
+
+function report(message, state = "idle") {
+  chrome.runtime.sendMessage({
+    type: "OFFSCREEN_STATUS",
+    target: "bharatvoice-worker",
+    message,
+    state,
+  }).catch(() => {});
+}
+
+function reportTranscript(text) {
+  chrome.runtime.sendMessage({
+    type: "OFFSCREEN_TRANSCRIPT",
+    target: "bharatvoice-worker",
+    text,
+  }).catch(() => {});
+}
+
+function base64ToArrayBuffer(encoded) {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes.buffer;
+}
+
+async function playTranslatedWav(encoded) {
+  if (!audioContext || !captureActive) return;
+  const wav = base64ToArrayBuffer(encoded);
+  const audioBuffer = await audioContext.decodeAudioData(wav.slice(0));
+  const playback = audioContext.createBufferSource();
+  playback.buffer = audioBuffer;
+  playback.connect(audioContext.destination);
+  const startAt = Math.max(audioContext.currentTime + 0.06, nextPlaybackAt);
+  playback.start(startAt);
+  nextPlaybackAt = startAt + audioBuffer.duration;
+  if (nextPlaybackAt - audioContext.currentTime > 8) {
+    report("Translation audio is falling behind. Pause the video briefly to let playback catch up.", "active");
+  }
+}
+
+async function stopCapture(reason = "Translation stopped.") {
+  captureActive = false;
+  if (audioSocket && audioSocket.readyState === WebSocket.OPEN) {
+    try { audioSocket.send(JSON.stringify({ type: "stop" })); } catch {}
+  }
+  if (audioSocket) {
+    try { audioSocket.close(1000, "User stopped translation"); } catch {}
+    audioSocket = null;
+  }
+  if (workletNode) {
+    workletNode.port.onmessage = null;
+    workletNode.disconnect();
+    workletNode = null;
+  }
+  if (sourceNode) {
+    sourceNode.disconnect();
+    sourceNode = null;
+  }
+  if (stream) {
+    for (const track of stream.getTracks()) track.stop();
+    stream = null;
+  }
+  if (audioContext) {
+    try { await audioContext.close(); } catch {}
+    audioContext = null;
+  }
+  nextPlaybackAt = 0;
+  report(reason, "stopped");
+}
+
+async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
+  await stopCapture("Restarting the audio engine.");
+  report("Connecting to the selected video tab…");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        mandatory: {
+          chromeMediaSource: "tab",
+          chromeMediaSourceId: streamId,
+        },
+      },
+      video: false,
+    });
+
+    try {
+      audioContext = new AudioContext({ sampleRate: 16000 });
+    } catch {
+      audioContext = new AudioContext();
+    }
+    await audioContext.audioWorklet.addModule(chrome.runtime.getURL("audio-processor.js"));
+    sourceNode = audioContext.createMediaStreamSource(stream);
+    workletNode = new AudioWorkletNode(audioContext, "bharatvoice-pcm16", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    });
+    // The worklet outputs silence. We intentionally do not route the captured
+    // original speech to the speakers; only translated audio is played below.
+    sourceNode.connect(workletNode);
+    workletNode.connect(audioContext.destination);
+    await audioContext.resume();
+
+    const socketUrl = backendUrl.replace(/\/+$/, "") + "/api/v1/ai/live-translation";
+    audioSocket = new WebSocket(socketUrl, ["bv-live-v1", "bv-token." + token]);
+
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("The live translation connection timed out.")), 15000);
+      audioSocket.addEventListener("open", () => {
+        clearTimeout(timeout);
+        resolve();
+      }, { once: true });
+      audioSocket.addEventListener("error", () => {
+        clearTimeout(timeout);
+        reject(new Error("Could not connect to the BharatVoice live translation server."));
+      }, { once: true });
+    });
+
+    audioSocket.send(JSON.stringify({
+      type: "config",
+      source_language: "auto",
+      target_language: targetLanguage,
+    }));
+
+    audioSocket.addEventListener("message", async (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (message.type === "ready") {
+        captureActive = true;
+        report(message.message || "Live translation is active.", "active");
+      } else if (message.type === "transcript.partial") {
+        reportTranscript("Listening: " + (message.text || ""));
+      } else if (message.type === "translation.final") {
+        reportTranscript(message.translated_text || "");
+        try {
+          await playTranslatedWav(message.audio_wav);
+        } catch {
+          report("A translated audio segment could not be decoded. Continuing with the next segment.", "active");
+        }
+      } else if (message.type === "translation.error" || message.type === "provider.error") {
+        report(message.message || "A speech service error occurred.", "error");
+      } else if (message.type === "translation.warning" || message.type === "error") {
+        report(message.message || "Translation warning.", "error");
+      } else if (message.type === "session.ended") {
+        await stopCapture("The live translation stream has ended.");
+      }
+    });
+
+    audioSocket.addEventListener("close", () => {
+      if (captureActive) void stopCapture("The connection closed. Original tab audio has been restored.");
+    });
+
+    workletNode.port.onmessage = (event) => {
+      if (!captureActive || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
+      if (audioSocket.bufferedAmount > 1_000_000) {
+        void stopCapture("Network backpressure became too high. Translation stopped to avoid silently dropping audio.");
+        return;
+      }
+      audioSocket.send(event.data.buffer);
+    };
+  } catch (error) {
+    await stopCapture(error instanceof Error ? error.message : "Could not start tab audio capture.");
+    throw error;
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.target !== "bharatvoice-offscreen") return false;
+
+  if (message.type === "OFFSCREEN_START") {
+    startCapture(message)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || "Could not start the live translation engine." }));
+    return true;
+  }
+
+  if (message.type === "OFFSCREEN_STOP") {
+    stopCapture()
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error.message || "Could not stop the audio engine." }));
+    return true;
+  }
+  return false;
+});
