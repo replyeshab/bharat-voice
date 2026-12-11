@@ -48,12 +48,12 @@ from app.services.sravaani import (
     SraVaaniClient,
     SraVaaniProviderError,
 )
-from app.services.summarizer import extractive_summary
 from app.services.education_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     SUMMARY_STYLES,
     summarize_educational_content,
 )
+from app.services.summarizer import extractive_summary
 
 router = APIRouter(prefix="/ai", tags=["language services"])
 
