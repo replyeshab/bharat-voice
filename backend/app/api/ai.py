@@ -3,7 +3,7 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -94,6 +94,7 @@ class NewsChatPageRange(BaseModel):
 
 
 class NewsChatRequest(BaseModel):
+    learning_mode: bool = False
     # `document_id` remains for clients that predate multi-document chat.
     document_id: UUID | None = None
     document_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=5)
@@ -555,11 +556,10 @@ async def extract_news(
 @router.post("/news-chat", response_model=NewsChatResponse)
 async def news_chat(
     payload: NewsChatRequest,
-    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    learning_mode = request.url.path.endswith("/learning-chat")
+    learning_mode = payload.learning_mode
     document_ids = payload.document_ids or ([payload.document_id] if payload.document_id else [])
     if not document_ids:
         message = "Choose at least one learning document to ask about." if learning_mode else "Choose at least one newspaper to ask about."
