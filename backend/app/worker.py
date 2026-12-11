@@ -1,3 +1,5 @@
+import asyncio
+import time
 from uuid import UUID
 
 from arq import Retry
@@ -6,10 +8,15 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.models.entities import Document, Job, ProcessingStatus
+from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.google_vision import GoogleVisionClient
 from app.services.storage import StorageError, get_storage
+from app.services.sarvam_dubbing import (
+    DubbingNotConfigured,
+    DubbingProviderError,
+    SarvamDubbingClient,
+)
 
 
 async def run_ocr(ctx, document_id: str, user_id: str):
@@ -80,9 +87,132 @@ async def run_ocr(ctx, document_id: str, user_id: str):
             return {"status": "failed", "reason": message}
 
 
+
+
+
+async def run_video_dubbing(ctx, project_id: str, user_id: str):
+    """Process one video dub and persist private exports; never auto-retry billable jobs."""
+    async with SessionLocal() as db:
+        project = await db.scalar(
+            select(VideoDubbingProject).where(
+                VideoDubbingProject.id == UUID(project_id),
+                VideoDubbingProject.user_id == UUID(user_id),
+            )
+        )
+        if not project:
+            return {"status": "not_found"}
+        if project.status == "completed":
+            return {"status": "already_completed"}
+        if project.provider_job_id:
+            # A provider job may already be billable. Avoid creating a second job on retry.
+            return {"status": "provider_job_already_created"}
+
+        client = SarvamDubbingClient()
+        try:
+            media = await get_storage().get(project.source_storage_key)
+            job_id, upload_url = await client.create_job(
+                source_language=project.source_language,
+                target_language=project.target_language,
+                filename=project.original_filename,
+            )
+            project.provider_job_id = job_id
+            project.status = "uploading"
+            project.progress = 5
+            project.current_step = "Uploading source video"
+            await db.commit()
+
+            await client.upload_media(upload_url, media, project.content_type)
+            await client.start_job(job_id)
+            project.status = "processing"
+            project.progress = 10
+            project.current_step = "Dubbing video"
+            await db.commit()
+
+            terminal = {"completed", "partial_failure", "failed", "deleted"}
+            deadline = time.monotonic() + 3600
+            provider_state = "queued"
+            while time.monotonic() < deadline:
+                live = await client.get_live_status(job_id)
+                data = live.get("data") if isinstance(live.get("data"), dict) else {}
+                provider_state = str(data.get("status") or "in_progress")
+                progress = data.get("progress")
+                if isinstance(progress, (int, float)):
+                    project.progress = max(10, min(int(progress), 94))
+                project.current_step = str(data.get("current_step_label") or "Processing video")[:120]
+                await db.commit()
+                if provider_state in terminal:
+                    break
+                await asyncio.sleep(15)
+            else:
+                raise TimeoutError("The video dubbing job exceeded its processing window.")
+
+            if provider_state in {"failed", "deleted"}:
+                raise DubbingProviderError("Sarvam could not complete this video. Check the file and try again.")
+
+            export_deadline = time.monotonic() + 900
+            video_url = None
+            subtitle_url = None
+            while time.monotonic() < export_deadline:
+                status_payload = await client.get_export_status(job_id)
+                status_data = status_payload.get("data") if isinstance(status_payload.get("data"), dict) else {}
+                exports = status_data.get("exports")
+                if isinstance(exports, list):
+                    for item in exports:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("target_language") != normalize_target_code(project.target_language):
+                            continue
+                        if item.get("status") != "completed" or item.get("is_stale") is True:
+                            continue
+                        download_url = item.get("download_url")
+                        if not isinstance(download_url, str) or not download_url:
+                            continue
+                        if item.get("export_type") == "video":
+                            video_url = download_url
+                        elif item.get("export_type") == "srt":
+                            subtitle_url = download_url
+                if video_url:
+                    break
+                await asyncio.sleep(10)
+
+            if not video_url:
+                raise DubbingProviderError("Sarvam finished processing but the dubbed video export was not ready.")
+
+            dubbed_video = await client.download_export(video_url)
+            project.dubbed_storage_key = await get_storage().put(dubbed_video, ".mp4")
+            if subtitle_url:
+                try:
+                    subtitles = await client.download_export(subtitle_url)
+                    project.subtitle_storage_key = await get_storage().put(subtitles, ".srt")
+                except DubbingProviderError:
+                    # Video is the required deliverable; subtitles are an optional companion export.
+                    project.subtitle_storage_key = None
+
+            project.status = "completed"
+            project.progress = 100
+            project.current_step = "Ready to download"
+            project.error_message = None
+            await db.commit()
+            return {"status": "completed", "provider_job_id": job_id}
+
+        except (DubbingNotConfigured, DubbingProviderError, StorageError, OSError, TimeoutError, ValueError) as exc:
+            message = str(exc)[:500] or "Video dubbing failed."
+            project.status = "failed"
+            project.error_message = message
+            project.current_step = "Failed"
+            await db.commit()
+            return {"status": "failed", "reason": message}
+
+
+def normalize_target_code(code: str) -> str:
+    from app.services.sarvam_dubbing import normalize_dubbing_language
+
+    return normalize_dubbing_language(code)
+
+
 class WorkerSettings:
-    functions = [run_ocr]
+    functions = [run_ocr, run_video_dubbing]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    max_jobs = 10
-    job_timeout = 300
+    max_jobs = 4
+    job_timeout = 4200
     max_tries = 2
