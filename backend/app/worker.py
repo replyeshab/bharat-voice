@@ -16,6 +16,7 @@ from app.services.sarvam_dubbing import (
     DubbingNotConfigured,
     DubbingProviderError,
     SarvamDubbingClient,
+    normalize_dubbing_language,
 )
 
 
@@ -107,8 +108,8 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             # A provider job may already be billable. Avoid creating a second job on retry.
             return {"status": "provider_job_already_created"}
 
-        client = SarvamDubbingClient()
         try:
+            client = SarvamDubbingClient()
             media = await get_storage().get(project.source_storage_key)
             job_id, upload_url = await client.create_job(
                 source_language=project.source_language,
@@ -160,7 +161,7 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
                     for item in exports:
                         if not isinstance(item, dict):
                             continue
-                        if item.get("target_language") != normalize_target_code(project.target_language):
+                        if item.get("target_language") != normalize_dubbing_language(project.target_language):
                             continue
                         if item.get("status") != "completed" or item.get("is_stale") is True:
                             continue
@@ -195,7 +196,7 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             await db.commit()
             return {"status": "completed", "provider_job_id": job_id}
 
-        except (DubbingNotConfigured, DubbingProviderError, StorageError, OSError, TimeoutError, ValueError) as exc:
+        except Exception as exc:
             message = str(exc)[:500] or "Video dubbing failed."
             project.status = "failed"
             project.error_message = message
@@ -204,15 +205,9 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             return {"status": "failed", "reason": message}
 
 
-def normalize_target_code(code: str) -> str:
-    from app.services.sarvam_dubbing import normalize_dubbing_language
-
-    return normalize_dubbing_language(code)
-
-
 class WorkerSettings:
     functions = [run_ocr, run_video_dubbing]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = 4
-    job_timeout = 4200
+    job_timeout = 4800
     max_tries = 2
