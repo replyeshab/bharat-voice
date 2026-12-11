@@ -5,6 +5,8 @@ let sourceNode = null;
 let workletNode = null;
 let nextPlaybackAt = 0;
 let captureActive = false;
+let streamReady = false;
+let pendingFrames = [];
 
 function report(message, state = "idle") {
   chrome.runtime.sendMessage({
@@ -49,6 +51,8 @@ async function playTranslatedWav(encoded) {
 
 async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   captureActive = false;
+  streamReady = false;
+  pendingFrames = [];
   if (audioSocket && audioSocket.readyState === WebSocket.OPEN) {
     try { audioSocket.send(JSON.stringify({ type: "stop" })); } catch {}
   }
@@ -108,6 +112,9 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
     sourceNode.connect(workletNode);
     workletNode.connect(audioContext.destination);
     await audioContext.resume();
+    captureActive = true;
+    streamReady = false;
+    pendingFrames = [];
 
     const socketUrl = backendUrl.replace(/\/+$/, "") + "/api/v1/ai/live-translation";
     audioSocket = new WebSocket(socketUrl, ["bv-live-v1", "bv-token." + token]);
@@ -134,7 +141,10 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
       if (message.type === "ready") {
-        captureActive = true;
+        streamReady = true;
+        while (pendingFrames.length && audioSocket && audioSocket.readyState === WebSocket.OPEN) {
+          audioSocket.send(pendingFrames.shift());
+        }
         report(message.message || "Live translation is active.", "active");
       } else if (message.type === "transcript.partial") {
         reportTranscript("Listening: " + (message.text || ""));
@@ -160,11 +170,20 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
 
     workletNode.port.onmessage = (event) => {
       if (!captureActive || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
-      if (audioSocket.bufferedAmount > 1_000_000) {
-        void stopCapture("Network backpressure became too high. Translation stopped to avoid silently dropping audio.");
+      const frame = event.data.buffer;
+      if (!streamReady) {
+        if (pendingFrames.length >= 25) {
+          void stopCapture("The translation server did not become ready in time. Original audio has been restored.", "error");
+          return;
+        }
+        pendingFrames.push(frame);
         return;
       }
-      audioSocket.send(event.data.buffer);
+      if (audioSocket.bufferedAmount > 1_000_000) {
+        void stopCapture("Network backpressure became too high. Translation stopped to avoid silently dropping audio.", "error");
+        return;
+      }
+      audioSocket.send(frame);
     };
   } catch (error) {
     await stopCapture(error instanceof Error ? error.message : "Could not start tab audio capture.", "error");
