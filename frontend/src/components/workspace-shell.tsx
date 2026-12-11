@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AudioLines, BookOpenText, CircleHelp, Clock3, FileScan, Globe2, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, Search, Settings2, Sun, X } from "lucide-react";
+import { AudioLines, BookOpenText, CircleHelp, Clock3, FileScan, Globe2, GraduationCap, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, Search, Settings2, Sun, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
 
 const links = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/learn", label: "Learning Studio", icon: GraduationCap },
   { href: "/scan", label: "Scan a newspaper", icon: FileScan },
   { href: "/reader", label: "Translation reader", icon: BookOpenText },
   { href: "/qa", label: "Ask a newspaper", icon: MessageCircle },
@@ -35,7 +36,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   return <div className="workspace-root">
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
     <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
-      <Link href="/dashboard" className="brand-lockup"><span className="brand-symbol"><AudioLines size={21} strokeWidth={2.3} /></span><span><strong>bharat voice</strong><small>NEWS, IN YOUR LANGUAGE</small></span></Link>
+      <Link href="/dashboard" className="brand-lockup"><span className="brand-symbol"><AudioLines size={21} strokeWidth={2.3} /></span><span><strong>bharat voice</strong><small>LEARN IN YOUR LANGUAGE</small></span></Link>
       <div className="sidebar-section"><span className="sidebar-label">WORKSPACE</span><nav aria-label="Main navigation">{links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`nav-link ${pathname === href || (href === "/reader" && pathname.startsWith("/reader")) ? "nav-active" : ""}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{href === "/scan" && <span className="nav-shortcut">⌘ K</span>}</Link>)}</nav></div>
       <div className="sidebar-bottom"><div className="sidebar-note"><div className="note-icon"><Globe2 size={17} /></div><strong>Every language belongs.</strong><p>We’re growing support for voices that technology has left behind.</p><Link href="/languages">Explore languages <span>↗</span></Link></div><Link href="/settings" className={`nav-link ${pathname === "/settings" ? "nav-active" : ""}`}><Settings2 size={18} /><span>Settings</span></Link><div className="user-card"><div className="avatar">{user.full_name.slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{user.full_name}</strong><small>{user.email}</small></div><button title="Sign out" aria-label="Sign out" className="icon-button subtle" onClick={() => void signOut()}><LogOut size={16} /></button></div></div>
     </aside>

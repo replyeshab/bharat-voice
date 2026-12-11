@@ -34,6 +34,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     documents: Mapped[list["Document"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
     translations: Mapped[list["Translation"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+    video_dubbing_projects: Mapped[list["VideoDubbingProject"]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
     password_reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -107,3 +110,33 @@ class PasswordResetToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     user: Mapped[User] = relationship(back_populates="password_reset_tokens")
+
+
+class VideoDubbingProject(Base):
+    __tablename__ = "video_dubbing_projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_storage_key: Mapped[str] = mapped_column(String(512), unique=True, nullable=False)
+    dubbed_storage_key: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
+    subtitle_storage_key: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_language: Mapped[str] = mapped_column(String(12), nullable=False)
+    target_language: Mapped[str] = mapped_column(String(12), nullable=False)
+    provider_job_id: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True, nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    current_step: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    owner: Mapped[User] = relationship(back_populates="video_dubbing_projects")

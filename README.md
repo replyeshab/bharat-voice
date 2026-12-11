@@ -1,11 +1,43 @@
 # Bharat Voice
 
-**News, in your language.** BharatVoice is an AI-powered multilingual news-accessibility platform that turns newspaper images, PDFs and text in the world around us into searchable, editable content, translated stories, clear summaries and speech. Readers can ask questions grounded in a selected newspaper and speak in one language while receiving an answer in another, where the configured language services support that pair.
+**Knowledge, in your language.** BharatVoice is a multilingual accessibility platform. Its existing newspaper workflow turns newspaper images, PDFs and text into searchable, translated content, summaries and speech. The Learning Studio extends the same OCR, multilingual AI and source-grounded question-answering foundations to educational documents, structured study summaries and interactive learning.
 
 ## Live demo
 
 **[Open the BharatVoice live demo](https://bharat-voice-sigma.vercel.app/)**
 
+## Learning Studio prototype
+
+The `feature/bharatvoice-learning-prototype` branch adds an education-focused Learning Studio alongside the existing newspaper-accessibility workflows.
+
+- Upload an educational PDF or scanned notes using the existing consent-gated OCR pipeline.
+- Translate the extracted document text into a selected supported language.
+- Generate **Quick Revision**, **Detailed Concept Summary**, or **Exam-Oriented Summary** in the learner's selected response language.
+- Ask questions about up to five selected documents and continue with contextual follow-ups.
+- Answers are grounded in retrieved OCR passages, include page references, and pass through the existing claim-to-citation verification step.
+- Learning Q&A reuses the page-aware lexical BM25 retrieval; this first prototype does not claim vector/embedding retrieval.
+- Educational summaries process up to 72,000 OCR characters per document. Document upload supports PDF and image inputs, up to 15 MB and 30 PDF pages, subject to the configured OCR provider.
+- Summary and Q&A response languages currently include English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi.
+
+### Uploaded video dubbing
+
+- Upload an educational video (MP4, MOV, MKV, WebM, AVI, FLV or WMV) up to 100 MB.
+- Choose a supported source and target language; the provider produces a dubbed MP4 and an optional SRT subtitle export.
+- Video processing runs asynchronously through ARQ and stores source and result files in the configured private storage backend.
+- Sarvam Dubbing supports English, Assamese, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu as source/target languages.
+- Dubbing uses a paid third-party provider. The interface requires cost acknowledgement before a job is queued; actual pricing depends on the user's provider plan.
+
+**Not yet implemented:** educational video summaries, video-grounded Q&A with timestamp references, and live playback translation. Uploaded-video dubbing is implemented separately; it should not be described as live playback translation.
+
+### Configuration and deployment
+
+- Configure the Sarvam chat model for educational summaries, document translation and Q&A.
+- Configure Google Cloud Vision or Bodhan IndicOCR for new document uploads.
+- Configure `SARVAM_API_KEY` for translation, chat and video dubbing.
+- Run the API service and a dedicated ARQ background worker. For a Render Background Worker, use Docker context `backend`, Dockerfile `worker.Dockerfile`, and the same database, Redis, storage and Sarvam environment variables as the API service.
+- Configure S3-compatible private storage when the API and worker run as separate instances. Local disk is not shared between separate containers and may be ephemeral.
+
+Provider requests can incur third-party charges. The availability of a capability depends on valid credentials, provider quotas, network access and a running worker; code present in this branch does not mean the existing public deployment already has these services configured.
 - Username:abc@gmail.com
 - Password:abcde@123456
 

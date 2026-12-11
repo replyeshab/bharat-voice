@@ -6,7 +6,14 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.models.base import Base
-from app.models.entities import Document, Job, PasswordResetToken, Translation, User  # noqa: F401
+from app.models.entities import (  # noqa: F401
+    Document,
+    Job,
+    PasswordResetToken,
+    Translation,
+    User,
+    VideoDubbingProject,
+)
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
