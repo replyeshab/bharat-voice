@@ -113,7 +113,7 @@ function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
 }
 
 function renderStudyNotes(markdown: string): ReactNode[] {
-  const lines = markdown.split("\\n");
+  const lines = markdown.split("\n");
   const rendered: ReactNode[] = [];
   let index = 0;
 
@@ -125,7 +125,7 @@ function renderStudyNotes(markdown: string): ReactNode[] {
       continue;
     }
 
-    const heading = line.match(/^(#{1,4})\\s+(.+)$/);
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
     if (heading) {
       const level = heading[1].length;
       const content = renderInlineMarkdown(heading[2], "h-" + index);
@@ -135,16 +135,16 @@ function renderStudyNotes(markdown: string): ReactNode[] {
       continue;
     }
 
-    const bullet = line.match(/^[-*]\\s+(.+)$/);
-    const ordered = line.match(/^\\d+[.)]\\s+(.+)$/);
+    const bullet = line.match(/^[-*]\s+(.+)$/);
+    const ordered = line.match(/^\d+[.)]\s+(.+)$/);
     if (bullet || ordered) {
       const orderedList = Boolean(ordered);
       const items: string[] = [];
       while (index < lines.length) {
         const current = lines[index].trim();
         const match = orderedList
-          ? current.match(/^\\d+[.)]\\s+(.+)$/)
-          : current.match(/^[-*]\\s+(.+)$/);
+          ? current.match(/^\d+[.)]\s+(.+)$/)
+          : current.match(/^[-*]\s+(.+)$/);
         if (!match) break;
         items.push(match[1]);
         index += 1;
@@ -160,7 +160,7 @@ function renderStudyNotes(markdown: string): ReactNode[] {
 
     const paragraph: string[] = [line];
     index += 1;
-    while (index < lines.length && lines[index].trim() && !/^(#{1,4})\\s+/.test(lines[index].trim()) && !/^[-*]\\s+/.test(lines[index].trim()) && !/^\\d+[.)]\\s+/.test(lines[index].trim())) {
+    while (index < lines.length && lines[index].trim() && !/^(#{1,4})\s+/.test(lines[index].trim()) && !/^[-*]\s+/.test(lines[index].trim()) && !/^\d+[.)]\s+/.test(lines[index].trim())) {
       paragraph.push(lines[index].trim());
       index += 1;
     }
