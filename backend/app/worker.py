@@ -12,12 +12,7 @@ from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingPro
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.google_vision import GoogleVisionClient
 from app.services.storage import StorageError, get_storage
-from app.services.sarvam_dubbing import (
-    DubbingNotConfigured,
-    DubbingProviderError,
-    SarvamDubbingClient,
-    normalize_dubbing_language,
-)
+from app.services.sarvam_dubbing import SarvamDubbingClient, normalize_dubbing_language
 
 
 async def run_ocr(ctx, document_id: str, user_id: str):
@@ -208,6 +203,6 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
 class WorkerSettings:
     functions = [run_ocr, run_video_dubbing]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    max_jobs = 4
+    max_jobs = 1
     job_timeout = 4800
     max_tries = 2
