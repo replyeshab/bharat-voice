@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    create_browser_extension_token,
+    hash_password,
+    verify_password,
+)
 from app.core.dependencies import get_current_user
 from app.models.entities import Document, PasswordResetToken, User
 from app.schemas.auth import (
@@ -231,6 +236,16 @@ async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depen
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(response: Response):
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=settings.app_env == "production", samesite="lax")
+
+
+@router.post("/extension-token")
+async def create_extension_token(user: User = Depends(get_current_user)):
+    """Issue a five-minute token scoped only to the browser live-translation WebSocket."""
+    return {
+        "token": create_browser_extension_token(str(user.id)),
+        "expires_in": 300,
+        "scope": "live-translation",
+    }
 
 
 @router.get("/me", response_model=UserResponse)
