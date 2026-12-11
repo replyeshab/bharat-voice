@@ -156,7 +156,7 @@ class SarvamDubbingClient:
             raise DubbingProviderError("The video could not be uploaded to Sarvam storage.") from exc
 
     async def start_job(self, job_id: str) -> dict[str, Any]:
-        return await self._request("POST", f"/jobs/{job_id}/start", json_body={})
+        return await self._request("POST", f"/jobs/{job_id}/start")
 
     async def get_live_status(self, job_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/jobs/{job_id}/live-status", timeout=45.0)
