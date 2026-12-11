@@ -729,9 +729,8 @@ async def news_chat(
         )
     )
     messages = [
-        {
-            "role": "system",
-            "content": system_prompt,
+        {"role": "system", "content": system_prompt},
+        *history,
         {
             "role": "user",
             "content": (
@@ -766,7 +765,7 @@ async def news_chat(
     ).strip()
     if not cited_ids:
         return NewsChatResponse(
-            answer=CHAT_ABSTENTIONS[response_language],
+            answer=_chat_abstention(response_language, learning_mode),
             sources=[],
             model=settings.sarvam_conversation_model,
             grounded=True,
@@ -843,7 +842,7 @@ async def news_chat(
 
     if not verified_sentences:
         return NewsChatResponse(
-            answer=CHAT_ABSTENTIONS[response_language],
+            answer=_chat_abstention(response_language, learning_mode),
             sources=[],
             model="BharatVoice claim verification",
             grounded=True,
