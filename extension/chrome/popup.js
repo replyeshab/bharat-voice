@@ -9,6 +9,7 @@ const stopButton = document.getElementById("stop");
 const statusElement = document.getElementById("status");
 const titleElement = document.getElementById("tab-title");
 const transcriptElement = document.getElementById("transcript");
+let activeTabId = null;
 
 function setStatus(message, state = "idle") {
   statusElement.textContent = message;
@@ -32,6 +33,7 @@ async function restoreSettings() {
 
 async function showActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  activeTabId = tab?.id ?? null;
   titleElement.textContent = tab?.title || "Current video tab";
   if (!tab?.id || !tab.url || !/^https?:/i.test(tab.url)) {
     startButton.disabled = true;
@@ -54,11 +56,10 @@ async function requestBackendPermission(backendUrl) {
     throw new Error("Use HTTPS for non-local backend servers.");
   }
   const origin = parsed.origin + "/*";
-  const hasPermission = await chrome.permissions.contains({ origins: [origin] });
-  if (!hasPermission) {
-    const granted = await chrome.permissions.request({ origins: [origin] });
-    if (!granted) throw new Error("Permission to connect to the BharatVoice server was not granted.");
-  }
+  // Call request synchronously from the click handler to retain user activation.
+  const permissionPromise = chrome.permissions.request({ origins: [origin] });
+  const granted = await permissionPromise;
+  if (!granted) throw new Error("Permission to connect to the BharatVoice server was not granted.");
   return parsed.origin.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
 }
 
@@ -71,25 +72,24 @@ startButton.addEventListener("click", async () => {
     if (!token) throw new Error("Generate a temporary browser-extension token in BharatVoice Settings and paste it here.");
     if (!consentInput.checked) throw new Error("Please consent to sending this tab's audio for live processing.");
 
-    const wsOrigin = await requestBackendPermission(backendUrl);
-    const tab = await showActiveTab();
-    if (!tab?.id) throw new Error("Could not identify the active tab.");
+    if (!activeTabId) throw new Error("Could not identify the active tab.");
+    // Start both permission-sensitive requests before yielding to the event loop.
+    const capturePromise = chrome.tabCapture.getMediaStreamId({ targetTabId: activeTabId });
+    const backendPermissionPromise = requestBackendPermission(backendUrl);
 
+    const [streamId, wsOrigin] = await Promise.all([capturePromise, backendPermissionPromise]);
     await chrome.storage.local.set({
       backendUrl,
       targetLanguage: targetSelect.value,
     });
     await chrome.storage.session.set({ extensionToken: token });
-
-    // This call happens directly in response to the user's click.
-    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     const response = await chrome.runtime.sendMessage({
       type: "START_LIVE_TRANSLATION",
       streamId,
       backendUrl: wsOrigin,
       token,
       targetLanguage: targetSelect.value,
-      tabId: tab.id,
+      tabId: activeTabId,
     });
     if (!response?.ok) throw new Error(response?.error || "Could not start the live translation session.");
     await chrome.storage.session.set({ liveActive: true });
