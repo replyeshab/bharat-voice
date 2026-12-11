@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text as sql_text
 
-from app.api import ai, auth, documents, languages
+from app.api import ai, auth, documents, languages, live_translation
 from app.core.config import settings
 from app.core.database import engine
 from app.models import entities  # noqa: F401
@@ -140,4 +140,5 @@ async def ready():
 app.include_router(auth.router, prefix=settings.api_v1_prefix)
 app.include_router(documents.router, prefix=settings.api_v1_prefix)
 app.include_router(ai.router, prefix=settings.api_v1_prefix)
+app.include_router(live_translation.router, prefix=settings.api_v1_prefix)
 app.include_router(languages.router, prefix=settings.api_v1_prefix)
