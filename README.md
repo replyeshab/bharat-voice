@@ -43,6 +43,21 @@ Provider requests can incur third-party charges. The availability of a capabilit
 
 Use the deployed app to explore the workspace, scan a newspaper, review extracted stories and advertisements, translate supported content, try voice features and ask questions about a completed upload. Some actions depend on the backend being online and on provider keys, account quotas and third-party service availability; a feature in the codebase is not a guarantee that every provider is configured or available on every deployment.
 
+## Chrome live translation extension (experimental)
+
+The `feature/chrome-live-translation-extension` branch adds an experimental Chrome Manifest V3 extension for translating speech from a user-selected browser tab while the video continues to play.
+
+- Captures the active tab only after the user starts the session.
+- Streams mono 16 kHz PCM audio through the authenticated BharatVoice WebSocket relay.
+- Uses Sarvam Saaras v4 real-time transcription, translation, and Bulbul speech synthesis.
+- Mutes the original captured speech and plays translated speech through the browser audio output.
+- Keeps the capture session alive after the extension popup closes; stopping the session restores original tab audio.
+- Uses a five-minute extension-scoped token. The Sarvam API key remains server-side.
+
+This is a developer prototype, not a Chrome Web Store release. It currently targets Chrome/Chromium 116+ and supported tab media. Some DRM-protected sites may block or limit audio capture. It does not yet provide timestamp-accurate synchronization, video note summaries, or a Firefox/Safari implementation.
+
+Setup and limitations: [extension/chrome/README.md](extension/chrome/README.md) and [browser live translation architecture](docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
+
 ## How it works
 
 1. Upload a newspaper, poster, signboard or photo.

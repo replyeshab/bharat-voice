@@ -33,5 +33,21 @@ def create_access_token(subject: str) -> str:
     )
 
 
+def create_browser_extension_token(subject: str, ttl_seconds: int = 300) -> str:
+    """Create a short-lived token scoped exclusively to the browser live-translation socket."""
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "sub": subject,
+            "exp": now + timedelta(seconds=ttl_seconds),
+            "iat": now.timestamp(),
+            "token_type": "browser_extension",
+            "scope": "live-translation",
+        },
+        settings.secret_key,
+        algorithm=ALGORITHM,
+    )
+
+
 def decode_access_token(token: str) -> dict:
     return jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
