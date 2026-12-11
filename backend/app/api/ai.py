@@ -90,6 +90,8 @@ def _video_dubbing_payload(project: VideoDubbingProject) -> dict:
         "created_at": project.created_at.isoformat(),
         "download_url": f"/api/v1/ai/video-dubbing/{project_id}/download"
         if project.dubbed_storage_key else None,
+        "preview_url": f"/api/v1/ai/video-dubbing/{project_id}/preview"
+        if project.dubbed_storage_key else None,
         "subtitle_url": f"/api/v1/ai/video-dubbing/{project_id}/subtitles"
         if project.subtitle_storage_key else None,
     }
@@ -621,6 +623,33 @@ async def download_dubbed_video(
         content=content,
         media_type="video/mp4",
         headers={"Content-Disposition": f'attachment; filename="{safe_name or "bharatvoice-dub"}.mp4"'},
+    )
+
+
+@router.get("/video-dubbing/{project_id}/preview")
+async def preview_dubbed_video(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await db.scalar(
+        select(VideoDubbingProject).where(
+            VideoDubbingProject.id == project_id,
+            VideoDubbingProject.user_id == user.id,
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Video dubbing project not found.")
+    if not project.dubbed_storage_key:
+        raise HTTPException(409, "The dubbed video is not ready yet.")
+    try:
+        content = await get_storage().get(project.dubbed_storage_key)
+    except StorageError as exc:
+        raise HTTPException(404, "The dubbed video is no longer available.") from exc
+    return Response(
+        content=content,
+        media_type="video/mp4",
+        headers={"Content-Disposition": "inline"},
     )
 
 
