@@ -12,7 +12,11 @@ from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingPro
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.google_vision import GoogleVisionClient
 from app.services.storage import StorageError, get_storage
-from app.services.sarvam_dubbing import SarvamDubbingClient, normalize_dubbing_language
+from app.services.sarvam_dubbing import (
+    DubbingProviderError,
+    SarvamDubbingClient,
+    normalize_dubbing_language,
+)
 
 
 async def run_ocr(ctx, document_id: str, user_id: str):
