@@ -111,20 +111,17 @@ export function LearningWorkspace() {
   }, []);
 
   function toggleDocument(id: string, checked: boolean) {
+    if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
+      setError("Choose up to five learning documents in one Q&A session.");
+      return;
+    }
     setError("");
     setNotice("");
     setSummary(null);
     setMessages([]);
-    setSelectedIds((current) => {
-      if (checked) {
-        if (current.length >= 5) {
-          setError("Choose up to five learning documents in one Q&A session.");
-          return current;
-        }
-        return current.includes(id) ? current : [...current, id];
-      }
-      return current.filter((value) => value !== id);
-    });
+    setSelectedIds((current) => checked
+      ? current.includes(id) ? current : [...current, id]
+      : current.filter((value) => value !== id));
   }
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
