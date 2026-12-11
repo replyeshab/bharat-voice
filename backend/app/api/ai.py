@@ -3,6 +3,8 @@ import re
 from typing import Literal
 from uuid import UUID
 
+from arq import create_pool
+from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -12,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.models.entities import Document, Translation, User
+from app.models.entities import Document, Translation, User, VideoDubbingProject
 from app.schemas.documents import (
     SummarizeRequest,
     SummarizeResponse,
@@ -54,8 +56,44 @@ from app.services.education_summarizer import (
     summarize_educational_content,
 )
 from app.services.summarizer import extractive_summary
+from app.services.storage import StorageError, get_storage
+from app.services.sarvam_dubbing import (
+    DUBBING_LANGUAGE_CODES,
+    DubbingNotConfigured,
+    normalize_dubbing_language,
+)
 
 router = APIRouter(prefix="/ai", tags=["language services"])
+VIDEO_DUBBING_MAX_BYTES = 100 * 1024 * 1024
+VIDEO_DUBBING_MIME_TYPES = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+    ".flv": "video/x-flv",
+    ".wmv": "video/x-ms-wmv",
+}
+
+
+def _video_dubbing_payload(project: VideoDubbingProject) -> dict:
+    project_id = str(project.id)
+    return {
+        "id": project_id,
+        "original_filename": project.original_filename,
+        "source_language": project.source_language,
+        "target_language": project.target_language,
+        "status": project.status,
+        "progress": project.progress,
+        "current_step": project.current_step,
+        "error_message": project.error_message,
+        "created_at": project.created_at.isoformat(),
+        "download_url": f"/api/v1/ai/video-dubbing/{project_id}/download"
+        if project.dubbed_storage_key else None,
+        "subtitle_url": f"/api/v1/ai/video-dubbing/{project_id}/subtitles"
+        if project.subtitle_storage_key else None,
+    }
+
 
 
 CHAT_RESPONSE_LANGUAGES = {
@@ -462,6 +500,155 @@ async def education_summary(
         "source_language": document.source_language,
         "characters_processed": len(source_text),
     }
+
+
+@router.post("/video-dubbing")
+async def create_video_dubbing(
+    file: UploadFile = File(...),
+    source_language: str = Form(default="en"),
+    target_language: str = Form(...),
+    cost_consent: bool = Form(default=False),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Queue an authenticated video-dubbing job; processing runs in the ARQ worker."""
+    if not cost_consent:
+        raise HTTPException(400, "Confirm that you understand third-party dubbing charges may apply.")
+    if not settings.sarvam_ready:
+        raise HTTPException(503, "SARVAM_API_KEY is required for video dubbing.")
+
+    filename = (file.filename or "learning-video").strip()
+    suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    extension = f".{suffix}"
+    content_type = VIDEO_DUBBING_MIME_TYPES.get(extension)
+    if not content_type:
+        raise HTTPException(415, "Upload a supported video file: MP4, MOV, MKV, WebM, AVI, FLV or WMV.")
+
+    try:
+        source_code = normalize_dubbing_language(source_language, allow_auto=True)
+        target_code = normalize_dubbing_language(target_language)
+        if source_code == target_code:
+            raise ValueError("Choose a target language different from the video source language.")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    data = await file.read(VIDEO_DUBBING_MAX_BYTES + 1)
+    if not data:
+        raise HTTPException(422, "The selected video is empty.")
+    if len(data) > VIDEO_DUBBING_MAX_BYTES:
+        raise HTTPException(413, "This prototype accepts video files up to 100 MB.")
+
+    try:
+        storage_key = await get_storage().put(data, extension)
+    except StorageError as exc:
+        raise HTTPException(503, "Private video storage is not available.") from exc
+
+    project = VideoDubbingProject(
+        user_id=user.id,
+        original_filename=filename[:255],
+        source_storage_key=storage_key,
+        content_type=content_type,
+        size_bytes=len(data),
+        source_language=source_code,
+        target_language=target_code,
+        status="queued",
+        progress=0,
+        current_step="Waiting for a worker",
+    )
+    db.add(project)
+    try:
+        await db.commit()
+        await db.refresh(project)
+    except Exception:
+        await get_storage().delete(storage_key)
+        raise
+
+    try:
+        redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        try:
+            await redis.enqueue_job("run_video_dubbing", str(project.id), str(user.id))
+        finally:
+            await redis.aclose()
+    except Exception as exc:
+        project.status = "failed"
+        project.error_message = "The background worker queue is unavailable. Please try again later."
+        project.current_step = "Queue unavailable"
+        await db.commit()
+        raise HTTPException(503, project.error_message) from exc
+
+    return _video_dubbing_payload(project)
+
+
+@router.get("/video-dubbing/{project_id}")
+async def get_video_dubbing(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await db.scalar(
+        select(VideoDubbingProject).where(
+            VideoDubbingProject.id == project_id,
+            VideoDubbingProject.user_id == user.id,
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Video dubbing project not found.")
+    return _video_dubbing_payload(project)
+
+
+@router.get("/video-dubbing/{project_id}/download")
+async def download_dubbed_video(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await db.scalar(
+        select(VideoDubbingProject).where(
+            VideoDubbingProject.id == project_id,
+            VideoDubbingProject.user_id == user.id,
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Video dubbing project not found.")
+    if not project.dubbed_storage_key:
+        raise HTTPException(409, "The dubbed video is not ready yet.")
+    try:
+        content = await get_storage().get(project.dubbed_storage_key)
+    except StorageError as exc:
+        raise HTTPException(404, "The dubbed video is no longer available.") from exc
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", project.original_filename.rsplit(".", 1)[0])[:120]
+    return Response(
+        content=content,
+        media_type="video/mp4",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name or "bharatvoice-dub"}.mp4"'},
+    )
+
+
+@router.get("/video-dubbing/{project_id}/subtitles")
+async def download_dubbing_subtitles(
+    project_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    project = await db.scalar(
+        select(VideoDubbingProject).where(
+            VideoDubbingProject.id == project_id,
+            VideoDubbingProject.user_id == user.id,
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Video dubbing project not found.")
+    if not project.subtitle_storage_key:
+        raise HTTPException(404, "Subtitles are not available for this video.")
+    try:
+        content = await get_storage().get(project.subtitle_storage_key)
+    except StorageError as exc:
+        raise HTTPException(404, "The subtitle file is no longer available.") from exc
+    return Response(
+        content=content,
+        media_type="application/x-subrip",
+        headers={"Content-Disposition": 'attachment; filename="bharatvoice-subtitles.srt"'},
+    )
 
 
 @router.post("/extract-news")
