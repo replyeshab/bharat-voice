@@ -112,6 +112,15 @@ function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
   });
 }
 
+function parseMarkdownTableRow(line: string): string[] {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
+function isMarkdownTableSeparator(line: string): boolean {
+  const cells = parseMarkdownTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
 function renderStudyNotes(markdown: string): ReactNode[] {
   const lines = markdown.split("\n");
   const rendered: ReactNode[] = [];
@@ -122,6 +131,33 @@ function renderStudyNotes(markdown: string): ReactNode[] {
     const line = raw.trim();
     if (!line) {
       index += 1;
+      continue;
+    }
+
+    if (line.includes("|") && index + 1 < lines.length && isMarkdownTableSeparator(lines[index + 1].trim())) {
+      const headers = parseMarkdownTableRow(line);
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && lines[index].trim().includes("|")) {
+        rows.push(parseMarkdownTableRow(lines[index]));
+        index += 1;
+      }
+      rendered.push(
+        <div key={"table-" + index} className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+            <thead className="bg-slate-100">
+              <tr>{headers.map((cell, cellIndex) => <th key={cellIndex} className="border-b border-slate-200 px-3 py-2 font-semibold text-slate-800">{renderInlineMarkdown(cell, "th-" + index + "-" + cellIndex)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className="odd:bg-white even:bg-slate-50">
+                  {headers.map((_, cellIndex) => <td key={cellIndex} className="border-b border-slate-100 px-3 py-2 align-top leading-5 text-slate-700">{renderInlineMarkdown(row[cellIndex] ?? "", "td-" + index + "-" + rowIndex + "-" + cellIndex)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
       continue;
     }
 
