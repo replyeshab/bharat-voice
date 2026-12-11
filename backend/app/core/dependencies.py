@@ -24,6 +24,8 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     try:
         payload = decode_access_token(token)
+        if payload.get("token_type", "session") != "session":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This token is not a web session")
         user_id = UUID(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
