@@ -47,7 +47,7 @@ async function playTranslatedWav(encoded) {
   }
 }
 
-async function stopCapture(reason = "Translation stopped.") {
+async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   captureActive = false;
   if (audioSocket && audioSocket.readyState === WebSocket.OPEN) {
     try { audioSocket.send(JSON.stringify({ type: "stop" })); } catch {}
@@ -74,11 +74,11 @@ async function stopCapture(reason = "Translation stopped.") {
     audioContext = null;
   }
   nextPlaybackAt = 0;
-  report(reason, "stopped");
+  report(reason, state);
 }
 
 async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
-  await stopCapture("Restarting the audio engine.");
+  await stopCapture("Restarting the audio engine.", "idle");
   report("Connecting to the selected video tab…");
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -167,7 +167,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
       audioSocket.send(event.data.buffer);
     };
   } catch (error) {
-    await stopCapture(error instanceof Error ? error.message : "Could not start tab audio capture.");
+    await stopCapture(error instanceof Error ? error.message : "Could not start tab audio capture.", "error");
     throw error;
   }
 }
