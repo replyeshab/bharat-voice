@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, ApiError, type DocumentRecord } from "@/lib/api";
 
 type ChatSource = {
@@ -89,7 +89,7 @@ export function LearningWorkspace() {
     [documents],
   );
 
-  async function loadDocuments() {
+  const loadDocuments = useCallback(async () => {
     setLoading(true);
     try {
       const rows = await api<DocumentRecord[]>("/documents?limit=100");
@@ -104,11 +104,11 @@ export function LearningWorkspace() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     void loadDocuments();
-  }, []);
+  }, [loadDocuments]);
 
   function toggleDocument(id: string, checked: boolean) {
     if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
