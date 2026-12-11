@@ -13,6 +13,7 @@ The `feature/bharatvoice-learning-prototype` branch adds an education-focused Le
 - Upload an educational PDF or scanned notes using the existing consent-gated OCR pipeline.
 - Translate the extracted document text into a selected supported language.
 - Generate **Quick Revision**, **Detailed Concept Summary**, or **Exam-Oriented Summary** in the learner's selected response language.
+- Structured note extraction retains page provenance, definitions, formula expressions and conditions, processes, worked examples, tables, and extraction uncertainties. See [the study-notes pipeline and evaluation plan](docs/STRUCTURED_STUDY_NOTES.md).
 - Ask questions about up to five selected documents and continue with contextual follow-ups.
 - Answers are grounded in retrieved OCR passages, include page references, and pass through the existing claim-to-citation verification step.
 - Learning Q&A reuses the page-aware lexical BM25 retrieval; this first prototype does not claim vector/embedding retrieval.

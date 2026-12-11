@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type DocumentRecord } from "@/lib/api";
 
 type ChatSource = {
@@ -99,6 +99,112 @@ const followUps = [
   "Give me a worked example.",
   "Break the explanation down step by step.",
 ];
+
+function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
+  return value.split(/(\*\*[^*]+\*\*|`[^\`]+`)/g).filter(Boolean).map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={keyPrefix + "-b-" + index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code key={keyPrefix + "-c-" + index} className="rounded bg-slate-100 px-1 py-0.5 text-[0.92em]">{part.slice(1, -1)}</code>;
+    }
+    return <span key={keyPrefix + "-t-" + index}>{part}</span>;
+  });
+}
+
+function parseMarkdownTableRow(line: string): string[] {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
+function isMarkdownTableSeparator(line: string): boolean {
+  const cells = parseMarkdownTableRow(line);
+  return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function renderStudyNotes(markdown: string): ReactNode[] {
+  const lines = markdown.split("\n");
+  const rendered: ReactNode[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const raw = lines[index];
+    const line = raw.trim();
+    if (!line) {
+      index += 1;
+      continue;
+    }
+
+    if (line.includes("|") && index + 1 < lines.length && isMarkdownTableSeparator(lines[index + 1].trim())) {
+      const headers = parseMarkdownTableRow(line);
+      index += 2;
+      const rows: string[][] = [];
+      while (index < lines.length && lines[index].trim().includes("|")) {
+        rows.push(parseMarkdownTableRow(lines[index]));
+        index += 1;
+      }
+      rendered.push(
+        <div key={"table-" + index} className="overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full min-w-[420px] border-collapse text-left text-xs">
+            <thead className="bg-slate-100">
+              <tr>{headers.map((cell, cellIndex) => <th key={cellIndex} className="border-b border-slate-200 px-3 py-2 font-semibold text-slate-800">{renderInlineMarkdown(cell, "th-" + index + "-" + cellIndex)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className="odd:bg-white even:bg-slate-50">
+                  {headers.map((_, cellIndex) => <td key={cellIndex} className="border-b border-slate-100 px-3 py-2 align-top leading-5 text-slate-700">{renderInlineMarkdown(row[cellIndex] ?? "", "td-" + index + "-" + rowIndex + "-" + cellIndex)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      const level = heading[1].length;
+      const content = renderInlineMarkdown(heading[2], "h-" + index);
+      if (level <= 2) rendered.push(<h3 key={"h-" + index} className="pt-3 text-base font-semibold text-slate-900">{content}</h3>);
+      else rendered.push(<h4 key={"h-" + index} className="pt-2 text-sm font-semibold text-slate-800">{content}</h4>);
+      index += 1;
+      continue;
+    }
+
+    const bullet = line.match(/^[-*]\s+(.+)$/);
+    const ordered = line.match(/^\d+[.)]\s+(.+)$/);
+    if (bullet || ordered) {
+      const orderedList = Boolean(ordered);
+      const items: string[] = [];
+      while (index < lines.length) {
+        const current = lines[index].trim();
+        const match = orderedList
+          ? current.match(/^\d+[.)]\s+(.+)$/)
+          : current.match(/^[-*]\s+(.+)$/);
+        if (!match) break;
+        items.push(match[1]);
+        index += 1;
+      }
+      const children = items.map((item, itemIndex) => (
+        <li key={"li-" + index + "-" + itemIndex} className="leading-7">{renderInlineMarkdown(item, "li-" + index + "-" + itemIndex)}</li>
+      ));
+      rendered.push(orderedList
+        ? <ol key={"ol-" + index} className="list-decimal space-y-1 pl-6 text-sm text-slate-800">{children}</ol>
+        : <ul key={"ul-" + index} className="list-disc space-y-1 pl-6 text-sm text-slate-800">{children}</ul>);
+      continue;
+    }
+
+    const paragraph: string[] = [line];
+    index += 1;
+    while (index < lines.length && lines[index].trim() && !/^(#{1,4})\s+/.test(lines[index].trim()) && !/^[-*]\s+/.test(lines[index].trim()) && !/^\d+[.)]\s+/.test(lines[index].trim())) {
+      paragraph.push(lines[index].trim());
+      index += 1;
+    }
+    rendered.push(<p key={"p-" + index} className="text-sm leading-7 text-slate-800">{renderInlineMarkdown(paragraph.join(" "), "p-" + index)}</p>);
+  }
+
+  return rendered;
+}
 
 export function LearningWorkspace() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -603,7 +709,7 @@ export function LearningWorkspace() {
                 </div>
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-indigo-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
               </div>
-              <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.summary}</div>
+              <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
               <p className="mt-4 border-t border-indigo-100 pt-3 text-xs text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations against the original material.</p>
             </article>
           )}
