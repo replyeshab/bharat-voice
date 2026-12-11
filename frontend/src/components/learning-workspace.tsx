@@ -45,6 +45,35 @@ type DocumentDetail = {
   detected_language: string | null;
 };
 
+type DubbingProject = {
+  id: string;
+  original_filename: string;
+  source_language: string;
+  target_language: string;
+  status: "queued" | "uploading" | "processing" | "completed" | "failed" | string;
+  progress: number;
+  current_step: string | null;
+  error_message: string | null;
+  download_url: string | null;
+  preview_url: string | null;
+  subtitle_url: string | null;
+};
+
+const dubbingLanguages = [
+  { code: "en", label: "English" },
+  { code: "as", label: "Assamese" },
+  { code: "bn", label: "Bengali" },
+  { code: "gu", label: "Gujarati" },
+  { code: "hi", label: "Hindi" },
+  { code: "kn", label: "Kannada" },
+  { code: "ml", label: "Malayalam" },
+  { code: "mr", label: "Marathi" },
+  { code: "or", label: "Odia" },
+  { code: "pa", label: "Punjabi" },
+  { code: "ta", label: "Tamil" },
+  { code: "te", label: "Telugu" },
+];
+
 const languages = [
   { code: "en", label: "English" },
   { code: "bn", label: "বাংলা · Bengali" },
@@ -77,6 +106,12 @@ export function LearningWorkspace() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoSourceLanguage, setVideoSourceLanguage] = useState("en");
+  const [videoTargetLanguage, setVideoTargetLanguage] = useState("bn");
+  const [dubbingConsent, setDubbingConsent] = useState(false);
+  const [dubbingBusy, setDubbingBusy] = useState(false);
+  const [videoProject, setVideoProject] = useState<DubbingProject | null>(null);
   const [sourceLanguage, setSourceLanguage] = useState("en");
   const [ocrProvider, setOcrProvider] = useState("google_vision");
   const [consent, setConsent] = useState(false);
@@ -120,6 +155,30 @@ export function LearningWorkspace() {
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (!videoProject || !["queued", "uploading", "processing"].includes(videoProject.status)) return;
+    let active = true;
+    let polling = false;
+    const refreshStatus = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const latest = await api<DubbingProject>("/ai/video-dubbing/" + videoProject.id);
+        if (active) setVideoProject(latest);
+      } catch (caught) {
+        if (active) setError(caught instanceof Error ? caught.message : "Could not refresh video dubbing status.");
+      } finally {
+        polling = false;
+      }
+    };
+    void refreshStatus();
+    const timer = window.setInterval(() => void refreshStatus(), 8000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [videoProject?.id, videoProject?.status]);
 
   function toggleDocument(id: string, checked: boolean) {
     if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
@@ -198,6 +257,41 @@ export function LearningWorkspace() {
       setError(caught instanceof Error ? caught.message : "Could not generate the study summary.");
     } finally {
       setSummaryBusy(null);
+    }
+  }
+
+  async function submitVideoDubbing(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!videoFile) {
+      setError("Choose an educational video first.");
+      return;
+    }
+    if (!dubbingConsent) {
+      setError("Confirm that third-party dubbing charges may apply.");
+      return;
+    }
+    setDubbingBusy(true);
+    setError("");
+    setNotice("");
+    setVideoProject(null);
+    try {
+      const form = new FormData();
+      form.append("file", videoFile);
+      form.append("source_language", videoSourceLanguage);
+      form.append("target_language", videoTargetLanguage);
+      form.append("cost_consent", "true");
+      const result = await api<DubbingProject>("/ai/video-dubbing", {
+        method: "POST",
+        body: form,
+      });
+      setVideoProject(result);
+      setVideoFile(null);
+      setDubbingConsent(false);
+      setNotice("Your video has been queued for dubbing. You can leave this page and return to check its status.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The video could not be submitted for dubbing.");
+    } finally {
+      setDubbingBusy(false);
     }
   }
 
@@ -294,6 +388,81 @@ export function LearningWorkspace() {
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
       {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">BharatVoice Live · Video dubbing</p>
+            <h2 className="mt-1 text-xl font-semibold text-slate-900">Translate an educational video</h2>
+            <p className="mt-1 max-w-3xl text-sm text-slate-600">Upload a lecture video and receive a dubbed MP4 with the original visuals and translated speech. Processing runs in the background.</p>
+          </div>
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Paid provider processing</span>
+        </div>
+        <form onSubmit={submitVideoDubbing} className="mt-4 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <div className="space-y-3">
+            <label className="block text-sm font-medium text-slate-700">
+              Educational video
+              <input
+                type="file"
+                accept=".mp4,.mov,.mkv,.webm,.avi,.flv,.wmv,video/*"
+                onChange={(event) => setVideoFile(event.target.files?.[0] ?? null)}
+                className="mt-2 block w-full rounded-lg border border-slate-300 p-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium"
+              />
+            </label>
+            {videoFile && <p className="text-xs text-slate-500">{videoFile.name} · {(videoFile.size / 1024 / 1024).toFixed(1)} MB</p>}
+            <p className="text-xs text-slate-500">Supported formats: MP4, MOV, MKV, WebM, AVI, FLV and WMV. Prototype upload limit: 100 MB. The source must contain audible speech.</p>
+          </div>
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+              <label className="block text-sm font-medium text-slate-700">
+                Source language
+                <select value={videoSourceLanguage} onChange={(event) => setVideoSourceLanguage(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5">
+                  {dubbingLanguages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Dub into
+                <select value={videoTargetLanguage} onChange={(event) => setVideoTargetLanguage(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5">
+                  {dubbingLanguages.filter((language) => language.code !== videoSourceLanguage).map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="flex items-start gap-2 text-xs leading-5 text-slate-600">
+              <input type="checkbox" checked={dubbingConsent} onChange={(event) => setDubbingConsent(event.target.checked)} className="mt-1" />
+              I understand that Sarvam Dubbing is a paid third-party service and charges depend on source duration, target languages, and my provider plan.
+            </label>
+            <button type="submit" disabled={!videoFile || !dubbingConsent || dubbingBusy} className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+              {dubbingBusy ? "Submitting video…" : "Submit video for dubbing"}
+            </button>
+          </div>
+        </form>
+        {videoProject && (
+          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong className="block text-sm text-slate-900">{videoProject.original_filename}</strong>
+                <span className="text-xs text-slate-500">{dubbingLanguages.find((language) => language.code === videoProject.target_language.split("-", 1)[0])?.label ?? videoProject.target_language} dub · {videoProject.status.replace("_", " ")}</span>
+              </div>
+              <span className="text-sm font-semibold tabular-nums text-slate-800">{videoProject.progress}%</span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
+              <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: videoProject.progress + "%" }} />
+            </div>
+            <p className="mt-2 text-xs text-slate-600">{videoProject.current_step || "Waiting for status"}{["queued", "uploading", "processing"].includes(videoProject.status) ? " · Status refreshes automatically" : ""}</p>
+            {videoProject.status === "failed" && videoProject.error_message && <p role="alert" className="mt-2 text-sm text-rose-700">{videoProject.error_message}</p>}
+            {videoProject.status === "completed" && videoProject.preview_url && (
+              <div className="mt-4 space-y-3">
+                <video controls preload="metadata" src={videoProject.preview_url} className="max-h-[420px] w-full rounded-xl bg-black" />
+                <div className="flex flex-wrap gap-3 text-sm font-semibold">
+                  {videoProject.download_url && <a href={videoProject.download_url} download className="text-indigo-700 underline underline-offset-4">Download dubbed video</a>}
+                  {videoProject.subtitle_url && <a href={videoProject.subtitle_url} className="text-indigo-700 underline underline-offset-4">Download subtitles</a>}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <p className="mt-3 text-xs leading-5 text-slate-500">This workflow handles uploaded videos. Live translation of supported video playback is a separate milestone and is not yet available.</p>
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">
         <section className="space-y-6">
