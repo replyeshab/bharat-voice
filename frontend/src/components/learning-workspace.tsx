@@ -200,6 +200,7 @@ export function LearningWorkspace() {
       const result = await api<ChatResult>("/ai/learning-chat", {
         method: "POST",
         body: JSON.stringify({
+          learning_mode: true,
           document_ids: selectedIds,
           question: prompt,
           response_language: responseLanguage,
