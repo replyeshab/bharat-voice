@@ -157,6 +157,12 @@ export function LearningWorkspace() {
   }, [loadDocuments]);
 
   useEffect(() => {
+    if (videoTargetLanguage !== videoSourceLanguage) return;
+    const alternative = dubbingLanguages.find((language) => language.code !== videoSourceLanguage);
+    if (alternative) setVideoTargetLanguage(alternative.code);
+  }, [videoSourceLanguage, videoTargetLanguage]);
+
+  useEffect(() => {
     if (!videoProject || !["queued", "uploading", "processing"].includes(videoProject.status)) return;
     let active = true;
     let polling = false;
@@ -188,6 +194,7 @@ export function LearningWorkspace() {
     setError("");
     setNotice("");
     setSummary(null);
+    setTranslatedDocument(null);
     setMessages([]);
     setSelectedIds((current) => checked
       ? current.includes(id) ? current : [...current, id]
@@ -559,7 +566,12 @@ export function LearningWorkspace() {
             <h2 className="mt-1 text-xl font-semibold text-slate-900">Choose how you want to revise</h2>
             <label className="mt-4 block text-sm font-medium text-slate-700">
               Output language
-              <select value={responseLanguage} onChange={(event) => setResponseLanguage(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5">
+              <select value={responseLanguage} onChange={(event) => {
+                setResponseLanguage(event.target.value);
+                setSummary(null);
+                setTranslatedDocument(null);
+                setMessages([]);
+              }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5">
                 {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
               </select>
             </label>
