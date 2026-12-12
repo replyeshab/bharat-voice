@@ -18,7 +18,7 @@ from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.file_validation import inspect_file
 from app.services.google_vision import GOOGLE_VISION_LANGUAGES
-from app.services.news_assistant import document_page_count
+from app.services.learning_retrieval import document_page_count
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam import LANGUAGE_CODES
 
