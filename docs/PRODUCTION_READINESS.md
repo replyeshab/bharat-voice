@@ -1,0 +1,84 @@
+# BharatVoice production-readiness checklist
+
+This checklist separates merged application code from the runtime, security and quality work an operator must complete. A green CI run is necessary, but it does not certify OCR accuracy, model quality, provider availability or production deployment.
+
+## 1. Runtime topology
+
+Run these as separate services:
+
+- **Next.js frontend** — same-origin API proxy to the FastAPI service.
+- **FastAPI API** — authenticated routes, upload orchestration, summaries, Q&A, translation and live WebSocket.
+- **ARQ worker** — required for document OCR and uploaded-video dubbing.
+- **PostgreSQL** — persistent user, document, job, transcript and video-dubbing state.
+- **Redis** — ARQ queue, request rate limiting and worker heartbeat.
+- **Private object storage** — S3-compatible storage recommended for production; do not rely on an ephemeral container filesystem for user uploads.
+
+The upload API stores the source privately and enqueues OCR. It does not wait for the OCR provider. A running ARQ worker is therefore a hard dependency for document extraction.
+
+## 2. Required deployment configuration
+
+Use the exact environment variable names defined in backend/app/core/config.py and backend/.env.example. At minimum, production must supply:
+
+- APP_ENV=production
+- A unique SECRET_KEY of at least 32 characters.
+- CORS_ORIGINS and ALLOWED_HOSTS restricted to the deployed frontend/API domains.
+- DATABASE_URL for PostgreSQL and REDIS_URL for a private Redis instance.
+- STORAGE_BACKEND=s3 with private bucket, endpoint, region and credentials.
+- SARVAM_API_KEY for summary synthesis, translation, live STT/TTS, Sarvam Vision and video dubbing features used by the product.
+- GOOGLE_CLOUD_VISION_API_KEY and/or BODHAN_API_KEY only when those OCR providers are offered to learners.
+- Email credentials and a verified sender when password-reset email is enabled.
+
+Optional local math/layout recognition requires the optional math-ocr package plus MATH_OCR_ENABLED=true. Keep it disabled until the worker has enough memory, disk and CPU/GPU resources. Do not install large model weights on a small hosted worker without measuring startup time and memory use.
+
+Provider keys must stay on the backend. Never add them to Next.js public variables, browser extension code or client bundles.
+
+## 3. Database and worker rollout
+
+Before deploying this release:
+
+1. Take a database backup and verify that it can be restored.
+2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column and the user-owned video transcript session/segment tables.
+3. Deploy the API and ARQ worker from the same repository revision.
+4. Confirm the worker can connect to the same Redis and database as the API.
+5. Verify GET /health returns liveness and GET /ready returns HTTP 200 with database, Redis and worker checks all true.
+6. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
+7. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
+
+GET /health is a process liveness probe. GET /ready is the readiness probe and intentionally fails when PostgreSQL, Redis or the ARQ worker heartbeat is missing.
+
+## 4. Operational safeguards
+
+- Keep cloud OCR and video dubbing behind explicit user consent; retrying failed OCR asks for fresh consent because it can consume provider credits again.
+- Keep raw video/tab audio out of transcript persistence. The live transcript store saves finalized text, translated text and captured-audio offsets only.
+- Preserve document/session ownership checks on every read, summary, Q&A, export and delete API.
+- Keep worker retries conservative for billable provider calls. Do not automatically resubmit a provider job when its billable status is unknown.
+- Alert on /ready failures, queue growth, OCR failure rate, provider 401/403/429/5xx responses, storage errors, worker restarts and video-dubbing jobs that remain active beyond expected service limits.
+- Monitor provider spend by endpoint and user. Apply account-level quotas and abuse controls before inviting large numbers of users.
+- Configure database backups, object lifecycle policies, storage encryption, retention/deletion policy and incident response contacts.
+- Keep request logs free of auth tokens, transcript content, document OCR text and private object URLs. Use correlation IDs for tracing across API and worker logs.
+- Test restore and deletion behavior, including cascade deletion of video transcript sessions and segments.
+
+## 5. AI quality gates that are still required
+
+The repository includes a benchmark protocol, but no production OCR or learning-quality score is claimed until these tests are run on held-out, human-reviewed material.
+
+- OCR: CER/WER for each supported language, scan quality, columns, handwriting, tables and multi-page PDFs.
+- Mathematics: symbol-sensitive formula exact match, normalized edit distance, matrix dimension/entry accuracy and region IoU.
+- Visual understanding: label recall, relationship accuracy, unsupported-detail rate and human-review recall.
+- Summaries: key-concept coverage, factual consistency, formula/number preservation, important omission rate and unsupported-claim rate.
+- Document/video Q&A: Recall@5, MRR@5, NDCG@5, citation precision and unsupported-claim rate.
+- Translation and speech: native-speaker adequacy/pronunciation reviews by language, technical terminology preservation and noise/accent evaluation.
+- Live video: real-Chrome site compatibility, pause/seek/rate-change behavior, reconnects, segment loss, audio latency and drift. Current captured-audio offsets are not exact video media-clock timestamps.
+
+Every reported quality result must include dataset version, held-out sample count, language, provider/model version, configuration, prompt version, run date and denominators.
+
+## 6. Known product gaps — do not label as production-ready yet
+
+- The document retriever remains BM25 lexical retrieval; dense/hybrid retrieval and reranking need a labelled benchmark before adoption.
+- Formula and figure interpretations are candidates with explicit review status; equation rendering with KaTeX and math-to-speech are not yet implemented.
+- Pix2Text is optional and disabled by default; provider credentials, host resources and local model installation must be validated.
+- Live voice-over remains segment-based. Transcript summaries and Q&A are available, but exact media-clock synchronization and seek-to-citation are not.
+- Cross-session video transcript search, external web search and PPTX/DOCX ingestion are not implemented.
+- No real-world OCR, summary, translation or video-Q&A benchmark has yet been measured.
+
+**Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
