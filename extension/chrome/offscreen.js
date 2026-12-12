@@ -180,20 +180,34 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
   report("Connecting to the selected video tab…");
   try {
     visualConsent = requestedVisualConsent === true;
-    stream = await navigator.mediaDevices.getUserMedia({
+    const audioConstraints = {
       audio: {
         mandatory: {
           chromeMediaSource: "tab",
           chromeMediaSourceId: streamId,
         },
       },
-      video: visualConsent ? {
-        mandatory: {
-          chromeMediaSource: "tab",
-          chromeMediaSourceId: streamId,
-        },
-      } : false,
-    });
+      video: false,
+    };
+    if (visualConsent) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          ...audioConstraints,
+          video: {
+            mandatory: {
+              chromeMediaSource: "tab",
+              chromeMediaSourceId: streamId,
+            },
+          },
+        });
+      } catch {
+        visualConsent = false;
+        report("Visual capture is unavailable for this tab. Continuing with audio-only translation.", "active");
+        stream = await navigator.mediaDevices.getUserMedia(audioConstraints);
+      }
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia(audioConstraints);
+    }
 
     if (visualConsent && stream.getVideoTracks().length) {
       tabVideoElement = document.getElementById("tab-video");
@@ -201,9 +215,11 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
         tabVideoElement.srcObject = new MediaStream(stream.getVideoTracks());
         await tabVideoElement.play().catch(() => {});
       }
+      if (!tabVideoElement) visualConsent = false;
     } else {
       visualConsent = false;
     }
+
 
     try {
       audioContext = new AudioContext({ sampleRate: 16000 });
