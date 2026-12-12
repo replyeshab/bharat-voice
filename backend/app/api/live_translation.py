@@ -97,6 +97,8 @@ def _normalize_video_frame(raw: bytes) -> bytes:
         raise ValueError("The sampled video frame is empty or exceeds the size limit.")
     try:
         with Image.open(io.BytesIO(raw)) as opened:
+            if opened.width <= 0 or opened.height <= 0 or opened.width * opened.height > 12_000_000:
+                raise ValueError("The sampled video frame dimensions exceed the processing limit.")
             image = opened.convert("RGB")
             image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
             output = io.BytesIO()
@@ -358,6 +360,7 @@ async def live_translation(websocket: WebSocket):
 
         async def send_audio_to_provider() -> str:
             visual_frames_received = 0
+            last_visual_frame_at = 0.0
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
@@ -403,6 +406,9 @@ async def live_translation(websocket: WebSocket):
                             continue
                         if visual_frames_received >= MAX_VIDEO_FRAME_COUNT:
                             continue
+                        now_monotonic = asyncio.get_running_loop().time()
+                        if now_monotonic - last_visual_frame_at < 10.0:
+                            continue
                         encoded = control.get("image_base64")
                         video_time_s = _audio_time(control.get("video_time_s"))
                         timeline_epoch = control.get("timeline_epoch")
@@ -426,6 +432,7 @@ async def live_translation(websocket: WebSocket):
                                 "timeline_epoch": timeline_epoch,
                             })
                             visual_frames_received += 1
+                            last_visual_frame_at = now_monotonic
                         except (binascii.Error, ValueError, asyncio.QueueFull):
                             if visual_queue.full():
                                 await send_event({
