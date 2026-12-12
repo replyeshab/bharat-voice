@@ -20,6 +20,7 @@ from app.services.bodhan import (
     BodhanProviderError,
 )
 from app.services.file_validation import inspect_file
+from app.services.sarvam import LANGUAGE_CODES
 from app.services.google_vision import (
     GOOGLE_VISION_LANGUAGES,
     GoogleVisionClient,
@@ -28,6 +29,11 @@ from app.services.google_vision import (
 )
 from app.services.news_assistant import document_page_count
 from app.services.storage import get_storage
+from app.services.sarvam_document_ai import (
+    SarvamDocumentAINotConfigured,
+    SarvamDocumentAIError,
+    SarvamDocumentAIClient,
+)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -72,10 +78,17 @@ async def upload_document(
 
     if ocr_provider == "bodhan_indic_ocr":
         ocr_provider = "bodhan"
-    if ocr_provider not in {"google_vision", "bodhan"}:
-        raise HTTPException(422, "Choose Google Vision or Bodhan IndicOCR.")
+    if ocr_provider not in {"google_vision", "bodhan", "sarvam_document_ai"}:
+        raise HTTPException(422, "Choose Google Vision, Sarvam Document AI or Bodhan IndicOCR.")
 
-    if ocr_provider == "google_vision":
+    if ocr_provider == "sarvam_document_ai":
+        if source_language not in (set(LANGUAGE_CODES) - {"od"}):
+            raise HTTPException(422, "Sarvam Document AI does not list this language in its supported language coverage.")
+        if ocr_mode != "document":
+            raise HTTPException(422, "Sarvam Document AI supports document parsing only. Choose Document OCR.")
+        if not settings.sarvam_ready:
+            raise HTTPException(503, "Sarvam Document AI is not configured. Add SARVAM_API_KEY to the backend environment.")
+    elif ocr_provider == "google_vision":
         if source_language not in GOOGLE_VISION_LANGUAGES:
             raise HTTPException(
                 422,
@@ -176,6 +189,13 @@ async def upload_document(
                     document.content_type,
                     document.source_language,
                 )
+        elif ocr_provider == "sarvam_document_ai":
+            extracted = await SarvamDocumentAIClient().parse_and_enrich(
+                content,
+                document.content_type,
+                filename,
+                document.source_language,
+            )
         else:
             extracted = await BodhanClient().extract_document_text(
                 content,
@@ -188,7 +208,14 @@ async def upload_document(
         document.error_message = None
         job.status = ProcessingStatus.completed
         job.error_message = None
-    except (GoogleVisionNotConfigured, GoogleVisionProviderError, BodhanNotConfigured, BodhanProviderError) as exc:
+    except (
+        GoogleVisionNotConfigured,
+        GoogleVisionProviderError,
+        BodhanNotConfigured,
+        BodhanProviderError,
+        SarvamDocumentAINotConfigured,
+        SarvamDocumentAIError,
+    ) as exc:
         document.status = ProcessingStatus.failed
         document.error_message = str(exc)[:500] or f"{ocr_provider} OCR failed"
         job.status = ProcessingStatus.failed
