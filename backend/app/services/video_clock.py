@@ -81,8 +81,12 @@ def map_audio_offset_to_video_time(
 
     if before and after:
         same_epoch = before["timeline_epoch"] == after["timeline_epoch"]
+        # A target bracketed by samples from different seek epochs is
+        # ambiguous; never use the nearest fallback from either side.
+        if not same_epoch:
+            return None
         gap = after["audio_offset_s"] - before["audio_offset_s"]
-        if same_epoch and 0 < gap <= MAX_INTERPOLATION_GAP_S:
+        if 0 < gap <= MAX_INTERPOLATION_GAP_S:
             ratio = (target - before["audio_offset_s"]) / gap
             mapped = (
                 before["video_time_s"]
