@@ -310,6 +310,7 @@ async def generate_concept_map(
     summary: str,
     *,
     client: SarvamClient | None = None,
+    allow_page_refs: bool = True,
 ) -> dict[str, Any] | None:
     """Create a small, source-bounded concept graph for the study-note UI."""
     if len(summary.strip()) < 120:
@@ -343,7 +344,10 @@ async def generate_concept_map(
         timeout=90.0,
         response_format={"type": "json_object"},
     )
-    cited_pages = {int(match.group(1)) for match in PAGE_CITATION.finditer(summary)}
+    cited_pages = (
+        {int(match.group(1)) for match in PAGE_CITATION.finditer(summary)}
+        if allow_page_refs else set()
+    )
     return normalize_concept_map(raw, cited_pages)
 
 
