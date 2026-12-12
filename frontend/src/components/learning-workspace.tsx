@@ -117,6 +117,11 @@ type VideoTranscriptSegment = {
   audio_end_s: number | null;
   audio_start: string | null;
   audio_end: string | null;
+  video_start_s: number | null;
+  video_end_s: number | null;
+  video_start: string | null;
+  video_end: string | null;
+  video_time_mapping: string | null;
 };
 
 type VideoTranscriptDetail = VideoTranscriptSessionSummary & {
@@ -139,6 +144,9 @@ type VideoSummaryResult = {
     segment_id: string;
     audio_start: string;
     audio_end: string;
+    video_start: string | null;
+    video_end: string | null;
+    video_time_mapping: string | null;
   }>;
   timestamp_note: string;
 };
@@ -150,6 +158,11 @@ type VideoChatSource = {
   audio_end_s: number | null;
   audio_start: string | null;
   audio_end: string | null;
+  video_start_s: number | null;
+  video_end_s: number | null;
+  video_start: string | null;
+  video_end: string | null;
+  video_time_mapping: string | null;
   excerpt: string;
 };
 
@@ -1134,22 +1147,22 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div className="flex items-center justify-between gap-2"><strong className="text-sm text-slate-900">Video study summary</strong><span className="text-[10px] uppercase text-slate-500">{videoSummary.summary_style}</span></div>
                   <div className="mt-3 space-y-3">{renderStudyNotes(videoSummary.summary)}</div>
                   <p className="mt-3 border-t border-slate-200 pt-2 text-[11px] leading-5 text-slate-500">{videoSummary.segments_processed} segments summarized. {videoSummary.timestamp_note}</p>
-                  <details className="mt-3 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Show audio-time references</summary><div className="mt-2 max-h-32 space-y-1 overflow-y-auto">{videoSummary.reference_timestamps.map((reference) => <p key={reference.reference}>[Page {reference.reference}] {reference.audio_start}–{reference.audio_end}</p>)}</div></details>
+                  <details className="mt-3 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Show source time references</summary><div className="mt-2 max-h-32 space-y-1 overflow-y-auto">{videoSummary.reference_timestamps.map((reference) => <p key={reference.reference}>[S{reference.reference}] {reference.video_start && reference.video_end ? `Video ~${reference.video_start}–${reference.video_end}` : `Audio ${reference.audio_start}–${reference.audio_end}`}</p>)}</div></details>
                 </div>}
                 <div className="mt-4 max-h-[480px] space-y-3 overflow-y-auto border-t border-slate-100 pt-4">
                   {selectedVideoSession.segments.map((segment) => <article key={segment.id} className="border-b border-slate-100 pb-3 last:border-b-0">
-                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">Segment {segment.sequence_index + 1}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.audio_start ?? "Time unavailable"}{segment.audio_end ? ` – ${segment.audio_end}` : ""}</time></div>
+                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">Segment {segment.sequence_index + 1}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.video_start && segment.video_end ? `Video ~${segment.video_start} – ${segment.video_end}` : segment.audio_start ? `Audio ${segment.audio_start}${segment.audio_end ? ` – ${segment.audio_end}` : ""}` : "Time unavailable"}</time></div>
                     <p className="whitespace-pre-wrap text-xs leading-5 text-slate-800">{segment.source_text}</p>
                     {segment.translated_text && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-rose-800">{segment.translated_text}</p>}
                   </article>)}
                 </div>
                 <section className="mt-5 border-t border-slate-100 pt-4">
-                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers are checked against saved transcript segments and include captured-audio time references.</p></div>
+                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers are checked against saved transcript segments and cite sampled video-time estimates when available, with captured-audio offsets as fallback.</p></div>
                   {videoChatMessages.length > 0 && <div className="mt-3 max-h-[360px] space-y-3 overflow-y-auto">
                     {videoChatMessages.map((message, index) => <article key={index} className={message.role === "user" ? "ml-6 rounded-xl bg-slate-100 p-3" : "mr-2 rounded-xl border border-slate-200 bg-white p-3"}>
                       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "YOU" : "BHARATVOICE"}</p>
                       <p className="whitespace-pre-wrap text-sm leading-6 text-slate-800">{message.content}</p>
-                      {message.sources && message.sources.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{message.sources.map((source) => <span key={source.reference_id} className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] font-medium text-rose-800">[S{source.reference_id}] {source.audio_start ?? "Time unavailable"}{source.audio_end ? `–${source.audio_end}` : ""}</span>)}</div>}
+                      {message.sources && message.sources.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{message.sources.map((source) => <span key={source.reference_id} className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] font-medium text-rose-800">[S{source.reference_id}] {source.video_start && source.video_end ? `~${source.video_start}–${source.video_end}` : source.audio_start ? `Audio ${source.audio_start}${source.audio_end ? `–${source.audio_end}` : ""}` : "Time unavailable"}</span>)}</div>}
                     </article>)}
                   </div>}
                   <form onSubmit={(event) => void askVideoQuestion(event)} className="mt-3 space-y-2">
