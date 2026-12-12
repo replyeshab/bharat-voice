@@ -858,7 +858,9 @@ async def learning_chat(
     retrieval_query = " ".join(retrieval_queries).strip()
     visual_evidence_by_document: dict[str, dict[int, str]] = {}
     evidence_documents: list[EvidenceDocument] = []
+    visual_cache_changed = False
     for document in ordered_documents:
+        original_ocr_structured = getattr(document, "ocr_structured", None)
         try:
             observations = await get_document_visual_observations(document)
             visual_evidence_by_document[str(document.id)] = visual_observations_to_evidence(
@@ -867,6 +869,8 @@ async def learning_chat(
         except Exception:
             # Keep text Q&A available when optional visual providers are unavailable.
             visual_evidence_by_document[str(document.id)] = {}
+        if getattr(document, "ocr_structured", None) != original_ocr_structured:
+            visual_cache_changed = True
         page_visual_text = visual_evidence_by_document[str(document.id)]
         combined_text = document.ocr_text or ""
         if page_visual_text:
@@ -881,9 +885,9 @@ async def learning_chat(
                 text=combined_text,
             )
         )
-    # Persist newly generated visual observations so subsequent questions reuse
-    # the same bounded provider analysis rather than repeatedly incurring vision calls.
-    await db.commit()
+    # Commit only if this request actually populated or refreshed a visual cache.
+    if visual_cache_changed:
+        await db.commit()
     evidence = await asyncio.to_thread(
         retrieve_evidence_across_documents,
         evidence_documents,
