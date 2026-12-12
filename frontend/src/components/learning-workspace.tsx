@@ -107,6 +107,7 @@ type VideoTranscriptSessionSummary = {
   source_language: string;
   target_language: string;
   status: "active" | "completed" | "interrupted" | "failed" | string;
+  visual_consent?: boolean;
   started_at: string;
   ended_at: string | null;
   segment_count: number;
@@ -1139,7 +1140,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               {videoSessions.length > 0 && <div className="mt-4 space-y-2">
                 {videoSessions.map((item) => <button key={item.id} type="button" onClick={() => { setSelectedVideoSessionId(item.id); setVideoSummary(null); setVideoChatMessages([]); setVideoQuestion(""); }} className={`w-full rounded-xl border p-3 text-left transition ${selectedVideoSessionId === item.id ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
                   <div className="flex items-center justify-between gap-2"><strong className="truncate text-sm text-slate-900">{item.source_title}</strong><span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase text-slate-600">{item.status}</span></div>
-                  <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over</p>
+                  <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over{item.visual_consent ? " · visual analysis enabled" : ""}</p>
                 </button>)}
               </div>}
               {videoSessionLoading && <p className="mt-4 text-sm text-slate-500">Loading transcript segments…</p>}
