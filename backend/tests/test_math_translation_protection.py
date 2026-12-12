@@ -36,15 +36,15 @@ async def test_sarvam_translate_restores_original_equation_exactly():
 
     async def fake_post_json(self, path, payload, timeout=60.0):
         sent_payloads.append((path, payload))
-        return {"translated_text": payload["input"].replace("Please evaluate", "Por favor evalúe")}
+        return {"translated_text": payload["input"].replace("Please evaluate", "कृपया मूल्यांकन करें")}
 
     client._post_json = MethodType(fake_post_json, client)
     source = r"Please evaluate \(x^2 + y_1\) carefully."
 
-    translated = await client.translate(source, "en", "es")
+    translated = await client.translate(source, "en", "hi")
 
     assert len(sent_payloads) == 1
     translated_input = sent_payloads[0][1]["input"]
     assert "BVXMATHSPAN0000QXZ" in translated_input
     assert r"\(x^2 + y_1\)" not in translated_input
-    assert translated == r"Por favor evalúe \(x^2 + y_1\) carefully."
+    assert translated == r"कृपया मूल्यांकन करें \(x^2 + y_1\) carefully."
