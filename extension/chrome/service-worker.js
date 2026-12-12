@@ -26,6 +26,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       backendUrl: message.backendUrl,
       token: message.token,
       targetLanguage: message.targetLanguage,
+      sourceTitle: message.sourceTitle,
+      audioConsent: message.audioConsent === true,
     }).then((result) => sendResponse(result || { ok: true }))
       .catch((error) => sendResponse({ ok: false, error: error.message || "Offscreen capture could not start." }));
     return true;

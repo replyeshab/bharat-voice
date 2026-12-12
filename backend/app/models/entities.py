@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -40,6 +40,9 @@ class User(Base):
     password_reset_tokens: Mapped[list["PasswordResetToken"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    video_transcript_sessions: Mapped[list["VideoTranscriptSession"]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
 
 
 class Document(Base):
@@ -56,6 +59,9 @@ class Document(Base):
     status: Mapped[ProcessingStatus] = mapped_column(Enum(ProcessingStatus), default=ProcessingStatus.queued, index=True, nullable=False)
     source_language: Mapped[str] = mapped_column(String(12), default="en", nullable=False)
     ocr_mode: Mapped[str] = mapped_column(String(20), default="document", nullable=False)
+    ocr_provider: Mapped[str] = mapped_column(
+        String(40), default="google_vision", server_default="google_vision", nullable=False
+    )
     ocr_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     ocr_structured: Mapped[str | None] = mapped_column(Text, nullable=True)
     detected_language: Mapped[str | None] = mapped_column(String(12), nullable=True)
@@ -140,3 +146,57 @@ class VideoDubbingProject(Base):
     )
 
     owner: Mapped[User] = relationship(back_populates="video_dubbing_projects")
+
+
+class VideoTranscriptSession(Base):
+    __tablename__ = "video_transcript_sessions"
+    __table_args__ = (
+        Index("ix_video_transcript_user_started", "user_id", "started_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    source_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_language: Mapped[str] = mapped_column(String(12), default="auto", nullable=False)
+    target_language: Mapped[str] = mapped_column(String(12), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="active", index=True, nullable=False)
+    consent_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True, nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    owner: Mapped[User] = relationship(back_populates="video_transcript_sessions")
+    segments: Mapped[list["VideoTranscriptSegment"]] = relationship(
+        back_populates="session", cascade="all, delete-orphan", order_by="VideoTranscriptSegment.sequence_index"
+    )
+
+
+class VideoTranscriptSegment(Base):
+    __tablename__ = "video_transcript_segments"
+    __table_args__ = (
+        UniqueConstraint("session_id", "sequence_index", name="uq_video_segment_session_sequence"),
+        Index("ix_video_segment_session_sequence", "session_id", "sequence_index"),
+        Index("ix_video_segment_user_session", "user_id", "session_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("video_transcript_sessions.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    sequence_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_language: Mapped[str] = mapped_column(String(12), nullable=False)
+    target_language: Mapped[str] = mapped_column(String(12), nullable=False)
+    source_text: Mapped[str] = mapped_column(Text, nullable=False)
+    translated_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audio_start_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    audio_end_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True, nullable=False
+    )
+    session: Mapped[VideoTranscriptSession] = relationship(back_populates="segments")

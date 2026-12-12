@@ -11,7 +11,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text as sql_text
 
-from app.api import ai, auth, documents, languages, live_translation
+from app.api import ai, auth, documents, languages, live_translation, video_learning
 from app.core.config import settings
 from app.core.database import engine
 from app.models import entities  # noqa: F401
@@ -121,7 +121,7 @@ async def health():
 
 @app.get("/ready", tags=["operations"])
 async def ready():
-    checks = {"database": False, "redis": False}
+    checks = {"database": False, "redis": False, "worker": False}
     try:
         async with engine.connect() as connection:
             await connection.execute(sql_text("SELECT 1"))
@@ -131,6 +131,7 @@ async def ready():
     try:
         if redis_client is not None:
             checks["redis"] = bool(await redis_client.ping())
+            checks["worker"] = bool(await redis_client.exists("bharatvoice:arq:worker-health"))
     except RedisError:
         pass
     is_ready = all(checks.values())
@@ -141,4 +142,5 @@ app.include_router(auth.router, prefix=settings.api_v1_prefix)
 app.include_router(documents.router, prefix=settings.api_v1_prefix)
 app.include_router(ai.router, prefix=settings.api_v1_prefix)
 app.include_router(live_translation.router, prefix=settings.api_v1_prefix)
+app.include_router(video_learning.router, prefix=settings.api_v1_prefix)
 app.include_router(languages.router, prefix=settings.api_v1_prefix)

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from uuid import UUID
 
@@ -9,8 +10,10 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
-from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
+from app.services.bodhan import BodhanClient
 from app.services.google_vision import GoogleVisionClient
+from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
+from app.services.sarvam_document_ai import SarvamDocumentAIClient
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
@@ -43,15 +46,31 @@ async def run_ocr(ctx, document_id: str, user_id: str):
         await db.commit()
         try:
             content = await get_storage().get(document.storage_key)
-            vision = GoogleVisionClient()
-            if document.ocr_mode == "scene":
-                text = await vision.extract_scene_text(
-                    content, document.content_type, document.source_language
+            if document.ocr_provider == "sarvam_vision":
+                parsed = await SarvamDocumentAIClient().parse_document(
+                    content,
+                    document.original_filename,
+                    document.content_type,
+                    document.source_language,
                 )
+                text = parsed["text"]
+                document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
+            elif document.ocr_provider == "bodhan":
+                text = await BodhanClient().extract_document_text(
+                    content, document.content_type
+                )
+            elif document.ocr_provider == "google_vision":
+                vision = GoogleVisionClient()
+                if document.ocr_mode == "scene":
+                    text = await vision.extract_scene_text(
+                        content, document.content_type, document.source_language
+                    )
+                else:
+                    text = await vision.extract_document_text(
+                        content, document.content_type, document.source_language
+                    )
             else:
-                text = await vision.extract_document_text(
-                    content, document.content_type, document.source_language
-                )
+                raise ValueError(f"Unsupported OCR provider: {document.ocr_provider}")
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
             document.ocr_text = text[:100000]
@@ -207,6 +226,8 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
 class WorkerSettings:
     functions = [run_ocr, run_video_dubbing]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    health_check_key = "bharatvoice:arq:worker-health"
+    health_check_interval = 30
     max_jobs = 1
     job_timeout = 4800
     max_tries = 2

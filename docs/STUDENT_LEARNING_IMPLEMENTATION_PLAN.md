@@ -40,21 +40,23 @@ Build one reliable multilingual study workspace for students. Reuse the current 
 
 ## P1 — Make video a first-class learning source
 
-The current browser extension already captures an active tab and plays translated speech. The current uploaded-video dubbing workflow is asynchronous. Neither workflow currently supplies persistent, timestamped source transcripts to the Study Workspace.
+The browser extension captures an active tab and plays translated speech. The uploaded-video dubbing workflow is asynchronous. The live extension now persists finalized source/translated transcript segments with captured-audio offsets after explicit transcript-storage consent; the Study Workspace can list sessions, show transcripts, generate summaries and ask transcript-grounded questions. Offsets are not exact media-clock timestamps.
 
 ### Shared transcript foundation
-- Persist transcript segments with a stable session/video ID, language, start/end time, segment text and provider provenance.
-- Keep source transcript separate from translated transcript and generated TTS output.
-- Associate each translated segment with its original time interval; do not infer synchronization from segment order alone.
-- Provide session stop/error/reconnect handling, user deletion and retention controls.
-- Store only after explicit user action/consent, with user ownership checks.
+- [x] Persist transcript segments with a stable session ID, source/target language, audio-relative start/end offsets and sequence order.
+- [x] Keep source transcript separate from translated transcript and generated TTS output; raw tab audio/video are not persisted.
+- [x] Associate translated text with its source segment; offsets are audio-relative and not yet synchronized to the video media clock.
+- [x] Provide session status, user deletion and owner-scoped API access.
+- [x] Require explicit audio/transcript-storage consent before starting a persistent live session.
+- [ ] Add durable reconnect/resume semantics, retention policy configuration and transcript search across sessions.
 
 ### Video study assistant
-- Generate a video summary from the source transcript.
-- Generate chapter/section notes and key concepts.
-- Answer conceptual questions with timestamp citations that open or seek to the original video position.
-- Explain a selected timestamp or spoken concept.
-- Search transcripts alongside uploaded PDFs in the same study workspace.
+- [x] Generate quick, detailed and exam-oriented summaries from saved source transcripts.
+- [ ] Generate chapter/section notes and key concepts.
+- [x] Answer conceptual questions with claim-verified citations to captured-audio offsets.
+- [ ] Explain a selected timestamp or spoken concept.
+- [ ] Search transcripts alongside uploaded PDFs in one hybrid retrieval index.
+- [ ] Provide seek-to-citation actions after media-clock synchronization is implemented.
 - Support a combined study session where a student selects both PDF notes and lecture segments.
 
 ### Live translated voice-over
@@ -64,7 +66,7 @@ The current browser extension already captures an active tab and plays translate
 - Synchronize translated playback with the media clock, measure drift and recover gracefully after pause/seek/rate changes.
 - Test standard YouTube lecture/watch pages in real Chrome sessions, including pause, seek, playback-speed changes, ads and live streams; then validate coaching platforms. Record restricted/DRM failures and never promise universal site compatibility.
 
-**Done when:** a student can play a supported lecture tab, hear translated speech, save a transcript, generate notes and ask questions whose answers cite meaningful video timestamps.
+**Done when:** a student can play a supported lecture tab, hear translated speech, save a transcript, generate notes and ask questions whose answers cite video timestamps synchronized to the actual media clock. The current prototype satisfies the save/summary/Q&A workflow but not precise media-clock synchronization.
 
 ## P2 — Search beyond the uploaded material
 
@@ -93,4 +95,4 @@ For each milestone:
 5. Record real quality results separately from unit-test results.
 6. Keep experimental features explicitly labelled until their quality and reliability gates pass.
 
-See [Architecture and current status](ARCHITECTURE_AND_STATUS.md), [learning accuracy benchmark](ACCURACY_BENCHMARK.md) and [browser live-translation architecture](BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
+See [Architecture and current status](ARCHITECTURE_AND_STATUS.md), [learning accuracy benchmark](ACCURACY_BENCHMARK.md), [browser live-translation architecture](BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md) and [production-readiness runbook](PRODUCTION_READINESS.md).

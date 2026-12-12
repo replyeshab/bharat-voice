@@ -12,6 +12,7 @@ const platformElement = document.getElementById("tab-platform");
 const guidanceElement = document.getElementById("tab-guidance");
 const transcriptElement = document.getElementById("transcript");
 let activeTabId = null;
+let activeTabTitle = "";
 
 function setStatus(message, state = "idle") {
   statusElement.textContent = message;
@@ -36,7 +37,8 @@ async function restoreSettings() {
 async function showActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTabId = tab?.id ?? null;
-  titleElement.textContent = tab?.title || "Current video tab";
+  activeTabTitle = (tab?.title || "Current video tab").slice(0, 255);
+  titleElement.textContent = activeTabTitle;
   let hostname = "";
   try {
     hostname = tab?.url ? new URL(tab.url).hostname.toLowerCase() : "";
@@ -110,6 +112,8 @@ startButton.addEventListener("click", async () => {
       token,
       targetLanguage: targetSelect.value,
       tabId: activeTabId,
+      sourceTitle: activeTabTitle,
+      audioConsent: true,
     });
     if (!response?.ok) throw new Error(response?.error || "Could not start the live translation session.");
     await chrome.storage.session.set({ liveActive: true });

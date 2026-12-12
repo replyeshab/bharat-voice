@@ -42,13 +42,13 @@ If the voice-over falls behind, pause the video briefly so the speech queue can 
 - The short-lived extension token is stored in session storage, not persistent local storage.
 - The token is scoped to live translation and cannot authenticate normal BharatVoice API requests.
 - Provider API keys remain on the backend and are not packaged with this extension.
-- The extension does not record or save a permanent video/audio copy. The current popup only displays recent translated speech temporarily.
+- The extension does not save a permanent video or raw-audio copy. With the live-processing consent checkbox, finalized source transcript segments and translated text are saved to the learner's private BharatVoice Video Learning library; learners can view and delete each session.
 
 ## Known limitations
 
 - The playback queue is sequential and does not synchronize translated speech to the exact YouTube media clock.
 - Speech-to-text, translation and text-to-speech add delay; some speech may arrive several seconds after it is spoken.
 - Pause, seek, playback-speed changes, live streams, advertisements, protected content and site-specific audio behavior need real-browser validation.
-- Transcripts are not yet saved as timestamped study material. Video summaries, searchable transcript notes and timestamp-grounded Q&A are planned separately.
+- Finalized transcript segments can be saved as study material, summarized and queried with segment/audio-offset citations. Offsets refer to the captured audio session, not the exact video media clock; synchronization and seek-to-citation are not implemented.
 
 See [the live voice-over architecture](../../docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md) for the processing flow and safeguards.

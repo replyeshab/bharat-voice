@@ -81,7 +81,7 @@ async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   report(reason, state);
 }
 
-async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
+async function startCapture({ streamId, backendUrl, token, targetLanguage, sourceTitle, audioConsent }) {
   await stopCapture("Restarting the audio engine.", "idle");
   report("Connecting to the selected video tab…");
   try {
@@ -135,6 +135,8 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
       type: "config",
       source_language: "auto",
       target_language: targetLanguage,
+      source_title: String(sourceTitle || "Video lesson").slice(0, 255),
+      audio_consent: audioConsent === true,
     }));
 
     audioSocket.addEventListener("message", async (event) => {

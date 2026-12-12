@@ -1,9 +1,10 @@
-import json
 import re
 from pathlib import PurePath
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import fitz
+from arq import create_pool
+from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
@@ -14,36 +15,42 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
-from app.services.bodhan import (
-    BODHAN_OCR_LANGUAGES,
-    BodhanClient,
-    BodhanNotConfigured,
-    BodhanProviderError,
-)
+from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.file_validation import inspect_file
-from app.services.google_vision import (
-    GOOGLE_VISION_LANGUAGES,
-    GoogleVisionClient,
-    GoogleVisionNotConfigured,
-    GoogleVisionProviderError,
-)
-from app.services.news_assistant import document_page_count
-from app.services.storage import get_storage
+from app.services.google_vision import GOOGLE_VISION_LANGUAGES
+from app.services.learning_retrieval import document_page_count
+from app.services.storage import StorageError, get_storage
 from app.services.sarvam import LANGUAGE_CODES
-from app.services.sarvam_document_ai import (
-    SarvamDocumentAIClient,
-    SarvamDocumentAINotConfigured,
-    SarvamDocumentAIError,
-)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+async def _enqueue_ocr_job(
+    document_id: UUID,
+    user_id: UUID,
+    *,
+    retry_token: str | None = None,
+) -> None:
+    """Enqueue OCR with an idempotent initial ID or a unique explicit-retry ID."""
+    job_id = f"ocr:{document_id}" if retry_token is None else f"ocr:{document_id}:retry:{retry_token}"
+    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    try:
+        await redis.enqueue_job(
+            "run_ocr",
+            str(document_id),
+            str(user_id),
+            _job_id=job_id,
+        )
+    finally:
+        await redis.aclose()
 
 
 def _document_response(document: Document) -> DocumentResponse:
     return DocumentResponse(
         id=str(document.id), original_filename=document.original_filename,
         content_type=document.content_type, size_bytes=document.size_bytes,
-        ocr_mode=document.ocr_mode, page_count=document_page_count(document.ocr_text or ""),
+        ocr_mode=document.ocr_mode, ocr_provider=document.ocr_provider,
+        page_count=document_page_count(document.ocr_text or ""),
         status=document.status.value, detected_language=document.detected_language,
         language_confidence=document.language_confidence,
         error_message=document.error_message, created_at=document.created_at,
@@ -142,16 +149,18 @@ async def upload_document(
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
     storage = get_storage()
-    key = await storage.put(data, suffix)
+    try:
+        key = await storage.put(data, suffix)
+    except StorageError as exc:
+        raise HTTPException(503, "Private document storage is not available.") from exc
     document = Document(
         user_id=user.id, original_filename=filename, storage_key=key,
         idempotency_key=idempotency_key,
         content_type=file.content_type or "application/octet-stream",
-        size_bytes=len(data), status=ProcessingStatus.processing, source_language=source_language,
-        ocr_mode=ocr_mode,
+        size_bytes=len(data), status=ProcessingStatus.queued, source_language=source_language,
+        ocr_mode=ocr_mode, ocr_provider=ocr_provider,
     )
-    job = Job(user_id=user.id, document=document, job_type="ocr", status=ProcessingStatus.processing)
-    job.attempts = 1
+    job = Job(user_id=user.id, document=document, job_type="ocr", status=ProcessingStatus.queued)
     db.add(document)
     db.add(job)
     try:
@@ -171,62 +180,93 @@ async def upload_document(
         raise HTTPException(409, "A duplicate upload request was detected")
 
     await db.refresh(document)
-    # Synchronous OCR is deliberately used for the first hosted demo so the
-    # app can be tested without a second Render worker. Move this to ARQ + R2
-    # before production or large-document traffic.
     try:
-        content = await storage.get(key)
-        if ocr_provider == "sarvam_vision":
-            parsed = await SarvamDocumentAIClient().parse_document(
-                content,
-                filename,
-                document.content_type,
-                document.source_language,
-            )
-            extracted = parsed["text"]
-            document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
-        elif ocr_provider == "google_vision":
-            vision = GoogleVisionClient()
-            if ocr_mode == "scene":
-                extracted = await vision.extract_scene_text(
-                    content,
-                    document.content_type,
-                    document.source_language,
-                )
-            else:
-                extracted = await vision.extract_document_text(
-                    content,
-                    document.content_type,
-                    document.source_language,
-                )
-        else:
-            extracted = await BodhanClient().extract_document_text(
-                content,
-                document.content_type,
-            )
-        if not extracted.strip():
-            raise ValueError("No readable text found. Try a sharper scan or a searchable PDF.")
-        document.ocr_text = extracted[:100000]
-        document.status = ProcessingStatus.completed
-        document.error_message = None
-        job.status = ProcessingStatus.completed
-        job.error_message = None
-    except (
-        GoogleVisionNotConfigured, GoogleVisionProviderError,
-        BodhanNotConfigured, BodhanProviderError,
-        SarvamDocumentAINotConfigured, SarvamDocumentAIError,
-    ) as exc:
+        await _enqueue_ocr_job(document.id, user.id)
+    except Exception:
         document.status = ProcessingStatus.failed
-        document.error_message = str(exc)[:500] or f"{ocr_provider} OCR failed"
+        document.error_message = (
+            "The OCR queue is unavailable. Your source file is retained; retry the upload later."
+        )
         job.status = ProcessingStatus.failed
         job.error_message = document.error_message
-    except Exception as exc:
-        document.status = ProcessingStatus.failed
-        document.error_message = str(exc)[:500] or "OCR processing failed"
-        job.status = ProcessingStatus.failed
-        job.error_message = document.error_message
+        await db.commit()
+        # Keep the retained source discoverable so the learner can retry from the library.
+        return _document_response(document)
+
+    return _document_response(document)
+
+
+
+@router.post(
+    "/{document_id}/retry",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_document_ocr(
+    document_id: UUID,
+    paid_ocr_consent: bool = Form(default=False),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explicitly retry a failed OCR job after fresh confirmation of metered processing."""
+    document = await db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user.id,
+        )
+    )
+    if not document:
+        raise HTTPException(404, "Document not found.")
+    if document.status != ProcessingStatus.failed:
+        raise HTTPException(409, "Only a failed document can be retried.")
+    if not paid_ocr_consent:
+        raise HTTPException(
+            400,
+            "Confirm that the selected cloud OCR provider may process this file and consume API credits.",
+        )
+
+    if document.ocr_provider == "google_vision" and not settings.google_vision_ready:
+        raise HTTPException(503, "Google Cloud Vision is not configured.")
+    if document.ocr_provider == "sarvam_vision" and not settings.sarvam_ready:
+        raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
+    if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
+        raise HTTPException(503, "Bodhan IndicOCR is not configured.")
+    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan"}:
+        raise HTTPException(422, "This document uses an unsupported OCR provider.")
+
+    job = await db.scalar(
+        select(Job).where(
+            Job.document_id == document.id,
+            Job.user_id == user.id,
+            Job.job_type == "ocr",
+        )
+    )
+    if not job:
+        raise HTTPException(409, "The original OCR job record is missing. Please upload the source again.")
+
+    document.status = ProcessingStatus.queued
+    document.error_message = None
+    document.ocr_text = None
+    document.ocr_structured = None
+    document.detected_language = None
+    document.language_confidence = None
+    job.status = ProcessingStatus.queued
+    job.error_message = None
+    job.attempts = 0
     await db.commit()
     await db.refresh(document)
+
+    retry_token = uuid4().hex
+    try:
+        await _enqueue_ocr_job(document.id, user.id, retry_token=retry_token)
+    except Exception as exc:
+        document.status = ProcessingStatus.failed
+        document.error_message = "The OCR queue is unavailable. Your source file is retained; try again later."
+        job.status = ProcessingStatus.failed
+        job.error_message = document.error_message
+        await db.commit()
+        raise HTTPException(503, document.error_message) from exc
+
     return _document_response(document)
 
 
@@ -256,6 +296,7 @@ async def get_document(
         "id": str(document.id), "filename": document.original_filename,
         "status": document.status.value, "ocr_text": document.ocr_text,
         "source_language": document.source_language,
+        "ocr_provider": document.ocr_provider,
         "detected_language": document.detected_language,
         "language_confidence": document.language_confidence,
         "error_message": document.error_message,
