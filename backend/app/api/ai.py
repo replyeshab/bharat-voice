@@ -446,8 +446,7 @@ async def education_summary(
     except Exception as exc:
         # A supplementary visual pass must never discard the source OCR summary.
         visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
-    if visual_regions:
-        await db.commit()
+    await db.commit()
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
 
