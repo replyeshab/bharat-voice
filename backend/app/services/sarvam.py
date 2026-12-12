@@ -208,6 +208,54 @@ class SarvamClient:
             raise SarvamProviderError("Sarvam Chat Completion returned an empty response")
         return content.strip()
 
+    async def image_chat_completion(
+        self,
+        image: bytes,
+        prompt: str,
+        *,
+        model: str | None = None,
+        max_tokens: int = 900,
+        timeout: float = 90.0,
+    ) -> str:
+        """Ask an image-capable V2 model about one bounded document crop."""
+        if not image:
+            raise SarvamProviderError("The visual region image is empty.")
+        selected_model = model or settings.sarvam_vision_model
+        image_data = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+        payload: dict[str, Any] = {
+            "model": selected_model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": image_data}},
+                    ],
+                }
+            ],
+            "temperature": 0,
+            "max_tokens": max(64, min(max_tokens, 1600)),
+            "reasoning_effort": "high",
+        }
+        data = await self._post_json(
+            "/v2/chat/completions",
+            payload,
+            timeout=timeout,
+        )
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise SarvamProviderError("Sarvam image model returned no message content") from exc
+        if isinstance(content, list):
+            content = "".join(
+                str(part.get("text") or "")
+                for part in content
+                if isinstance(part, dict)
+            )
+        if not isinstance(content, str) or not content.strip():
+            raise SarvamProviderError("Sarvam image model returned an empty response")
+        return content.strip()
+
     async def speech_to_text(
         self,
         filename: str,
