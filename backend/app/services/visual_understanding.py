@@ -430,6 +430,7 @@ async def analyze_document_visual_regions(
                 str(block.get("text") or "") for block in blocks if isinstance(block, dict)
             )[:1800]
             seen_xrefs: set[int] = set()
+            has_full_page_scan = False
             try:
                 for image_info in source_page.get_images(full=True):
                     xref = int(image_info[0])
@@ -441,9 +442,12 @@ async def analyze_document_visual_regions(
                         area_ratio = (clipped.width * clipped.height) / max(
                             1.0, source_page.rect.width * source_page.rect.height
                         )
-                        # Ignore tiny logos/icons and full-page scans; the latter
-                        # are handled by the document OCR and optional page layout.
-                        if area_ratio < 0.025 or area_ratio > 0.88:
+                        # Ignore tiny logos/icons. A full-page scan is routed below
+                        # only when the OCR text suggests STEM or visual content.
+                        if area_ratio < 0.025:
+                            continue
+                        if area_ratio > 0.88:
+                            has_full_page_scan = True
                             continue
                         selected.append((
                             page_number,
@@ -465,6 +469,29 @@ async def analyze_document_visual_regions(
                         ))
             except (RuntimeError, ValueError):
                 pass
+
+            if has_full_page_scan and (
+                MATH_PAGE_WORDS.search(page_text)
+                or MATH_SIGNAL.search(page_text)
+                or any(
+                    "table" in str(block.get("layout_tag") or "").lower()
+                    for block in blocks
+                    if isinstance(block, dict)
+                )
+            ):
+                selected.append((
+                    page_number,
+                    page_metadata,
+                    {
+                        "block_id": f"p{page_number}-scanned-page-content",
+                        "layout_tag": "Mixed Page",
+                        "bbox_norm": [0.0, 0.0, 1.0, 1.0],
+                        "confidence": None,
+                        "detection_source": "Full-page scan with STEM/visual OCR signals",
+                    },
+                    "mixed_page",
+                    page_text,
+                ))
 
             try:
                 drawings = source_page.get_drawings()
@@ -593,7 +620,7 @@ async def analyze_document_visual_regions(
                 _context_for_block(page_blocks, 0) if page_blocks else "",
             ))
 
-        priority = {"formula": 0, "figure": 1, "table": 2, "low_confidence_region": 3}
+        priority = {"formula": 0, "mixed_page": 1, "figure": 2, "table": 3, "low_confidence_region": 4}
         selected.sort(
             key=lambda item: (
                 priority.get(item[3], 4),
