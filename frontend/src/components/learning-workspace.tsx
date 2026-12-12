@@ -1160,7 +1160,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </div>
                 {videoSummary && <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center justify-between gap-2"><strong className="text-sm text-slate-900">Video study summary</strong><span className="text-[10px] uppercase text-slate-500">{videoSummary.summary_style}</span></div>
-                  {videoSummary.concept_map && <ConceptMapView map={videoSummary.concept_map} />}
+                  {videoSummary.concept_map && <ConceptMapView map={videoSummary.concept_map} showSourcePages={false} />}
                   {Boolean(videoSummary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The transcript summary is ready, but its concept map could not be generated.</p>}
                   <div className="mt-3 space-y-3">{renderStudyNotes(videoSummary.summary)}</div>
                   <p className="mt-3 border-t border-slate-200 pt-2 text-[11px] leading-5 text-slate-500">{videoSummary.segments_processed} segments summarized. {videoSummary.timestamp_note}</p>
