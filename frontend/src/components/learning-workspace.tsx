@@ -74,6 +74,7 @@ type DocumentDetail = {
   id: string;
   filename: string;
   status: string;
+  ocr_provider?: string;
   ocr_text: string | null;
   source_language: string;
   detected_language: string | null;
