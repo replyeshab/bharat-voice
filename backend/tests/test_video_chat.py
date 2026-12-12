@@ -33,6 +33,9 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
         translated_text="একটি প্রক্রিয়া হলো চলমান প্রোগ্রাম।",
         audio_start_s=12.0,
         audio_end_s=17.0,
+        video_start_s=13.0,
+        video_end_s=16.0,
+        video_time_mapping="interpolated",
     )
     evidence = SimpleNamespace(
         reference_id=1,
@@ -93,6 +96,10 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
     assert result["sources"][0]["segment_id"] == str(segment_id)
     assert result["sources"][0]["audio_start"] == "00:00:12"
     assert result["sources"][0]["audio_end"] == "00:00:17"
+    assert result["sources"][0]["video_start"] == "00:00:13"
+    assert result["sources"][0]["video_end"] == "00:00:16"
+    assert result["sources"][0]["video_time_mapping"] == "interpolated"
+    assert "[Video time estimate 00:00:13–00:00:16]" in observed["text"]
     assert result["sources"][0]["rank"] == 1
     assert result["sources"][0]["chunk_id"] == f"{session_id}:p1:c1"
     assert result["sources"][0]["retrieval_method"] == "bm25"
