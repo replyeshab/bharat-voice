@@ -503,7 +503,7 @@ export function LearningWorkspace({ initialDocumentId }: { initialDocumentId?: s
         </div>
         <div className="rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
           <strong>Prototype focus</strong>
-          <p className="mt-1 max-w-xs text-indigo-800">Document learning first. Video summaries and BharatVoice Live are the next development phase.</p>
+          <p className="mt-1 max-w-xs text-indigo-800">Study documents in one workspace. Translate supported video tabs with the Chrome extension; timestamped video summaries and Q&A are the next integration milestone.</p>
         </div>
       </header>
 
