@@ -61,6 +61,7 @@ type SummaryResult = {
   characters_processed: number;
   visual_regions_analyzed?: number;
   visual_regions_needing_review?: number;
+  visual_regions_failed?: number;
   visual_layout_pages_analyzed?: number;
   visual_regions_sent_to_vision?: number;
   local_layout_enabled?: boolean;
@@ -614,7 +615,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
                   <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
                 </div>
-                {Boolean(summary.visual_regions_analyzed || summary.visual_layout_pages_analyzed || summary.visual_analysis_warning) && <div className="alert alert-info mt-4" role="status">{summary.visual_regions_analyzed ? `${summary.visual_regions_analyzed} visual regions inspected · ${summary.visual_regions_needing_review ?? summary.visual_regions_analyzed} flagged for human review. Mathematical transcriptions are candidates, not verified equations.` : summary.visual_analysis_warning || (summary.local_layout_enabled ? `Local layout analysis checked ${summary.visual_layout_pages_analyzed ?? 0} page(s); no formula or figure region was sent to the visual model.` : "Visual analysis is not enabled for this document.")}</div>}
+                {Boolean(summary.visual_regions_analyzed || summary.visual_regions_sent_to_vision || summary.visual_layout_pages_analyzed || summary.visual_analysis_warning) && <div className="alert alert-info mt-4" role="status">{summary.visual_regions_analyzed ? `${summary.visual_regions_analyzed} visual regions inspected · ${summary.visual_regions_needing_review ?? summary.visual_regions_analyzed} flagged for human review. Mathematical transcriptions are candidates, not verified equations.` : summary.visual_analysis_warning || (summary.visual_regions_sent_to_vision ? `${summary.visual_regions_sent_to_vision} visual region(s) were selected, but inspection did not return a usable result.` : summary.local_layout_enabled ? `Local layout analysis checked ${summary.visual_layout_pages_analyzed ?? 0} page(s); no formula or figure region was sent to the visual model.` : "Visual analysis is not enabled for this document.")}</div>}
                 {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
                   <div className="mt-3 space-y-3">
