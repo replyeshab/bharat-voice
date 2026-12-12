@@ -23,12 +23,12 @@ from app.services.sarvam import SarvamClient
 
 MATH_SIGNAL = re.compile(
     r"(?:\\\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|"
-    r"[A-Za-z0-9)]\\s*[_^][{A-Za-z0-9(])"
+    r"[A-Za-z0-9)]\s*[_^][{A-Za-z0-9(])"
 )
 MATH_PAGE_WORDS = re.compile(
-    r"\\b(?:equation|formula|matrix|matrices|determinant|eigenvalue|"
+    r"\b(?:equation|formula|matrix|matrices|determinant|eigenvalue|"
     r"derivative|integral|theorem|proof|calculus|probability|vector|"
-    r"gradient|summation|differential|algorithm|graph|diagram|figure)\\b",
+    r"gradient|summation|differential|algorithm|graph|diagram|figure)\b",
     re.IGNORECASE,
 )
 VISUAL_TAGS = (
@@ -221,7 +221,7 @@ def _recognize_formula_with_pix2text(
         if isinstance(result, str) and result.strip():
             return result.strip(), "candidate_returned"
         if isinstance(result, list):
-            rendered = "\\n".join(
+            rendered = "\n".join(
                 str(item).strip() for item in result if str(item).strip()
             )
             if rendered:
@@ -310,7 +310,7 @@ def _region_crop(
 
 def _context_for_block(blocks: list[dict[str, Any]], index: int) -> str:
     nearby = blocks[max(0, index - 2): min(len(blocks), index + 3)]
-    return "\\n".join(
+    return "\n".join(
         str(item.get("text") or "").strip()
         for item in nearby
         if str(item.get("text") or "").strip()
@@ -404,7 +404,7 @@ async def analyze_document_visual_regions(
                 continue
             page_number = int(page_metadata.get("page_num") or page_position + 1)
             blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
-            page_text = "\\n".join(
+            page_text = "\n".join(
                 str(block.get("text") or "") for block in blocks if isinstance(block, dict)
             )
             for index, block in enumerate(blocks):
@@ -430,7 +430,7 @@ async def analyze_document_visual_regions(
                     continue
                 page = document.load_page(page_number - 1)
                 blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
-                page_text = "\\n".join(
+                page_text = "\n".join(
                     str(block.get("text") or "") for block in blocks if isinstance(block, dict)
                 )
                 score = _page_layout_score(page_text, page, blocks)
@@ -536,10 +536,10 @@ async def analyze_document_visual_regions(
                     "order, labels, units and empty cells. Separate direct observations from "
                     "uncertainties. Return JSON only with keys: kind, transcription, latex_candidate, "
                     "structural_description, labels, relationships, uncertainties, needs_human_review. "
-                    "Always set needs_human_review to true for mathematical notation or ambiguous content.\\n\\n"
-                    f"Expected region class: {kind}\\n"
-                    f"Page: {page_number}\\n"
-                    f"Nearby OCR context:\\n{context or '[no adjacent OCR text]'}\\n"
+                    "Always set needs_human_review to true for mathematical notation or ambiguous content.\n\n"
+                    f"Expected region class: {kind}\n"
+                    f"Page: {page_number}\n"
+                    f"Nearby OCR context:\n{context or '[no adjacent OCR text]'}\n"
                     f"Independent Pix2Text LaTeX candidate (may be wrong): {pix2text_candidate or '[not available]'}"
                 )
                 async with semaphore:
