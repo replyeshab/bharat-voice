@@ -1,0 +1,332 @@
+/*
+ * Workspace palette only.
+ * Keep the existing BharatVoice design intact; change color values only inside
+ * the authenticated workspace shell. Layout, typography, radii and motion remain
+ * governed by the existing design stylesheets.
+ */
+.workspace-root {
+  color-scheme: light;
+  --page: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #fff4f9;
+  --ink: #111111;
+  --muted: #595959;
+  --line: #f0c7dc;
+  --brand: #e6007e;
+  --brand-dark: #b80063;
+  --brand-soft: #ffe5f1;
+  --accent: #ff8fc7;
+  --accent-soft: #fff0f7;
+  --danger: #c2185b;
+  --success: #c21878;
+  --warning: #ad1457;
+  --sidebar: #080808;
+  --sidebar-text: #ffffff;
+  --sidebar-muted: #d0d0d0;
+}
+:root[data-theme="dark"] .workspace-root {
+  color-scheme: dark;
+  --page: #080808;
+  --surface: #141414;
+  --surface-2: #202020;
+  --ink: #ffffff;
+  --muted: #d0d0d0;
+  --line: #3a3a3a;
+  --brand: #ff79bd;
+  --brand-dark: #ffc0df;
+  --brand-soft: #42102a;
+  --accent: #ffacd2;
+  --accent-soft: #42102a;
+  --danger: #ff8fc7;
+  --success: #ff8fc7;
+  --warning: #ffb5d9;
+  --sidebar: #050505;
+  --sidebar-text: #ffffff;
+  --sidebar-muted: #d0d0d0;
+}
+
+/* Workspace frame: black navigation, white canvas, pink active states. */
+.workspace-root,
+.workspace-root .workspace-main,
+.workspace-root .workspace-content { background-color: var(--page); color: var(--ink); }
+.workspace-root .sidebar {
+  color: #ffffff;
+  background:
+    radial-gradient(250px 220px at 0 0,rgba(230,0,126,.15),transparent 72%),
+    linear-gradient(180deg,#111111 0%,#050505 100%);
+}
+.workspace-root .sidebar-label { color: #ff8fc7; }
+.workspace-root .brand-symbol {
+  color: #ffffff;
+  background: linear-gradient(145deg,#ff9bca 0%,#e6007e 58%,#b80063 100%);
+}
+.workspace-root .brand-lockup small,
+.workspace-root .nav-link,
+.workspace-root .user-meta small { color: #dedede; }
+.workspace-root .nav-link svg { color: #d8d8d8; }
+.workspace-root .nav-link:hover { color: #ffffff; background: rgba(230,0,126,.16); }
+.workspace-root .nav-link:hover svg,
+.workspace-root .nav-active svg { color: #ff8fc7; }
+.workspace-root .nav-active {
+  color: #ffffff;
+  background: linear-gradient(90deg,rgba(230,0,126,.3),rgba(230,0,126,.09));
+  box-shadow: inset 3px 0 0 #ff79bd, 0 8px 20px rgba(0,0,0,.16);
+}
+.workspace-root .sidebar-note {
+  color: #ffffff;
+  border-color: rgba(255,143,199,.25);
+  background: linear-gradient(145deg,rgba(230,0,126,.17),rgba(255,255,255,.035));
+}
+.workspace-root .sidebar-note p { color: #dedede; }
+.workspace-root .sidebar-note a,
+.workspace-root .sidebar-note a:hover { color: #ff9bca; }
+.workspace-root .note-icon { color: #ff9bca; background: rgba(230,0,126,.2); }
+.workspace-root .avatar { color: #111111; background: linear-gradient(145deg,#ffffff,#ff9bca); }
+.workspace-root .topbar,
+.workspace-root .workspace-footer,
+.workspace-root .quick-search { border-color: var(--line); }
+.workspace-root .topbar { background: color-mix(in srgb,var(--surface) 94%,transparent); }
+.workspace-root .breadcrumb,
+.workspace-root .breadcrumb strong,
+.workspace-root .help-button { color: var(--ink); }
+.workspace-root .breadcrumb-slash { color: var(--muted); }
+.workspace-root .search-trigger { color: var(--muted); background: var(--surface-2); border-color: var(--line); }
+.workspace-root .search-trigger:hover,
+.workspace-root .icon-button:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
+
+/* All learning surfaces consume the workspace-scoped color tokens. */
+.workspace-root .workspace-content .card,
+.workspace-root .workspace-content .settings-card,
+.workspace-root .workspace-content .history-list,
+.workspace-root .workspace-content .upload-card,
+.workspace-root .workspace-content .qa-conversation-card,
+.workspace-root .workspace-content .voice-chat-stage,
+.workspace-root .workspace-content .chat-source-panel,
+.workspace-root .workspace-content .voice-chat-history {
+  color: var(--ink);
+  border-color: var(--line);
+  background-color: var(--surface);
+}
+.workspace-root .workspace-content h1,
+.workspace-root .workspace-content h2,
+.workspace-root .workspace-content h3,
+.workspace-root .workspace-content h4,
+.workspace-root .workspace-content strong,
+.workspace-root .workspace-content label { color: var(--ink); }
+.workspace-root .workspace-content p,
+.workspace-root .workspace-content small,
+.workspace-root .workspace-content .field-help,
+.workspace-root .workspace-content .section-head p { color: var(--muted); }
+.workspace-root .workspace-content .eyebrow,
+.workspace-root .workspace-content .section-kicker,
+.workspace-root .workspace-content .product-eyebrow,
+.workspace-root .workspace-content .text-link { color: var(--brand); }
+
+/* Dashboard and feature-card utilities: neutral grays plus pink accents. */
+.workspace-root .workspace-content [class~="bg-white"] { background-color: var(--surface) !important; }
+.workspace-root .workspace-content [class~="bg-slate-50"],
+.workspace-root .workspace-content [class~="bg-slate-100"],
+.workspace-root .workspace-content [class~="bg-gray-50"],
+.workspace-root .workspace-content [class~="bg-gray-100"] { background-color: var(--surface-2) !important; }
+.workspace-root .workspace-content [class~="bg-slate-950"],
+.workspace-root .workspace-content [class~="bg-gray-950"] {
+  color: #ffffff !important;
+  background: linear-gradient(105deg,#e6007e,#b80063) !important;
+}
+.workspace-root .workspace-content [class~="text-slate-950"],
+.workspace-root .workspace-content [class~="text-slate-900"],
+.workspace-root .workspace-content [class~="text-slate-800"],
+.workspace-root .workspace-content [class~="text-slate-700"],
+.workspace-root .workspace-content [class~="text-gray-950"],
+.workspace-root .workspace-content [class~="text-gray-900"],
+.workspace-root .workspace-content [class~="text-gray-800"],
+.workspace-root .workspace-content [class~="text-gray-700"] { color: var(--ink) !important; }
+.workspace-root .workspace-content [class~="text-slate-600"],
+.workspace-root .workspace-content [class~="text-slate-500"],
+.workspace-root .workspace-content [class~="text-slate-400"],
+.workspace-root .workspace-content [class~="text-gray-600"],
+.workspace-root .workspace-content [class~="text-gray-500"],
+.workspace-root .workspace-content [class~="text-gray-400"] { color: var(--muted) !important; }
+.workspace-root .workspace-content [class*="text-rose-"],
+.workspace-root .workspace-content [class*="text-pink-"] { color: var(--brand) !important; }
+.workspace-root .workspace-content [class~="bg-rose-50"],
+.workspace-root .workspace-content [class~="bg-pink-50"] { background-color: var(--brand-soft) !important; }
+.workspace-root .workspace-content [class*="border-slate-"],
+.workspace-root .workspace-content [class*="border-gray-"] { border-color: var(--line) !important; }
+.workspace-root .workspace-content a.group {
+  color: var(--ink);
+  border-color: var(--line) !important;
+  background: var(--surface) !important;
+}
+.workspace-root .workspace-content a.group:hover {
+  border-color: var(--brand) !important;
+  background: var(--surface) !important;
+}
+.workspace-root .workspace-content a.group > span:last-child { color: var(--brand-dark); }
+
+/* Remove leftover green, amber, orange, red, teal and blue utility accents
+   from the signed-in experience without touching public pages. */
+.workspace-root .workspace-content [class*="bg-emerald-"],
+.workspace-root .workspace-content [class*="bg-green-"],
+.workspace-root .workspace-content [class*="bg-teal-"],
+.workspace-root .workspace-content [class*="bg-lime-"],
+.workspace-root .workspace-content [class*="bg-amber-"],
+.workspace-root .workspace-content [class*="bg-yellow-"],
+.workspace-root .workspace-content [class*="bg-orange-"],
+.workspace-root .workspace-content [class*="bg-red-"],
+.workspace-root .workspace-content [class*="bg-blue-"],
+.workspace-root .workspace-content [class*="bg-cyan-"] {
+  color: var(--brand-dark) !important;
+  background-color: var(--brand-soft) !important;
+}
+.workspace-root .workspace-content [class*="text-emerald-"],
+.workspace-root .workspace-content [class*="text-green-"],
+.workspace-root .workspace-content [class*="text-teal-"],
+.workspace-root .workspace-content [class*="text-lime-"],
+.workspace-root .workspace-content [class*="text-amber-"],
+.workspace-root .workspace-content [class*="text-yellow-"],
+.workspace-root .workspace-content [class*="text-orange-"],
+.workspace-root .workspace-content [class*="text-red-"],
+.workspace-root .workspace-content [class*="text-blue-"],
+.workspace-root .workspace-content [class*="text-cyan-"] { color: var(--brand-dark) !important; }
+.workspace-root .workspace-content [class*="border-emerald-"],
+.workspace-root .workspace-content [class*="border-green-"],
+.workspace-root .workspace-content [class*="border-teal-"],
+.workspace-root .workspace-content [class*="border-lime-"],
+.workspace-root .workspace-content [class*="border-amber-"],
+.workspace-root .workspace-content [class*="border-yellow-"],
+.workspace-root .workspace-content [class*="border-orange-"],
+.workspace-root .workspace-content [class*="border-red-"],
+.workspace-root .workspace-content [class*="border-blue-"],
+.workspace-root .workspace-content [class*="border-cyan-"] {
+  border-color: color-mix(in srgb,var(--brand) 32%,var(--line)) !important;
+}
+.workspace-root .workspace-content [class*="ring-emerald-"],
+.workspace-root .workspace-content [class*="ring-green-"],
+.workspace-root .workspace-content [class*="ring-amber-"],
+.workspace-root .workspace-content [class*="ring-yellow-"],
+.workspace-root .workspace-content [class*="ring-red-"] {
+  --tw-ring-color: color-mix(in srgb,var(--brand) 20%,transparent) !important;
+}
+
+/* Status colors stay pink; status text/icons preserve the meaning. */
+.workspace-root .status-success,
+.workspace-root .status-warning,
+.workspace-root .status-danger,
+.workspace-root .status-info,
+.workspace-root .alert-success,
+.workspace-root .alert-warning,
+.workspace-root .alert-danger,
+.workspace-root .alert-info,
+.workspace-root .qa-grounded-pill,
+.workspace-root .voice-stage-notice,
+.workspace-root .voice-stage-error,
+.workspace-root .qa-inline-error {
+  color: var(--brand-dark) !important;
+  background: var(--brand-soft) !important;
+  border-color: color-mix(in srgb,var(--brand) 26%,var(--line)) !important;
+}
+.workspace-root .status-dot,
+.workspace-root .qa-session-dot,
+.workspace-root .voice-live-dot,
+.workspace-root .provider-status-dot {
+  background-color: var(--brand) !important;
+  color: var(--brand) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--brand) 12%,transparent) !important;
+}
+.workspace-root .capability-status.experimental,
+.workspace-root .voice-provider { color: var(--brand-dark) !important; }
+
+/* Upload, reading, Q&A and voice controls use the same color family. */
+.workspace-root .metric-icon,
+.workspace-root .quick-action-icon,
+.workspace-root .file-icon,
+.workspace-root .empty-mark,
+.workspace-root .qa-empty-mark,
+.workspace-root .chat-source-icon {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.workspace-root .dropzone,
+.workspace-root .file-selected,
+.workspace-root .reader-panel,
+.workspace-root .reader-toolbar,
+.workspace-root .voice-transcript-preview,
+.workspace-root .voice-answer-player,
+.workspace-root .qa-composer,
+.workspace-root .chat-source-panel-head {
+  color: var(--ink);
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.workspace-root .dropzone:hover,
+.workspace-root .dropzone.dragging {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.workspace-root .qa-session-dot { background: var(--brand); }
+.workspace-root .qa-message-avatar { color: #ffffff; background: #111111; }
+.workspace-root .qa-message--assistant .qa-message-avatar { color: #ffffff; background: var(--brand); }
+.workspace-root .qa-message--user .qa-message-avatar { color: #111111; background: var(--brand-soft); }
+.workspace-root .qa-composer-bottom button {
+  color: #ffffff;
+  background: linear-gradient(105deg,#e6007e,#b80063);
+}
+.workspace-root .qa-composer textarea { color: var(--ink); }
+.workspace-root .qa-composer textarea::placeholder { color: var(--muted); }
+.workspace-root .voice-orb-button { border-color: #ffffff; }
+.workspace-root .voice-stage-error { color: var(--brand-dark); background: var(--brand-soft); }
+.workspace-root .mic-orbit-control .mic-button { color: #ffffff; background: #111111; }
+
+/* Primary/secondary actions: keep the existing shape and hover behavior. */
+.workspace-root .workspace-content .btn-primary,
+.workspace-root .workspace-content .chat-add-source,
+.workspace-root .workspace-content .qa-composer-bottom button {
+  color: #ffffff !important;
+  background: linear-gradient(105deg,#e6007e,#b80063) !important;
+  border-color: transparent !important;
+}
+.workspace-root .workspace-content .btn-secondary,
+.workspace-root .workspace-content .chat-reset,
+.workspace-root .workspace-content .qa-mic-action,
+.workspace-root .workspace-content .icon-button {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+.workspace-root .workspace-content .btn-secondary:hover,
+.workspace-root .workspace-content .chat-reset:hover,
+.workspace-root .workspace-content .qa-mic-action:hover,
+.workspace-root .workspace-content .icon-button:hover {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+.workspace-root .workspace-content input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.workspace-root .workspace-content select,
+.workspace-root .workspace-content textarea,
+.workspace-root .workspace-content .field {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+.workspace-root .workspace-content input:focus,
+.workspace-root .workspace-content select:focus,
+.workspace-root .workspace-content textarea:focus,
+.workspace-root .workspace-content .field:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--brand) 14%,transparent);
+}
+.workspace-root .workspace-content input[type="checkbox"],
+.workspace-root .workspace-content input[type="radio"],
+.workspace-root .workspace-content input.toggle { accent-color: var(--brand); }
+.workspace-root .workspace-content input[type="file"] { color: var(--muted); background: var(--surface-2); border-color: var(--brand); }
+.workspace-root .workspace-content input[type="file"]::file-selector-button { color: #ffffff; background: var(--brand); }
+
+/* Reading tables and code blocks. */
+.workspace-root .workspace-content table,
+.workspace-root .workspace-content th,
+.workspace-root .workspace-content td { border-color: var(--line); }
+.workspace-root .workspace-content th { color: var(--ink); background: var(--surface-2); }
+.workspace-root .workspace-content td { color: var(--ink); }
+.workspace-root .workspace-content code { color: var(--brand-dark); background: var(--brand-soft); }
