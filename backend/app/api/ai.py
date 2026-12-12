@@ -52,6 +52,7 @@ from app.services.education_summarizer import (
     SUMMARY_STYLES,
     summarize_educational_content,
 )
+from app.services.visual_understanding import analyze_document_visual_regions
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
@@ -419,8 +420,72 @@ async def education_summary(
             413,
             "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
         )
+    visual_regions: list[dict] = []
+    visual_analysis_warning = None
+    if document.ocr_structured:
+        try:
+            structured_ocr = json.loads(document.ocr_structured)
+            original_file = await get_storage().get(document.storage_key)
+            visual_regions = await analyze_document_visual_regions(
+                original_file,
+                document.content_type,
+                structured_ocr if isinstance(structured_ocr, dict) else None,
+            )
+        except Exception as exc:
+            # A visual inspection failure must not discard the text summary.
+            visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
+
+    layout_status = next(
+        (item for item in visual_regions if item.get("status") == "layout_analysis_status"),
+        {},
+    )
+    if layout_status.get("warning") and not visual_analysis_warning:
+        visual_analysis_warning = str(layout_status["warning"])[:240]
+
+    def normalize_latex(value: str) -> str:
+        value = re.sub(r"\\(?:left|right)\b", "", value)
+        return re.sub(r"\s+", "", value)
+
+    formula_candidates = []
+    for item in visual_regions:
+        if item.get("detected_kind") not in {"formula", "mixed_page"}:
+            continue
+        observation = item.get("observation")
+        observation = observation if isinstance(observation, dict) else {}
+        pix2text_candidate = item.get("pix2text_latex_candidate")
+        vision_candidate = observation.get("latex_candidate")
+        if not vision_candidate and str(observation.get("kind") or "").lower() == "formula":
+            vision_candidate = observation.get("transcription")
+        if not pix2text_candidate and not vision_candidate:
+            continue
+        agreement = None
+        if isinstance(pix2text_candidate, str) and isinstance(vision_candidate, str):
+            agreement = normalize_latex(pix2text_candidate) == normalize_latex(vision_candidate)
+        formula_candidates.append({
+            "page": item.get("page"),
+            "region_id": item.get("region_id"),
+            "ocr_text": item.get("ocr_text") or "",
+            "pix2text_latex_candidate": pix2text_candidate,
+            "vision_latex_candidate": vision_candidate,
+            "independent_candidates_agree": agreement,
+            "review_status": "unverified",
+            "detection_source": item.get("detection_source"),
+        })
+
+    visual_notes = [
+        item for item in visual_regions
+        if item.get("status") in {"model_interpretation_unverified", "visual_analysis_failed"}
+    ]
+    visual_failures = [
+        item for item in visual_regions if item.get("status") == "visual_analysis_failed"
+    ]
+    if visual_failures and not visual_analysis_warning:
+        visual_analysis_warning = (
+            f"{len(visual_failures)} visual region(s) could not be inspected. "
+            "The original OCR text was retained; check those regions against the source page."
+        )
 
     try:
         summary = await summarize_educational_content(
@@ -428,6 +493,7 @@ async def education_summary(
             style=payload.summary_style,
             response_language=normalized_language,
             client=SarvamClient(),
+            visual_notes=visual_notes,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         raise _provider_http_error(exc) from exc
@@ -442,6 +508,42 @@ async def education_summary(
         "document_name": document.original_filename,
         "source_language": document.source_language,
         "characters_processed": len(source_text),
+        "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
+        "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
+        "visual_regions_failed": len(visual_failures),
+        "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
+        "visual_regions_sent_to_vision": int(layout_status.get("regions_sent_to_vision") or 0),
+        "local_layout_enabled": bool(layout_status.get("local_layout_enabled", settings.math_ocr_enabled)),
+        "formula_candidates": formula_candidates,
+        "visual_observations": [
+            {
+                "page": item.get("page"),
+                "region_id": item.get("region_id"),
+                "detected_kind": item.get("detected_kind"),
+                "detection_source": item.get("detection_source"),
+                "structural_description": (
+                    item.get("observation", {}).get("structural_description")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "labels": (
+                    item.get("observation", {}).get("labels")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "relationships": (
+                    item.get("observation", {}).get("relationships")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "uncertainties": (
+                    item.get("observation", {}).get("uncertainties")
+                    if isinstance(item.get("observation"), dict) else []
+                ),
+                "review_status": "unverified",
+            }
+            for item in visual_notes
+            if item.get("status") == "model_interpretation_unverified"
+            and item.get("detected_kind") in {"figure", "table"}
+        ],
+        "visual_analysis_warning": visual_analysis_warning,
     }
 
 

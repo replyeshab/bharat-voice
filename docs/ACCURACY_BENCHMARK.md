@@ -17,7 +17,39 @@ Create a versioned, consented dataset with a stable document ID and source page/
 
 Keep documents from the same source in one split. Do not put pages from one document in both training and held-out evaluation sets. Store ground truth independently from model output.
 
-## 2. Metrics and definitions
+## 2A. Layout, formula and visual-region evaluation
+
+The document-intelligence pipeline must be evaluated separately from text summary
+fluency. Build held-out pages with reviewed bounding boxes and formula ground truth.
+Include GATE CSE mathematics, calculus, linear algebra, probability, algorithms,
+circuit/network diagrams, block diagrams, charts, tables, handwritten notes and
+ordinary photographed documents. Split by source document, not by page.
+
+| Area | Metric | Measurement |
+|---|---|---|
+| Layout detection | Region precision / recall / F1 | Match predicted Formula, Figure, Table and Text regions to reviewed regions at a declared IoU threshold |
+| Region localization | IoU / mAP@0.5 | Compare predicted boxes with human-annotated boxes; report by region class |
+| Formula recognition | Exact LaTeX match | Normalize whitespace and harmless wrapper delimiters only; preserve symbols, signs, grouping, order, superscripts and subscripts |
+| Formula recognition | Normalized edit distance / CDM | Compare token/character edit distance on the exact formula corpus; publish normalization rules |
+| Matrix recognition | Dimension exact match | Correct number of rows and columns |
+| Matrix recognition | Entry accuracy | Exact entry values at their correct row and column positions |
+| Visual descriptions | Label recall and relation F1 | Check labels, arrows, axes, node connections and table structure against source annotations |
+| Grounding | Unsupported-detail rate | Fraction of described labels/relationships not visible in the source crop |
+| Selective routing | Vision-call rate | Candidate crops sent to the VLM divided by pages and total detected regions |
+| Selective routing | Latency and cost per page | Report p50/p95 parse, local layout, crop, VLM and end-to-end times/cost separately |
+| Human review | Review-needed recall | Fraction of genuinely ambiguous or wrong candidate equations flagged for review |
+
+For formula comparisons, do not normalize away mathematical symbols, signs,
+brackets, grouping, superscripts, subscripts, Greek letters or term order. A
+candidate agreement between Pix2Text and a VLM is not ground truth; both can make
+the same mistake. All critical formulas should be reviewed against the source image.
+
+For the routing-efficiency claim, compare (a) VLM on every page against (b) selective
+layout routing on the same held-out documents. Record total VLM images, pages,
+p50/p95 latency, end-to-end failures and provider cost. Do not claim a fixed
+percentage of pages avoided until it is measured on the actual document mix.
+
+## 2B. Existing retrieval and OCR metrics
 
 | Area | Metric | Measurement |
 |---|---|---|
@@ -42,7 +74,7 @@ These are minimum proposed gates for a candidate release. Establish a baseline f
 
 1. **Structural invariants:** 100% of automated contract tests pass. Invalid page citations are removed; no citation may point to a page absent from the source; matrix row order and dimensions must survive parsing unchanged.
 2. **learning-source OCR regression:** no supported-language CER may regress by more than 2 absolute percentage points against the current provider baseline on the same held-out pages. Report CER/WER and sample counts per language.
-3. **Math fidelity:** formula exact-match and matrix dimension/entry accuracy must improve over baseline on the targeted math set. No unresolved symbol may be silently replaced with a guessed value. Any release claim must include exact-match counts and denominators.
+3. **Math fidelity:** formula exact-match, normalized edit distance, region localization and matrix dimension/entry accuracy must improve over baseline on the targeted math set. No unresolved symbol may be silently replaced with a guessed value. Any release claim must include exact-match counts and denominators. Candidate agreement is not a substitute for source review.
 4. **Citation quality:** target at least 98% citation precision on the reviewed Q&A set; every answer claim marked as source-grounded must be traceable to its cited page.
 5. **Retrieval:** report Recall@5, MRR@5 and NDCG@5 overall and per language. A new retriever must beat the BM25 baseline on the agreed held-out set without a material low-resource-language regression.
 6. **Translation:** native reviewers should score adequacy at least 4/5 on average per target language; names, dates, amounts, negation and technical notation must be checked as critical facts, not hidden inside an aggregate score.

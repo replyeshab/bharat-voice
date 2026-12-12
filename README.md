@@ -19,9 +19,72 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 | YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, translate finalized segments and play synthesized speech while the video continues. |
 | Video summaries and timestamp-grounded Q&A | Planned | Persist timestamped source transcripts and reuse the same learning assistant. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
-| Visual formula/diagram understanding | Planned | Preserve page regions and figure crops for image-aware explanations and source verification. |
+| Visual formula/diagram understanding | Implemented prototype · opt-in layout model | Preserve page layout, detect candidate formula/figure/table regions, inspect selected crops with a vision model, and keep unverified candidates separate from OCR text. Requires the optional Pix2Text extra for local DocLayout-YOLO/MFD/MFR detection. |
 
-**Accuracy note:** passing software tests does not establish OCR, summary, translation or answer quality. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
+**Accuracy note:** passing software tests does not establish OCR, summary, translation or answer quality. Visual formula and figure interpretations are candidates that remain unverified until checked against the source page. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
+
+### Layout-aware document and math understanding
+
+BharatVoice keeps the original upload in private storage and keeps OCR text separate
+from machine-generated visual interpretations. The current prototype uses a selective
+pipeline rather than sending every page to a vision model:
+
+1. **Document parsing:** Sarvam Vision Document AI Parse extracts structured JSON
+   blocks, reading order, page dimensions, normalized bounding boxes and block
+   confidence. Parse jobs are split into batches of at most 20 pages.
+2. **Region detection:** PyMuPDF detects embedded page images and vector-heavy
+   regions. When the optional local layout model is enabled, Pix2Text runs its
+   DocLayout-YOLO page layout and MFD/MFR formula detection on a bounded number of
+   pages. Formula, figure and table candidates retain their source page and box.
+3. **Selective visual inspection:** only a bounded number of candidate crops are sent
+   to Sarvam's image-capable `glm5.3-flash` model. Nearby OCR is supplied as context,
+   not treated as proof. The model returns visible labels, structural descriptions,
+   mathematical transcription candidates and uncertainties.
+4. **Study synthesis:** Sarvam `sarvam-105b` synthesizes the structured text and
+   visual observations into Quick Revision, Detailed Concept Notes or Exam-Oriented
+   Notes. It is instructed not to present unverified image transcriptions as exact
+   formulas.
+5. **Review:** Pix2Text and VLM equation outputs are shown separately. Agreement
+   between two model candidates is a useful signal, not mathematical verification.
+   The original page remains the authority.
+
+The layout parser's generic tags are not assumed to be equation or diagram labels.
+The local Pix2Text route is optional because model weights are downloaded on first
+use and can be expensive on a small CPU host. It is disabled by default.
+
+To enable the local math/layout route on a backend that has enough memory and disk:
+
+```bash
+cd backend
+python -m pip install -e ".[math-ocr]"
+```
+
+For Docker deployments, build the backend image with
+`--build-arg INSTALL_MATH_OCR=true` so the optional package is installed. Keep
+`MATH_OCR_ENABLED=false` until the runtime has enough memory and disk for the
+first model-weight download.
+
+Set these backend environment variables (in addition to the existing
+`SARVAM_API_KEY`):
+
+```dotenv
+SARVAM_VISION_MODEL=glm5.3-flash
+SARVAM_VISION_MAX_REGIONS=6
+MATH_OCR_ENABLED=true
+MATH_OCR_DEVICE=cpu
+MATH_OCR_MAX_PAGES=8
+```
+
+The VLM region budget is capped at 12 per summary request; the default is 6.
+The local full-page layout pass is capped at 20 pages and defaults to 8 selected
+pages. Documents without the optional extra still retain Sarvam structured OCR and
+the native PDF image/vector detection path. Provider calls may incur charges.
+
+This prototype does **not** yet claim LaTeX exact-match accuracy, diagram accuracy,
+or latency savings. Math-to-speech normalization and formula-preserving translation
+for un-delimited OCR equations remain follow-up work. See
+[the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) for the metrics and
+held-out evaluation protocol.
 
 ## Product architecture
 
@@ -48,7 +111,7 @@ flowchart TD
 - **PostgreSQL / SQLAlchemy / Alembic:** users, documents, processing jobs, translations and uploaded-video dubbing projects.
 - **Redis / ARQ:** background OCR and uploaded-video dubbing jobs, plus request rate limiting.
 - **Private storage:** source uploads and generated video/audio exports, using the configured local or S3-compatible backend.
-- **OCR providers:** Google Cloud Vision and the optional Bodhan IndicOCR integration, subject to their configured language/task capabilities.
+- **OCR and document understanding:** Sarvam Vision Document AI Parse, Google Cloud Vision and optional Bodhan IndicOCR, subject to configured language/task capabilities. Optional Pix2Text adds local layout and formula detection; selected crops are inspected by GLM-5.3 Flash.
 - **Language providers:** Sarvam for translation, chat, speech and dubbing; configured Gemini/SraVaani speech integrations where applicable.
 - **Next.js:** the student dashboard, upload intake, Study Workspace, material history, language settings and extension-token management.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback.

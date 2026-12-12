@@ -233,3 +233,62 @@ def test_map_record_handles_invalid_or_non_object_model_responses(raw):
     assert result["matrices"] == []
     assert result["formulas"] == []
     assert result["segment_pages"] == [1]
+
+
+@pytest.mark.asyncio
+async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visual_evidence():
+    class RetryClient:
+        def __init__(self):
+            self.calls = []
+
+        async def chat_completion(self, messages, **kwargs):
+            self.calls.append((messages, kwargs))
+            call_number = len(self.calls)
+            if call_number == 1:
+                return "{not valid JSON"
+            if kwargs.get("response_format") == {"type": "json_object"}:
+                return json.dumps({
+                    "topic_outline": ["Differentiation"],
+                    "concepts": [{"name": "Derivative", "explanation": "Rate of change."}],
+                    "definitions": [],
+                    "formulas": [{
+                        "name": "Power rule",
+                        "exact_expression": "d(x^n)/dx = n x^(n-1)",
+                        "variables_and_units": "n is a constant exponent",
+                        "assumptions_and_conditions": "Where the derivative exists",
+                        "topic_context": "Differentiation",
+                        "source_excerpt": "Power rule",
+                        "uncertainties": [],
+                        "source_pages": [1],
+                    }],
+                    "matrices": [],
+                    "processes": [],
+                    "worked_examples": [],
+                    "tables": [],
+                    "uncertainties": [],
+                })
+            return "## Detailed notes\nThe derivative measures a rate of change [Page 1]."
+
+    visual_notes = [{
+        "page": 1,
+        "detected_kind": "formula",
+        "status": "model_interpretation_unverified",
+        "needs_human_review": True,
+        "pix2text_latex_candidate": "n x^{n-1}",
+    }]
+    client = RetryClient()
+
+    result = await summarize_educational_content(
+        "--- Page 1 ---\nThe derivative measures a rate of change.",
+        style="detailed",
+        response_language="en",
+        client=client,
+        visual_notes=visual_notes,
+    )
+
+    assert len(client.calls) == 3
+    assert "valid JSON object" in client.calls[1][0][0]["content"]
+    final_prompt = client.calls[2][0][-1]["content"]
+    assert "visual_region_observations" in final_prompt
+    assert "n x^{n-1}" in final_prompt
+    assert "[Page 1]" in result

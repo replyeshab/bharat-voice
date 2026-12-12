@@ -215,6 +215,10 @@ def _final_prompt(notes: str, style: str, language: str, valid_pages: list[int])
         "in the requested language.\n\n"
         "Grounding and notation rules: use only the supplied structured notes; do not add "
         "outside facts, invented definitions, formulas, examples, exam predictions or citations. "
+        "The visual_region_observations section contains image-model interpretations, not ground truth. "
+        "Never present an unverified visual transcription as an exact source formula. Preserve the "
+        "original OCR text and any LaTeX candidate separately, and explicitly flag disagreement, "
+        "unreadable symbols or missing labels for human review. Do not silently repair notation. "
         "Preserve operators, signs, superscripts, subscripts, variables, units and formula "
         "conditions. Never silently simplify an expression. When notes identify unclear OCR or "
         "missing source information, flag it explicitly. Keep a source page citation beside "
@@ -242,6 +246,7 @@ async def summarize_educational_content(
     style: str,
     response_language: str,
     client: SarvamClient | None = None,
+    visual_notes: list[dict[str, Any]] | None = None,
 ) -> str:
     """Map every source chunk into structured notes, then synthesize the requested study format."""
     if style not in SUMMARY_STYLES:
@@ -276,17 +281,53 @@ async def summarize_educational_content(
                 {"role": "user", "content": _map_prompt(chunk, index, len(chunks), language)},
             ],
             model=None,
-            max_tokens=1400,
+            max_tokens=1800,
             temperature=0.05,
             timeout=90.0,
             response_format={"type": "json_object"},
         )
-        extracted_records.append(_parse_map_record(raw_record, index, chunk))
+        record = _parse_map_record(raw_record, index, chunk)
+        if record.get("raw_extraction"):
+            # One bounded retry prevents malformed/truncated JSON from silently
+            # becoming an empty study-note segment.
+            retry_record = await model.chat_completion(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Return exactly one complete, valid JSON object matching the "
+                            "requested academic knowledge schema. Do not use Markdown fences. "
+                            "Keep all unsupported or unreadable values in uncertainties."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            _map_prompt(chunk, index, len(chunks), language)
+                            + "\\n\\nYour previous response was not valid JSON or was incomplete. "
+                            "Retry the extraction from the source and return a complete JSON object."
+                        ),
+                    },
+                ],
+                model=None,
+                max_tokens=1800,
+                temperature=0,
+                timeout=90.0,
+                response_format={"type": "json_object"},
+            )
+            record = _parse_map_record(retry_record, index, chunk)
+            if record.get("raw_extraction"):
+                record.pop("raw_extraction", None)
+                record.setdefault("uncertainties", []).append(
+                    "Structured extraction remained malformed after one retry; this segment was excluded from synthesis and must be checked against the original page."
+                )
+        extracted_records.append(record)
 
     structured_notes = json.dumps(
         {
             "source_pages": valid_pages,
             "segments": extracted_records,
+            "visual_region_observations": visual_notes or [],
         },
         ensure_ascii=False,
         separators=(",", ":"),

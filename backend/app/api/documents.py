@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import PurePath
 from uuid import UUID
@@ -28,6 +29,12 @@ from app.services.google_vision import (
 )
 from app.services.news_assistant import document_page_count
 from app.services.storage import get_storage
+from app.services.sarvam import LANGUAGE_CODES
+from app.services.sarvam_document_ai import (
+    SarvamDocumentAIClient,
+    SarvamDocumentAINotConfigured,
+    SarvamDocumentAIError,
+)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -72,10 +79,17 @@ async def upload_document(
 
     if ocr_provider == "bodhan_indic_ocr":
         ocr_provider = "bodhan"
-    if ocr_provider not in {"google_vision", "bodhan"}:
-        raise HTTPException(422, "Choose Google Vision or Bodhan IndicOCR.")
+    if ocr_provider not in {"google_vision", "bodhan", "sarvam_vision"}:
+        raise HTTPException(422, "Choose Sarvam Vision, Google Vision or Bodhan IndicOCR.")
 
-    if ocr_provider == "google_vision":
+    if ocr_provider == "sarvam_vision":
+        if source_language not in LANGUAGE_CODES:
+            raise HTTPException(422, "Sarvam Vision does not list this source language.")
+        if not settings.sarvam_ready:
+            raise HTTPException(503, "Sarvam Vision Document AI requires SARVAM_API_KEY on the backend.")
+        if ocr_mode != "document":
+            raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
+    elif ocr_provider == "google_vision":
         if source_language not in GOOGLE_VISION_LANGUAGES:
             raise HTTPException(
                 422,
@@ -162,7 +176,16 @@ async def upload_document(
     # before production or large-document traffic.
     try:
         content = await storage.get(key)
-        if ocr_provider == "google_vision":
+        if ocr_provider == "sarvam_vision":
+            parsed = await SarvamDocumentAIClient().parse_document(
+                content,
+                filename,
+                document.content_type,
+                document.source_language,
+            )
+            extracted = parsed["text"]
+            document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
+        elif ocr_provider == "google_vision":
             vision = GoogleVisionClient()
             if ocr_mode == "scene":
                 extracted = await vision.extract_scene_text(
@@ -188,7 +211,11 @@ async def upload_document(
         document.error_message = None
         job.status = ProcessingStatus.completed
         job.error_message = None
-    except (GoogleVisionNotConfigured, GoogleVisionProviderError, BodhanNotConfigured, BodhanProviderError) as exc:
+    except (
+        GoogleVisionNotConfigured, GoogleVisionProviderError,
+        BodhanNotConfigured, BodhanProviderError,
+        SarvamDocumentAINotConfigured, SarvamDocumentAIError,
+    ) as exc:
         document.status = ProcessingStatus.failed
         document.error_message = str(exc)[:500] or f"{ocr_provider} OCR failed"
         job.status = ProcessingStatus.failed
