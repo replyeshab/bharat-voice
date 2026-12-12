@@ -1,6 +1,7 @@
 """Persistent learning APIs for live browser-video transcripts."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -355,7 +356,13 @@ async def chat_with_video_session(
             # Keep the original question as a lexical fallback.
             pass
 
-    evidence = retrieve_evidence(source_text, retrieval_query, limit=8)
+    evidence = await asyncio.to_thread(
+        retrieve_evidence,
+        source_text,
+        retrieval_query,
+        limit=8,
+        source_id=str(session.id),
+    )
     if not evidence:
         return {
             "answer": "I couldn't find enough matching evidence in the saved transcript to answer this question.",
@@ -513,6 +520,13 @@ async def chat_with_video_session(
             "audio_start": _timestamp(segment.audio_start_s) if segment else None,
             "audio_end": _timestamp(segment.audio_end_s) if segment else None,
             "excerpt": item.text[:650],
+            "rank": item.reference_id,
+            "chunk_id": item.chunk_id,
+            "score": item.score,
+            "retrieval_method": item.retrieval_method,
+            "bm25_score": item.bm25_score,
+            "dense_score": item.dense_score,
+            "reranker_score": item.reranker_score,
         })
 
     return {
