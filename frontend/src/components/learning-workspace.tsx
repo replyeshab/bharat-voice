@@ -622,6 +622,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
         body: JSON.stringify({
           question: prompt,
           response_language: responseLanguage,
+          history: videoChatMessages.slice(-6).map(({ role, content }) => ({ role, content })),
         }),
       });
       setVideoChatMessages((current) => [
@@ -1073,6 +1074,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div className="flex items-center justify-between gap-2"><strong className="text-sm text-slate-900">Video study summary</strong><span className="text-[10px] uppercase text-slate-500">{videoSummary.summary_style}</span></div>
                   <div className="mt-3 space-y-3">{renderStudyNotes(videoSummary.summary)}</div>
                   <p className="mt-3 border-t border-slate-200 pt-2 text-[11px] leading-5 text-slate-500">{videoSummary.segments_processed} segments summarized. {videoSummary.timestamp_note}</p>
+                  <details className="mt-3 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Show audio-time references</summary><div className="mt-2 max-h-32 space-y-1 overflow-y-auto">{videoSummary.reference_timestamps.map((reference) => <p key={reference.reference}>[Page {reference.reference}] {reference.audio_start}–{reference.audio_end}</p>)}</div></details>
                 </div>}
                 <div className="mt-4 max-h-[480px] space-y-3 overflow-y-auto border-t border-slate-100 pt-4">
                   {selectedVideoSession.segments.map((segment) => <article key={segment.id} className="border-b border-slate-100 pb-3 last:border-b-0">
