@@ -59,7 +59,13 @@ function shorten(value: string, max: number) {
   return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }
 
-export function ConceptMapView({ map }: { map: ConceptMapData }) {
+export function ConceptMapView({
+  map,
+  showSourcePages = true,
+}: {
+  map: ConceptMapData;
+  showSourcePages?: boolean;
+}) {
   const nodes = map.nodes.slice(0, 8);
   const byId = new Map<string, { node: ConceptMapNode; index: number }>(
     nodes.map((node, index) => [node.id, { node, index }]),
@@ -137,9 +143,11 @@ export function ConceptMapView({ map }: { map: ConceptMapData }) {
 
           {nodes.map((node, index) => {
             const position = nodePosition(index);
-            const pageText = node.source_pages.length
-              ? `Source ${node.source_pages.map((page) => `p.${page}`).join(", ")}`
-              : "Source page not assigned";
+            const pageText = showSourcePages
+              ? node.source_pages.length
+                ? `Source ${node.source_pages.map((page) => `p.${page}`).join(", ")}`
+                : "Source page not assigned"
+              : "Video references appear in the study notes";
             return (
               <g key={node.id}>
                 <rect
@@ -187,7 +195,7 @@ export function ConceptMapView({ map }: { map: ConceptMapData }) {
         </div>
       )}
       <p className="mt-3 text-[10px] leading-4 text-slate-500">
-        AI-generated study aid. Check the cited source pages before relying on a relationship or interpretation.
+        AI-generated study aid. Check the original document pages or cited video transcript references before relying on a relationship or interpretation.
       </p>
     </section>
   );
