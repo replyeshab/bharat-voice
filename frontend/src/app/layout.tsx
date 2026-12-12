@@ -6,6 +6,7 @@ import "./video-background-fix.css";
 import "./premium-pink.css";
 import "./product-experience.css";
 import "./unified-design-system.css";
+import "./workspace-colors.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 
