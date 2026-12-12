@@ -4,7 +4,7 @@ from app.services.sarvam import SarvamClient
 
 
 @pytest.mark.asyncio
-async def test_news_summary_uses_structured_fact_preserving_prompt(monkeypatch):
+async def test_text_summary_uses_structured_fact_preserving_prompt(monkeypatch):
     client = object.__new__(SarvamClient)
     captured = {}
 
@@ -29,7 +29,7 @@ async def test_news_summary_uses_structured_fact_preserving_prompt(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_long_news_summary_uses_map_reduce_and_includes_all_segments(monkeypatch):
+async def test_long_text_summary_uses_map_reduce_and_includes_all_segments(monkeypatch):
     client = object.__new__(SarvamClient)
     calls = []
 
@@ -54,8 +54,8 @@ async def test_long_news_summary_uses_map_reduce_and_includes_all_segments(monke
 
 
 @pytest.mark.asyncio
-async def test_empty_article_is_rejected_before_model_call():
+async def test_empty_text_is_rejected_before_model_call():
     client = object.__new__(SarvamClient)
 
-    with pytest.raises(Exception, match="no readable article text"):
+    with pytest.raises(Exception, match="no readable document text"):
         await client.summarize("   ")
