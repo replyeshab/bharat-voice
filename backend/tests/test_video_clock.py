@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from app.services.video_clock import (
@@ -55,7 +53,9 @@ def test_audio_range_interpolates_player_time():
         1,
         3,
     )
-    assert mapped == pytest.approx((12.0, 16.0, "interpolated"))
+    assert mapped is not None
+    assert mapped[:2] == pytest.approx((12.0, 16.0))
+    assert mapped[2] == "interpolated"
 
 
 def test_pause_is_mapped_without_advancing_video_time():
@@ -64,7 +64,9 @@ def test_pause_is_mapped_without_advancing_video_time():
         10.2,
         10.8,
     )
-    assert mapped == pytest.approx((42.0, 42.0, "interpolated"))
+    assert mapped is not None
+    assert mapped[:2] == pytest.approx((42.0, 42.0))
+    assert mapped[2] == "interpolated"
 
 
 def test_playback_rate_change_is_interpolated_from_observed_clock():
@@ -73,7 +75,9 @@ def test_playback_rate_change_is_interpolated_from_observed_clock():
         0.5,
         1.5,
     )
-    assert mapped == pytest.approx((0.75, 2.25, "interpolated"))
+    assert mapped is not None
+    assert mapped[:2] == pytest.approx((0.75, 2.25))
+    assert mapped[2] == "interpolated"
 
 
 def test_seek_epoch_change_is_never_interpolated_across():
