@@ -137,6 +137,7 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
                 try:
                     await storage.delete(key)
                 except Exception:
+                    results["storage"]["ok"] = False
                     results["storage"]["cleanup_ok"] = False
 
     results["ready"] = all(
