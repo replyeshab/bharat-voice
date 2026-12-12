@@ -287,7 +287,11 @@ async def summarize_video_session(
     concept_map = None
     concept_map_warning = None
     try:
-        concept_map = await generate_concept_map(summary, client=SarvamClient())
+        concept_map = await generate_concept_map(
+            summary,
+            client=SarvamClient(),
+            allow_page_refs=False,
+        )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         concept_map_warning = str(exc)[:240]
 
