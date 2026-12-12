@@ -2,6 +2,7 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
+from fastapi import HTTPException
 
 from app.services.office_documents import (
     DOCX_MIME,
@@ -94,8 +95,9 @@ def test_file_validation_accepts_well_formed_docx_and_pptx():
 def test_file_validation_rejects_a_fake_office_zip_package():
     fake = _zip_bytes({"not-an-office-file.txt": "hello"})
 
-    with pytest.raises(Exception):
+    with pytest.raises(HTTPException) as error:
         inspect_file("notes.docx", DOCX_MIME, fake)
+    assert error.value.status_code == 415
 
 
 def test_office_parser_rejects_archive_path_traversal():
