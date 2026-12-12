@@ -317,8 +317,9 @@ async def summarize_educational_content(
             )
             record = _parse_map_record(retry_record, index, chunk)
             if record.get("raw_extraction"):
+                record.pop("raw_extraction", None)
                 record.setdefault("uncertainties", []).append(
-                    "Structured extraction remained malformed after one retry; verify this segment against the original page."
+                    "Structured extraction remained malformed after one retry; this segment was excluded from synthesis and must be checked against the original page."
                 )
         extracted_records.append(record)
 
