@@ -1,7 +1,7 @@
 import json
 import re
 from pathlib import PurePath
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import fitz
 from arq import create_pool
@@ -26,15 +26,21 @@ from app.services.sarvam import LANGUAGE_CODES
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-async def _enqueue_ocr_job(document_id: UUID, user_id: UUID) -> None:
-    """Enqueue OCR with a stable ARQ job ID so retries do not create duplicates."""
+async def _enqueue_ocr_job(
+    document_id: UUID,
+    user_id: UUID,
+    *,
+    retry_token: str | None = None,
+) -> None:
+    """Enqueue OCR with an idempotent initial ID or a unique explicit-retry ID."""
+    job_id = f"ocr:{document_id}" if retry_token is None else f"ocr:{document_id}:retry:{retry_token}"
     redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
     try:
         await redis.enqueue_job(
             "run_ocr",
             str(document_id),
             str(user_id),
-            _job_id=f"ocr:{document_id}",
+            _job_id=job_id,
         )
     finally:
         await redis.aclose()
@@ -189,6 +195,75 @@ async def upload_document(
 
     return _document_response(document)
 
+
+
+@router.post(
+    "/{document_id}/retry",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_document_ocr(
+    document_id: UUID,
+    paid_ocr_consent: bool = Form(default=False),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explicitly retry a failed OCR job after fresh confirmation of metered processing."""
+    document = await db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user.id,
+        )
+    )
+    if not document:
+        raise HTTPException(404, "Document not found.")
+    if document.status != ProcessingStatus.failed:
+        raise HTTPException(409, "Only a failed document can be retried.")
+    if not paid_ocr_consent:
+        raise HTTPException(
+            400,
+            "Confirm that the selected cloud OCR provider may process this file and consume API credits.",
+        )
+
+    if document.ocr_provider == "google_vision" and not settings.google_vision_ready:
+        raise HTTPException(503, "Google Cloud Vision is not configured.")
+    if document.ocr_provider in {"sarvam_vision", "bodhan"} and not settings.sarvam_ready and document.ocr_provider == "sarvam_vision":
+        raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
+    if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
+        raise HTTPException(503, "Bodhan IndicOCR is not configured.")
+    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan"}:
+        raise HTTPException(422, "This document uses an unsupported OCR provider.")
+
+    job = await db.scalar(
+        select(Job).where(
+            Job.document_id == document.id,
+            Job.user_id == user.id,
+            Job.job_type == "ocr",
+        )
+    )
+    if not job:
+        raise HTTPException(409, "The original OCR job record is missing. Please upload the source again.")
+
+    document.status = ProcessingStatus.queued
+    document.error_message = None
+    job.status = ProcessingStatus.queued
+    job.error_message = None
+    job.attempts = 0
+    await db.commit()
+    await db.refresh(document)
+
+    retry_token = uuid4().hex
+    try:
+        await _enqueue_ocr_job(document.id, user.id, retry_token=retry_token)
+    except Exception as exc:
+        document.status = ProcessingStatus.failed
+        document.error_message = "The OCR queue is unavailable. Your source file is retained; try again later."
+        job.status = ProcessingStatus.failed
+        job.error_message = document.error_message
+        await db.commit()
+        raise HTTPException(503, document.error_message) from exc
+
+    return _document_response(document)
 
 
 @router.get("", response_model=list[DocumentResponse])
