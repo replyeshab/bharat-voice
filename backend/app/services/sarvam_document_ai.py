@@ -152,6 +152,7 @@ class SarvamDocumentAIClient:
             )
             state = str(status_payload.get("status") or "").lower()
             if state in TERMINAL_STATES:
+                status_payload["status"] = state
                 break
             await asyncio.sleep(3.0)
         else:
@@ -231,10 +232,12 @@ class SarvamDocumentAIClient:
                     "Sarvam Document AI returned no structured page blocks."
                 )
             for document in documents:
+                batch_page_index = 0
                 for page in document.get("pages", []) if isinstance(document.get("pages"), list) else []:
                     if not isinstance(page, dict):
                         continue
-                    page_num = page.get("page_num") or page.get("page_number") or len(all_pages) + 1
+                    page_num = page.get("page_num") or page.get("page_number") or batch_page_index + 1
+                    batch_page_index += 1
                     blocks: list[dict[str, Any]] = []
                     raw_blocks = page.get("blocks") if isinstance(page.get("blocks"), list) else []
                     for block in raw_blocks:
