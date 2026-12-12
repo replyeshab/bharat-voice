@@ -54,6 +54,10 @@ from app.services.education_summarizer import (
     summarize_educational_content,
 )
 from app.services.visual_understanding import analyze_document_visual_regions
+from app.services.multimodal_evidence import (
+    get_document_visual_observations,
+    visual_observations_to_evidence,
+)
 from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
@@ -436,28 +440,15 @@ async def education_summary(
         )
     visual_regions: list[dict] = []
     visual_analysis_warning = None
-    if document.ocr_structured:
-        try:
-            structured_ocr = json.loads(document.ocr_structured)
-            original_file = await get_storage().get(document.storage_key)
-            visual_regions = await analyze_document_visual_regions(
-                original_file,
-                document.content_type,
-                structured_ocr if isinstance(structured_ocr, dict) else None,
-            )
-        except Exception as exc:
-            # A visual inspection failure must not discard the text summary.
-            visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
+    try:
+        visual_regions = await get_document_visual_observations(document)
+    except Exception as exc:
+        # A supplementary visual pass must never discard the source OCR summary.
+        visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
 
-    layout_status = next(
-        (item for item in visual_regions if item.get("status") == "layout_analysis_status"),
-        {},
-    )
-    if layout_status.get("warning") and not visual_analysis_warning:
-        visual_analysis_warning = str(layout_status["warning"])[:240]
-
+    layout_status: dict = {}
     def normalize_latex(value: str) -> str:
         value = re.sub(r"\\(?:left|right)\b", "", value)
         return re.sub(r"\s+", "", value)
@@ -526,8 +517,8 @@ async def education_summary(
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
         "visual_regions_failed": len(visual_failures),
         "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
-        "visual_regions_sent_to_vision": int(layout_status.get("regions_sent_to_vision") or 0),
-        "local_layout_enabled": bool(layout_status.get("local_layout_enabled", settings.math_ocr_enabled)),
+        "visual_regions_sent_to_vision": len(visual_regions),
+        "local_layout_enabled": bool(settings.math_ocr_enabled),
         "formula_candidates": formula_candidates,
         "visual_observations": [
             {
@@ -845,16 +836,37 @@ async def learning_chat(
                 # Keep the original-language query as a lexical fallback.
                 pass
     retrieval_query = " ".join(retrieval_queries).strip()
-    evidence = await asyncio.to_thread(
-        retrieve_evidence_across_documents,
-        [
+    visual_evidence_by_document: dict[str, dict[int, str]] = {}
+    evidence_documents: list[EvidenceDocument] = []
+    for document in ordered_documents:
+        try:
+            observations = await get_document_visual_observations(document)
+            visual_evidence_by_document[str(document.id)] = visual_observations_to_evidence(
+                [item for item in observations if item.get("status") == "model_interpretation_unverified"]
+            )
+        except Exception:
+            # Keep text Q&A available when optional visual providers are unavailable.
+            visual_evidence_by_document[str(document.id)] = {}
+        page_visual_text = visual_evidence_by_document[str(document.id)]
+        combined_text = document.ocr_text or ""
+        if page_visual_text:
+            combined_text += "\\n\\n" + "\\n\\n".join(
+                f"--- Page {page} ---\\n{text}"
+                for page, text in sorted(page_visual_text.items())
+            )
+        evidence_documents.append(
             EvidenceDocument(
                 document_id=str(document.id),
                 document_name=document.original_filename,
-                text=document.ocr_text or "",
+                text=combined_text,
             )
-            for document in ordered_documents
-        ],
+        )
+    # Persist newly generated visual observations so subsequent questions reuse
+    # the same bounded provider analysis rather than repeatedly incurring vision calls.
+    await db.commit()
+    evidence = await asyncio.to_thread(
+        retrieve_evidence_across_documents,
+        evidence_documents,
         retrieval_query,
         page_ranges=page_ranges,
         limit=8,
@@ -875,7 +887,11 @@ async def learning_chat(
     for item in evidence:
         document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "learning material").strip()[:255]
         page_label = f" [Page {item.page_number}]" if item.page_number else ""
-        evidence_kind = "Learning material"
+        evidence_kind = (
+            "Unverified visual model interpretation — check the original page"
+            if "[VISUAL MODEL INTERPRETATION" in item.text
+            else "Learning material"
+        )
         evidence_parts.append(
             f"[S{item.reference_id}] [{evidence_kind}: {document_label}]{page_label}\n{item.text}"
         )
