@@ -75,7 +75,14 @@ async def list_languages():
         bodhan_supported_modes = ["document"] if code in BODHAN_OCR_LANGUAGES else []
         google_configured = bool(settings.google_vision_ready)
         bodhan_configured = bool(settings.bodhan_api_key)
+        sarvam_vision_supported = code in LANGUAGE_CODES
+        sarvam_vision_configured = bool(settings.sarvam_ready)
         provider_options = {
+            "sarvam_vision": {
+                "supported": sarvam_vision_supported,
+                "configured": sarvam_vision_configured,
+                "modes": ["document"] if sarvam_vision_supported else [],
+            },
             "google_vision": {
                 "supported": bool(google_supported_modes),
                 "configured": google_configured,
@@ -89,6 +96,10 @@ async def list_languages():
         }
         configured_modes = set()
         supported_modes = set()
+        if sarvam_vision_supported:
+            supported_modes.add("document")
+            if sarvam_vision_configured:
+                configured_modes.add("document")
         if google_supported_modes:
             supported_modes.update(google_supported_modes)
             if google_configured:
@@ -113,6 +124,7 @@ async def list_languages():
                 else "supported"
             )
             provider_names = {
+                "sarvam_vision": "Sarvam Vision Document AI",
                 "google_vision": "Google Cloud Vision",
                 "bodhan_indic_ocr": "Bodhan IndicOCR",
             }
@@ -124,7 +136,9 @@ async def list_languages():
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
                 "note": (
-                    "Bodhan IndicOCR is an optional metered cloud API; Google Vision is also available where listed. Review names, numbers and reading order."
+                    "Sarvam Vision preserves page layout, reading order and bounding boxes; image-region descriptions are model interpretations and require review. Google Vision and Bodhan remain alternatives where listed."
+                    if sarvam_vision_configured and len(configured_providers) == 1
+                    else "Bodhan IndicOCR is an optional metered cloud API; Google Vision is also available where listed. Review names, numbers and reading order."
                     if len(configured_providers) > 1
                     else "Bodhan IndicOCR is an optional metered hosted API. Review names, numbers and reading order."
                     if configured_providers == ["bodhan_indic_ocr"]
@@ -133,6 +147,7 @@ async def list_languages():
             }
         elif supported_providers:
             provider_names = {
+                "sarvam_vision": "Sarvam Vision Document AI",
                 "google_vision": "Google Cloud Vision",
                 "bodhan_indic_ocr": "Bodhan IndicOCR",
             }
