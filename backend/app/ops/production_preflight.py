@@ -1,0 +1,164 @@
+"""Verify production configuration and runtime dependencies before a release.
+
+Run from backend/: python -m app.ops.production_preflight
+Use --probe-storage to perform a temporary put/get/delete against the configured
+private storage bucket. No provider API calls are made by default.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+from typing import Any
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from redis.asyncio import Redis
+from sqlalchemy import text as sql_text
+
+from app.core.config import settings
+from app.core.database import engine
+
+
+def configuration_issues(config: Any) -> list[str]:
+    issues: list[str] = []
+    if str(getattr(config, "app_env", "")).lower() != "production":
+        issues.append("APP_ENV must be production for this release preflight.")
+    secret = str(getattr(config, "secret_key", "") or "")
+    if len(secret) < 32 or secret == "development-only-change-me":
+        issues.append("SECRET_KEY must be a unique value with at least 32 characters.")
+    origins = list(getattr(config, "allowed_origins", []) or [])
+    hosts = list(getattr(config, "allowed_hostnames", []) or [])
+    if not origins or any(not origin.startswith("https://") for origin in origins):
+        issues.append("CORS_ORIGINS must contain only explicit HTTPS origins.")
+    if not hosts or "*" in hosts or "0.0.0.0" in hosts:
+        issues.append("ALLOWED_HOSTS must contain explicit hostnames and no wildcard.")
+    database_url = str(getattr(config, "database_url", "") or "")
+    if not database_url.startswith(("postgresql+asyncpg://", "postgresql://")):
+        issues.append("DATABASE_URL must point to PostgreSQL.")
+    redis_url = str(getattr(config, "redis_url", "") or "")
+    if not redis_url.startswith(("redis://", "rediss://")) or "localhost" in redis_url or "127.0.0.1" in redis_url:
+        issues.append("REDIS_URL must point to a reachable non-local Redis service.")
+    if getattr(config, "storage_backend", None) != "s3":
+        issues.append("STORAGE_BACKEND must be s3; ephemeral local storage is not production-safe.")
+    if not getattr(config, "s3_bucket", None):
+        issues.append("S3_BUCKET is required.")
+    if not getattr(config, "s3_access_key_id", None) or not getattr(config, "s3_secret_access_key", None):
+        issues.append("S3 credentials are required.")
+    if not getattr(config, "sarvam_api_key", None):
+        issues.append("SARVAM_API_KEY is required for the configured learning and live speech features.")
+    if not (
+        getattr(config, "google_cloud_vision_api_key", None)
+        or getattr(config, "bodhan_api_key", None)
+    ):
+        issues.append("Configure at least one supported cloud OCR provider.")
+    if getattr(config, "math_ocr_enabled", False) and importlib.util.find_spec("pix2text") is None:
+        issues.append("MATH_OCR_ENABLED is true but the optional pix2text package is not installed.")
+    return issues
+
+
+def _migration_head() -> str:
+    backend_root = Path(__file__).resolve().parents[2]
+    alembic_config = Config(str(backend_root / "alembic.ini"))
+    script = ScriptDirectory.from_config(alembic_config)
+    head = script.get_current_head()
+    if not head:
+        raise RuntimeError("Alembic has no single current head.")
+    return head
+
+
+async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
+    results: dict[str, Any] = {
+        "configuration": {"ok": False, "issues": []},
+        "database": {"ok": False},
+        "migration": {"ok": False},
+        "redis": {"ok": False},
+        "worker": {"ok": False},
+        "storage": {"ok": not probe_storage, "probed": probe_storage},
+    }
+    issues = configuration_issues(settings)
+    results["configuration"] = {"ok": not issues, "issues": issues}
+    if issues:
+        results["ready"] = False
+        return results
+
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(sql_text("SELECT 1"))
+            results["database"] = {"ok": True}
+            try:
+                current = await connection.scalar(sql_text("SELECT version_num FROM alembic_version"))
+                expected = _migration_head()
+                results["migration"] = {
+                    "ok": current == expected,
+                    "current": current,
+                    "expected": expected,
+                }
+            except Exception as exc:
+                results["migration"] = {"ok": False, "error": type(exc).__name__}
+    except Exception as exc:
+        results["database"] = {"ok": False, "error": type(exc).__name__}
+
+    redis_client = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=3,
+        socket_timeout=3,
+    )
+    try:
+        results["redis"] = {"ok": bool(await redis_client.ping())}
+        results["worker"] = {
+            "ok": bool(await redis_client.exists("bharatvoice:arq:worker-health"))
+        }
+    except Exception as exc:
+        results["redis"] = {"ok": False, "error": type(exc).__name__}
+        results["worker"] = {"ok": False, "error": "Redis unavailable"}
+    finally:
+        await redis_client.aclose()
+
+    if probe_storage:
+        from app.services.storage import get_storage
+
+        storage = get_storage()
+        key = None
+        payload = b"bharatvoice-production-preflight-v1"
+        try:
+            key = await storage.put(payload, ".preflight")
+            restored = await storage.get(key)
+            if restored != payload:
+                raise RuntimeError("Storage round-trip content mismatch.")
+            results["storage"] = {"ok": True, "probed": True}
+        except Exception as exc:
+            results["storage"] = {"ok": False, "probed": True, "error": type(exc).__name__}
+        finally:
+            if key:
+                try:
+                    await storage.delete(key)
+                except Exception:
+                    results["storage"]["cleanup_ok"] = False
+
+    results["ready"] = all(
+        results[name]["ok"]
+        for name in ("configuration", "database", "migration", "redis", "worker", "storage")
+    )
+    return results
+
+
+async def _main() -> int:
+    parser = argparse.ArgumentParser(description="Run BharatVoice production preflight checks.")
+    parser.add_argument(
+        "--probe-storage",
+        action="store_true",
+        help="Perform a temporary S3 put/get/delete check; this writes and removes one test object.",
+    )
+    args = parser.parse_args()
+    report = await run_preflight(probe_storage=args.probe_storage)
+    print(json.dumps(report, indent=2))
+    await engine.dispose()
+    return 0 if report.get("ready") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(_main()))
