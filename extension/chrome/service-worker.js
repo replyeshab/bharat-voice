@@ -18,9 +18,19 @@ async function sendToOffscreen(message) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.target === "bharatvoice-offscreen") return false;
 
+  if (message.type === "VIDEO_CLOCK_SYNC") {
+    if (sender.tab?.id === activeTabId && message.clock && typeof message.clock === "object") {
+      sendToOffscreen({ type: "OFFSCREEN_MEDIA_CLOCK", clock: message.clock }).catch(() => {});
+    }
+    return false;
+  }
+
   if (message.type === "START_LIVE_TRANSLATION") {
     activeTabId = message.tabId;
-    sendToOffscreen({
+    chrome.scripting.executeScript({
+      target: { tabId: message.tabId },
+      files: ["content-script.js"],
+    }).catch(() => null).then(() => sendToOffscreen({
       type: "OFFSCREEN_START",
       streamId: message.streamId,
       backendUrl: message.backendUrl,
@@ -28,14 +38,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       targetLanguage: message.targetLanguage,
       sourceTitle: message.sourceTitle,
       audioConsent: message.audioConsent === true,
-    }).then((result) => sendResponse(result || { ok: true }))
+    })).then((result) => sendResponse(result || { ok: true }))
       .catch((error) => sendResponse({ ok: false, error: error.message || "Offscreen capture could not start." }));
     return true;
   }
 
   if (message.type === "STOP_LIVE_TRANSLATION") {
+    const stoppingTabId = activeTabId;
     sendToOffscreen({ type: "OFFSCREEN_STOP" })
-      .then(() => sendResponse({ ok: true }))
+      .then(() => {
+        if (stoppingTabId !== null) {
+          chrome.tabs.sendMessage(stoppingTabId, { type: "STOP_VIDEO_CLOCK" }).catch(() => {});
+        }
+        activeTabId = null;
+        sendResponse({ ok: true });
+      })
       .catch((error) => sendResponse({ ok: false, error: error.message || "Could not stop capture." }));
     return true;
   }
@@ -49,6 +66,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     };
     chrome.runtime.sendMessage(outgoing).catch(() => {});
     if (message.state === "stopped" || message.state === "error") {
+      const stoppingTabId = activeTabId;
+      if (stoppingTabId !== null) {
+        chrome.tabs.sendMessage(stoppingTabId, { type: "STOP_VIDEO_CLOCK" }).catch(() => {});
+      }
       activeTabId = null;
       chrome.storage.session.set({ liveActive: false }).catch(() => {});
       chrome.offscreen.closeDocument().catch(() => {});
