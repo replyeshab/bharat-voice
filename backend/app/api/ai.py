@@ -445,8 +445,8 @@ async def education_summary(
         visual_analysis_warning = str(layout_status["warning"])[:240]
 
     def normalize_latex(value: str) -> str:
-        value = re.sub(r"\\\\(?:left|right)\\b", "", value)
-        return re.sub(r"\\s+", "", value)
+        value = re.sub(r"\\(?:left|right)\b", "", value)
+        return re.sub(r"\s+", "", value)
 
     formula_candidates = []
     for item in visual_regions:
