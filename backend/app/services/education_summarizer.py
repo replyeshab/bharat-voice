@@ -268,10 +268,11 @@ def normalize_concept_map(raw: str, valid_pages: set[int] | None = None) -> dict
     for item in raw_nodes[:8]:
         if not isinstance(item, dict):
             continue
-        node_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(item.get("id") or ""))[:32]
+        raw_id = str(item.get("id") or "").strip()
+        node_id = re.sub(r"[^a-zA-Z0-9_-]", "", raw_id)[:32]
         label = str(item.get("label") or "").strip()[:80]
         detail = str(item.get("detail") or "").strip()[:260]
-        if not node_id or node_id in seen_ids or not label:
+        if not node_id or node_id != raw_id or node_id in seen_ids or not label:
             continue
         pages: list[int] = []
         if isinstance(item.get("source_pages"), list):
