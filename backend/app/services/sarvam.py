@@ -1,5 +1,6 @@
 import base64
 import io
+import re
 import wave
 from typing import Any
 
@@ -63,6 +64,37 @@ SUMMARY_LANGUAGE_NAMES = {
 # Text-LID is a separate service from Saaras audio-language detection. Keep its
 # narrower documented set; Saaras v4 itself accepts every code in SPEECH_LANGUAGES.
 DETECTION_LANGUAGES = {"en", "hi", "bn", "gu", "kn", "ml", "mr", "or", "od", "pa", "ta", "te"}
+
+
+_DELIMITED_MATH_RE = re.compile(
+    r"\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)"
+)
+
+
+def _mask_delimited_math(text: str) -> tuple[str, dict[str, str]]:
+    """Protect explicitly delimited LaTeX spans from machine translation."""
+    protected: dict[str, str] = {}
+
+    def replace(match: re.Match[str]) -> str:
+        token = f"BVXMATHSPAN{len(protected):04d}QXZ"
+        protected[token] = match.group(0)
+        return token
+
+    return _DELIMITED_MATH_RE.sub(replace, text), protected
+
+
+def _restore_delimited_math(text: str, protected: dict[str, str]) -> str:
+    """Restore every protected expression, failing closed if translation changed a token."""
+    restored = text
+    for token, expression in protected.items():
+        count = restored.count(token)
+        if count != 1:
+            raise SarvamProviderError(
+                "The translation model altered a protected mathematical expression. "
+                "The translation was stopped to avoid corrupting the equation."
+            )
+        restored = restored.replace(token, expression)
+    return restored
 
 
 class SarvamClient:
@@ -142,7 +174,8 @@ class SarvamClient:
     async def translate(self, text: str, source_language: str, target_language: str) -> str:
         source = self.normalize_language(source_language)
         target = self.normalize_language(target_language)
-        pieces = self._split_text(text)
+        protected_text, protected_math = _mask_delimited_math(text)
+        pieces = self._split_text(protected_text)
         translated: list[str] = []
         for piece in pieces:
             data = await self._post_json(
@@ -159,7 +192,8 @@ class SarvamClient:
             if not isinstance(result, str) or not result.strip():
                 raise SarvamProviderError("Sarvam Translate did not return translated text")
             translated.append(result.strip())
-        return "\n".join(translated)
+        combined = "\n".join(translated)
+        return _restore_delimited_math(combined, protected_math)
 
     async def detect_language(self, text: str) -> tuple[str, None] | None:
         sample = text.strip()[:1000]
