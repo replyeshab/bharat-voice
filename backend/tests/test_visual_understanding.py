@@ -85,7 +85,7 @@ async def test_embedded_pdf_images_are_routed_to_visual_model(monkeypatch):
                 '"uncertainties":[],"needs_human_review":true}'
             )
 
-    monkeypatch.setattr(settings, "sarvam_ready", True)
+    monkeypatch.setattr(settings, "sarvam_api_key", "test-sarvam-key")
     monkeypatch.setattr(settings, "math_ocr_enabled", False)
     monkeypatch.setattr(visual, "SarvamClient", FakeSarvamClient)
 
