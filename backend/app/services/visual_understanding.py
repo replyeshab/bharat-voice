@@ -10,6 +10,7 @@ import asyncio
 import io
 import json
 import re
+from threading import Lock
 from typing import Any
 
 import fitz
@@ -18,16 +19,63 @@ from PIL import Image
 from app.core.config import settings
 from app.services.sarvam import SarvamClient
 
-VISUAL_TAGS = ("formula", "equation", "math", "figure", "diagram", "chart", "graph", "image", "illustration")
+VISUAL_TAGS = ("formula", "equation", "math", "figure", "diagram", "chart", "graph", "image", "illustration", "picture", "photo", "photograph")
 MATH_SIGNAL = re.compile(
-    r"(?:\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|[A-Za-z0-9)]\\s*[_^][{A-Za-z0-9(])"
+    r"(?:\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|[A-Za-z0-9)]\s*[_^][{A-Za-z0-9(])"
 )
+
+_PIX2TEXT_LOCK = Lock()
+_PIX2TEXT_ENGINE: Any = None
+_PIX2TEXT_INITIALIZED = False
+_PIX2TEXT_ERROR: str | None = None
+
+
+def _recognize_formula_with_pix2text(image_bytes: bytes, *, mixed: bool) -> tuple[str | None, str]:
+    """Run optional local Pix2Text MFR in a worker thread; never block the event loop."""
+    global _PIX2TEXT_ENGINE, _PIX2TEXT_INITIALIZED, _PIX2TEXT_ERROR
+    if not settings.math_ocr_enabled:
+        return None, "disabled"
+    with _PIX2TEXT_LOCK:
+        if not _PIX2TEXT_INITIALIZED:
+            _PIX2TEXT_INITIALIZED = True
+            try:
+                from pix2text import Pix2Text
+
+                _PIX2TEXT_ENGINE = Pix2Text.from_config(
+                    enable_formula=True,
+                    enable_table=False,
+                    device=settings.math_ocr_device,
+                )
+            except ImportError:
+                _PIX2TEXT_ERROR = "Pix2Text is not installed. Install the optional backend math-ocr extra."
+            except Exception as exc:
+                _PIX2TEXT_ERROR = str(exc)[:240]
+        if _PIX2TEXT_ENGINE is None:
+            return None, "unavailable"
+        try:
+            with Image.open(io.BytesIO(image_bytes)) as opened:
+                crop = opened.convert("RGB")
+            result = (
+                _PIX2TEXT_ENGINE.recognize_text_formula(crop, return_text=True)
+                if mixed
+                else _PIX2TEXT_ENGINE.recognize_formula(crop, return_text=True)
+            )
+            if isinstance(result, str) and result.strip():
+                return result.strip(), "candidate_returned"
+            if isinstance(result, list):
+                rendered = "\n".join(str(item).strip() for item in result if str(item).strip())
+                if rendered:
+                    return rendered, "candidate_returned"
+            return None, "no_candidate"
+        except Exception as exc:
+            _PIX2TEXT_ERROR = str(exc)[:240]
+            return None, "failed"
 
 
 def _candidate_kind(block: dict[str, Any]) -> str | None:
     tag = str(block.get("layout_tag") or "").lower()
     text = str(block.get("text") or "")
-    if any(token in tag for token in ("figure", "diagram", "chart", "graph", "image", "illustration")):
+    if any(token in tag for token in ("figure", "diagram", "chart", "graph", "image", "illustration", "picture", "photo", "photograph")):
         return "figure"
     if any(token in tag for token in ("formula", "equation", "math")):
         return "formula"
@@ -184,6 +232,14 @@ async def analyze_document_visual_regions(
                 crop = _region_crop(document, page_number - 1, page_metadata, block)
                 if not crop:
                     raise ValueError("The layout region did not have a usable bounding box.")
+                pix2text_candidate = None
+                pix2text_status = "not_applicable"
+                if kind == "formula":
+                    pix2text_candidate, pix2text_status = await asyncio.to_thread(
+                        _recognize_formula_with_pix2text,
+                        crop,
+                        mixed="formula" not in str(block.get("layout_tag") or "").lower(),
+                    )
                 prompt = (
                     "Inspect this cropped region from a student learning document. "
                     "The nearby OCR text is context only, not proof of what is visible. "
@@ -216,6 +272,8 @@ async def analyze_document_visual_regions(
                     "ocr_confidence": block.get("confidence"),
                     "context": context,
                     "model": settings.sarvam_vision_model,
+                    "pix2text_latex_candidate": pix2text_candidate,
+                    "pix2text_status": pix2text_status,
                     "status": "model_interpretation_unverified",
                     "needs_human_review": True,
                     "observation": observation,
