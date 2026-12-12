@@ -11,6 +11,7 @@ class DocumentResponse(BaseModel):
     content_type: str
     size_bytes: int
     ocr_mode: str
+    ocr_provider: str = "google_vision"
     page_count: int = 1
     status: str
     detected_language: str | None
