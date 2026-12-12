@@ -422,6 +422,8 @@ async def analyze_document_visual_regions(
             if not isinstance(page_metadata, dict) or page_position >= document.page_count:
                 continue
             page_number = int(page_metadata.get("page_num") or page_position + 1)
+            if page_number < 1 or page_number > document.page_count:
+                continue
             source_page = document.load_page(page_number - 1)
             blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
             page_text = "\n".join(
@@ -450,10 +452,10 @@ async def analyze_document_visual_regions(
                                 "block_id": f"p{page_number}-embedded-image-{xref}",
                                 "layout_tag": "Figure",
                                 "bbox_norm": [
-                                    clipped.x0 / source_page.rect.width,
-                                    clipped.y0 / source_page.rect.height,
-                                    clipped.x1 / source_page.rect.width,
-                                    clipped.y1 / source_page.rect.height,
+                                    (clipped.x0 - source_page.rect.x0) / source_page.rect.width,
+                                    (clipped.y0 - source_page.rect.y0) / source_page.rect.height,
+                                    (clipped.x1 - source_page.rect.x0) / source_page.rect.width,
+                                    (clipped.y1 - source_page.rect.y0) / source_page.rect.height,
                                 ],
                                 "confidence": None,
                                 "detection_source": "PyMuPDF embedded image geometry",
@@ -488,10 +490,10 @@ async def analyze_document_visual_regions(
                                 "block_id": f"p{page_number}-vector-diagram",
                                 "layout_tag": "Diagram",
                                 "bbox_norm": [
-                                    combined.x0 / source_page.rect.width,
-                                    combined.y0 / source_page.rect.height,
-                                    combined.x1 / source_page.rect.width,
-                                    combined.y1 / source_page.rect.height,
+                                    (combined.x0 - source_page.rect.x0) / source_page.rect.width,
+                                    (combined.y0 - source_page.rect.y0) / source_page.rect.height,
+                                    (combined.x1 - source_page.rect.x0) / source_page.rect.width,
+                                    (combined.y1 - source_page.rect.y0) / source_page.rect.height,
                                 ],
                                 "confidence": None,
                                 "detection_source": "PyMuPDF vector drawing geometry",
