@@ -152,7 +152,7 @@ def _visual_frame_text(raw: str, video_time_s: float) -> str:
     if len(parts) <= 2:
         raise ValueError("The vision model could not identify useful learning content in this frame.")
     parts.append("Review the original video frame before relying on handwriting, equations or labels.")
-    return "\\n".join(parts)[:9000]
+    return "\n".join(parts)[:9000]
 
 
 async def _create_transcript_session(
@@ -600,7 +600,7 @@ async def live_translation(websocket: WebSocket):
                             "without inferring hidden steps. Separate visible text from interpretation and list "
                             "uncertainties. Return JSON only with keys: frame_summary, visible_text, equations, "
                             "diagram_description, labels, relationships, uncertainties. Keep each field concise. "
-                            "Mark uncertain handwriting or mathematical notation explicitly.\\n"
+                            "Mark uncertain handwriting or mathematical notation explicitly.\n"
                             f"Approximate player time: {_format_video_time(item['video_time_s'])}"
                         )
                         raw = await speaker_client.image_chat_completion(
