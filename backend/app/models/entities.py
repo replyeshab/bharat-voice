@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -57,7 +57,6 @@ class Document(Base):
     source_language: Mapped[str] = mapped_column(String(12), default="en", nullable=False)
     ocr_mode: Mapped[str] = mapped_column(String(20), default="document", nullable=False)
     ocr_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    news_stories: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     detected_language: Mapped[str | None] = mapped_column(String(12), nullable=True)
     language_confidence: Mapped[float | None] = mapped_column(nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
