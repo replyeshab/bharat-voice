@@ -34,6 +34,7 @@ router = APIRouter(prefix="/ai", tags=["live translation"])
 TARGET_LANGUAGES = {"en", "bn", "hi", "ta", "te", "mr", "gu", "kn", "ml", "or", "pa"}
 MAX_AUDIO_FRAME_BYTES = 16_000
 MAX_TRANSCRIPT_SEGMENTS = 4000
+MAX_TRANSCRIPT_CHARACTERS = 1_500_000
 TRANSCRIPT_CONSENT_VERSION = "live-audio-v1"
 
 
@@ -301,6 +302,7 @@ async def live_translation(websocket: WebSocket):
 
         async def read_provider_events() -> str:
             sequence_index = 0
+            transcript_characters = 0
             async for raw in provider:
                 try:
                     event = json.loads(raw)
@@ -316,10 +318,13 @@ async def live_translation(websocket: WebSocket):
                     text = str(event.get("text") or "").strip()
                     if not text:
                         continue
-                    if sequence_index >= MAX_TRANSCRIPT_SEGMENTS:
+                    if (
+                        sequence_index >= MAX_TRANSCRIPT_SEGMENTS
+                        or transcript_characters + len(text) > MAX_TRANSCRIPT_CHARACTERS
+                    ):
                         await send_event({
                             "type": "translation.warning",
-                            "message": "This live session reached its transcript segment limit. Stop and start a new session to continue saving notes.",
+                            "message": "This live session reached its transcript safety limit. Stop and start a new session to continue saving notes.",
                         })
                         try:
                             await provider.send(json.dumps({"event": "end"}))
@@ -340,6 +345,7 @@ async def live_translation(websocket: WebSocket):
                         audio_end_s=end_s,
                     )
                     sequence_index += 1
+                    transcript_characters += len(text)
 
                     if not language:
                         await send_event({
@@ -452,7 +458,7 @@ async def live_translation(websocket: WebSocket):
                 session_error = "The speech-recognition provider ended the session after a fatal error."
             elif provider_reason == "segment_limit":
                 session_status = "interrupted"
-                session_error = f"The session reached the {MAX_TRANSCRIPT_SEGMENTS}-segment safety limit."
+                session_error = "The session reached its transcript segment or character safety limit."
             else:
                 session_status = "interrupted"
                 session_error = "The live connection ended before the provider confirmed a complete transcript."
