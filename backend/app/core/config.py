@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     huggingface_token: str | None = None
     sarvam_chat_model: str = "sarvam-105b"
     sarvam_conversation_model: str = "sarvam-105b-conversations"
+    sarvam_vision_model: str = "glm5.3-flash"
     tesseract_cmd: str = "/usr/bin/tesseract"
     resend_api_key: str | None = None
     reset_email_from: str | None = None
