@@ -24,6 +24,7 @@ from app.services.education_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     summarize_educational_content,
 )
+from app.services.learning_retrieval import retrieve_evidence
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 
 router = APIRouter(prefix="/video-sessions", tags=["video learning"])
