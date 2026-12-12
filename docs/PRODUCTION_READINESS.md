@@ -74,8 +74,8 @@ Every reported quality result must include dataset version, held-out sample coun
 
 ## 6. Known product gaps — do not label as production-ready yet
 
-- The document retriever remains BM25 lexical retrieval; dense/hybrid retrieval and reranking need a labelled benchmark before adoption.
-- Formula and figure interpretations are candidates with explicit review status; equation rendering with KaTeX and math-to-speech are not yet implemented.
+- Ranked retrieval now includes BM25 plus optional dense embeddings, reciprocal-rank fusion and cross-encoder reranking. Model paths are disabled by default and must be benchmarked against BM25 on human-labelled per-language data before enablement.
+- Formula and figure interpretations remain candidates with explicit review status. KaTeX equation rendering and notation-aware formula read-aloud are implemented; broader LaTeX coverage, accessibility/visual QA and native-speaker technical pronunciation review remain.
 - Pix2Text is optional and disabled by default; provider credentials, host resources and local model installation must be validated.
 - Live voice-over remains segment-based. Transcript summaries and Q&A are available, but exact media-clock synchronization and seek-to-citation are not.
 - Cross-session video transcript search, external web search and PPTX/DOCX ingestion are not implemented.
@@ -88,12 +88,12 @@ Every reported quality result must include dataset version, held-out sample coun
 
 Use this section as the release gate, not an aspirational feature list.
 
-- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, BM25 retrieval, structured quick/detailed/exam study summaries, optional Pix2Text candidate extraction.
+- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, ranked BM25 retrieval with optional dense/RRF/reranking, retrieval parameter evaluation harness, structured quick/detailed/exam study summaries, KaTeX rendering and notation-aware formula read-aloud, optional Pix2Text candidate extraction.
 - **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
-- **Not implemented or not verified:** KaTeX equation rendering in the study workspace, formula-to-speech, dense/hybrid retrieval and cross-encoder reranking, measured ground-truth OCR/summary/retrieval scores, media-clock synchronization/drift correction, external web search, and PPTX/DOCX ingestion.
+- **Not implemented or not verified:** measured ground-truth OCR/summary/retrieval scores, video media-clock synchronization/drift correction, external web search, cross-session semantic video/document search, and PPTX/DOCX ingestion. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
 
 Do not call candidate LaTeX exact, verified mathematics. Do not call audio-relative offsets video timestamps. Do not publish quality percentages until the benchmark record contains dataset version, held-out counts, model/provider version, run date and denominators.
 
 ### Pull requests
 
-PRs #34, #33, #26, #24 and #5 are confirmed merged. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
+PRs #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #37 implements KaTeX and math-to-speech; its backend and frontend CI checks passed and its merge is pending. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
