@@ -1,4 +1,3 @@
-from io import BytesIO
 from types import MethodType
 
 import fitz
@@ -37,10 +36,12 @@ def test_document_ai_pdf_batches_are_limited_to_twenty_pages():
 
     assert len(batches) == 2
     assert [offset for _, offset in batches] == [0, 20]
-    assert [fitz.open(stream=payload, filetype="pdf").page_count for payload, _ in batches] == [
-        MAX_PAGES_PER_PARSE_JOB,
-        1,
-    ]
+    counts = []
+    for payload, _ in batches:
+        part = fitz.open(stream=payload, filetype="pdf")
+        counts.append(part.page_count)
+        part.close()
+    assert counts == [MAX_PAGES_PER_PARSE_JOB, 1]
 
 
 def test_document_ai_rejects_empty_pdf():
