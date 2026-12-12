@@ -11,6 +11,7 @@ import asyncio
 import importlib.util
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from alembic.config import Config
@@ -36,8 +37,13 @@ def configuration_issues(config: Any) -> list[str]:
     if not hosts or "*" in hosts or "0.0.0.0" in hosts:
         issues.append("ALLOWED_HOSTS must contain explicit hostnames and no wildcard.")
     database_url = str(getattr(config, "database_url", "") or "")
-    if not database_url.startswith(("postgresql+asyncpg://", "postgresql://")):
-        issues.append("DATABASE_URL must point to PostgreSQL.")
+    database_host = urlsplit(database_url).hostname if database_url else None
+    if (
+        not database_url.startswith(("postgresql+asyncpg://", "postgresql://"))
+        or not database_host
+        or database_host in {"localhost", "127.0.0.1", "::1"}
+    ):
+        issues.append("DATABASE_URL must point to a reachable non-local PostgreSQL service.")
     redis_url = str(getattr(config, "redis_url", "") or "")
     if not redis_url.startswith(("redis://", "rediss://")) or "localhost" in redis_url or "127.0.0.1" in redis_url:
         issues.append("REDIS_URL must point to a reachable non-local Redis service.")
