@@ -212,7 +212,7 @@ const followUps = [
 
 function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
   const tokens = value
-    .split(/(\\$\\$[\\s\\S]+?\\$\\$|\\$[^$\\n]+\\$|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|\\*\\*[^*]+\\*\\*|`[^`]+`)/g)
+    .split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\*\*[^*]+\*\*|`[^`]+`)/g)
     .filter(Boolean);
   return tokens.map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) {
