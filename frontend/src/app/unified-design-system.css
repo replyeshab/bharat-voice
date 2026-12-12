@@ -4,24 +4,24 @@
  */
 :root {
   color-scheme: light;
-  --page: #ffffff;
+  --page: #fbf8fb;
   --surface: #ffffff;
-  --surface-2: #fff3f8;
-  --ink: #111111;
-  --muted: #595959;
-  --line: #f2cadd;
-  --brand: #e6007e;
-  --brand-dark: #b80063;
-  --brand-soft: #ffe5f1;
-  --accent: #ff8fc7;
+  --surface-2: #fff5fa;
+  --ink: #211520;
+  --muted: #796b77;
+  --line: #ecdee8;
+  --brand: #d82d82;
+  --brand-dark: #b71e69;
+  --brand-soft: #ffedf6;
+  --accent: #f184b9;
   --accent-soft: #fff0f7;
-  --danger: #c2185b;
-  --success: #d63384;
-  --warning: #ad1457;
-  --shadow: 0 18px 48px rgba(0, 0, 0, .07);
-  --sidebar: #080808;
+  --danger: #c33b5a;
+  --success: #26845d;
+  --warning: #a86a1e;
+  --shadow: 0 18px 48px rgba(49, 16, 37, .065);
+  --sidebar: #120d14;
   --sidebar-text: #fff8fc;
-  --sidebar-muted: #d0d0d0;
+  --sidebar-muted: #bba7b5;
   --font-sans: "Red Hat Display", "Noto Sans", "Noto Sans Bengali", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Malayalam", system-ui, sans-serif;
   --font-display: "Red Hat Display", "Noto Sans", "Noto Sans Bengali", "Noto Sans Devanagari", system-ui, sans-serif;
   --radius-control: 13px;
@@ -32,24 +32,24 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #080808;
-  --surface: #141414;
-  --surface-2: #202020;
-  --ink: #ffffff;
-  --muted: #d0d0d0;
-  --line: #3a3a3a;
-  --brand: #ff79bd;
-  --brand-dark: #ffc0df;
-  --brand-soft: #42102a;
-  --accent: #ffacd2;
-  --accent-soft: #42102a;
-  --danger: #ff8fc7;
-  --success: #ff8fc7;
-  --warning: #ffb5d9;
-  --shadow: 0 20px 60px rgba(0,0,0,.38);
-  --sidebar: #050505;
+  --page: #100b11;
+  --surface: #1a131c;
+  --surface-2: #241a26;
+  --ink: #fff6fb;
+  --muted: #c0adbb;
+  --line: #3a2a39;
+  --brand: #ff79b9;
+  --brand-dark: #ffabd2;
+  --brand-soft: #382034;
+  --accent: #ff9bc8;
+  --accent-soft: #382034;
+  --danger: #ff8da8;
+  --success: #79d5ad;
+  --warning: #f1bd72;
+  --shadow: 0 20px 60px rgba(0,0,0,.28);
+  --sidebar: #09070b;
   --sidebar-text: #fff6fb;
-  --sidebar-muted: #d0d0d0;
+  --sidebar-muted: #b49eae;
 }
 
 /* Consistent type and rendering, including Indian-language fallbacks. */
@@ -396,173 +396,3 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .workspace-content .btn { min-height: 44px; }
   .workspace-footer { gap: 8px; }
 }
-
-
-/* Strict brand rule: only black, white and pink are used as interface colours.
-   Legacy feature styles remain for layout, but their older green/gold/purple accents
-   are normalized here so every route follows the same visual identity. */
-:root {
-  --page: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #fff3f8;
-  --ink: #111111;
-  --muted: #595959;
-  --line: #f2cadd;
-  --brand: #e6007e;
-  --brand-dark: #b80063;
-  --brand-soft: #ffe5f1;
-  --accent: #ff8fc7;
-  --accent-soft: #fff0f7;
-  --danger: #c2185b;
-  --success: #d63384;
-  --warning: #ad1457;
-  --sidebar: #080808;
-  --sidebar-text: #ffffff;
-  --sidebar-muted: #d0d0d0;
-}
-:root[data-theme="dark"] {
-  --page: #080808;
-  --surface: #141414;
-  --surface-2: #202020;
-  --ink: #ffffff;
-  --muted: #d0d0d0;
-  --line: #3a3a3a;
-  --brand: #ff79bd;
-  --brand-dark: #ffc0df;
-  --brand-soft: #42102a;
-  --accent: #ffacd2;
-  --accent-soft: #42102a;
-  --danger: #ff8fc7;
-  --success: #ff8fc7;
-  --warning: #ffb5d9;
-  --sidebar: #050505;
-  --sidebar-text: #ffffff;
-  --sidebar-muted: #d0d0d0;
-}
-
-/* Black-and-white foundation with pink reserved for emphasis and interaction. */
-body, .workspace-root, .workspace-main, .public-page, .auth-experience {
-  color: var(--ink);
-  background-color: var(--page);
-}
-.sidebar {
-  background: radial-gradient(260px 230px at 0% 0%,rgba(230,0,126,.14),transparent 72%),
-    linear-gradient(180deg,#101010 0%,#050505 100%);
-}
-.brand-symbol, .cinematic-brand-mark, .public-brand-mark, .auth-brand > span, .auth-mobile-brand-symbol {
-  color: #ffffff;
-  background: linear-gradient(145deg,#ff8fc7 0%,#e6007e 58%,#b80063 100%);
-}
-.sidebar-label, .eyebrow, .section-kicker, .product-eyebrow,
-.page-heading .eyebrow, .text-link, .footer-heart { color: var(--brand); }
-.sidebar-note, .sidebar-note .note-icon { border-color: rgba(255,143,199,.25); }
-.sidebar-note { background: linear-gradient(145deg,rgba(230,0,126,.16),rgba(255,255,255,.035)); }
-.sidebar-note p, .sidebar-note a, .brand-lockup small, .nav-link { color: #dedede; }
-.sidebar-note a:hover, .nav-link:hover { color: #ffffff; }
-.nav-active { background: linear-gradient(100deg,rgba(230,0,126,.28),rgba(230,0,126,.08)); box-shadow: inset 3px 0 0 #ff79bd; }
-.nav-active svg, .nav-link:hover svg { color: #ff8fc7; }
-.avatar { color: #111111; background: linear-gradient(145deg,#ffffff,#ff8fc7); }
-
-/* Remove semantic colours outside the brand palette: success, warning and errors
-   stay legible through labels/icons, not green, amber or red. */
-.status-success, .status-warning, .status-danger, .status-info,
-.alert-success, .alert-warning, .alert-danger, .alert-info,
-.qa-grounded-pill, .capability-status.experimental, .voice-provider,
-.qa-session-dot, .voice-live-dot, .provider-status-dot, .status-dot {
-  color: var(--brand-dark);
-}
-.status-success, .status-warning, .status-danger, .status-info,
-.alert-success, .alert-warning, .alert-danger, .alert-info,
-.qa-grounded-pill {
-  background: var(--brand-soft);
-  border-color: color-mix(in srgb,var(--brand) 24%,var(--line));
-}
-.qa-session-dot, .voice-live-dot, .provider-status-dot, .status-dot {
-  background-color: var(--brand);
-  box-shadow: 0 0 0 4px color-mix(in srgb,var(--brand) 12%,transparent);
-}
-.capability-status.experimental { color: var(--brand-dark); }
-
-/* Hero panels: black canvas, white copy, pink light and primary actions. */
-.hero-panel, .product-dashboard-hero, .cinematic-hero, .public-hero,
-.auth-story-panel, .cinematic-language-band {
-  color: #ffffff;
-  background:
-    radial-gradient(520px 280px at 85% 30%,rgba(230,0,126,.24),transparent 70%),
-    linear-gradient(115deg,#050505 0%,#111111 70%,#1b0712 100%);
-}
-.hero-copy h2, .hero-copy h1, .hero-copy p, .hero-kicker, .hero-coordinate,
-.product-dashboard-hero .hero-copy h2, .product-dashboard-hero .hero-copy p,
-.cinematic-hero h1, .cinematic-hero p, .public-hero h1, .public-hero p,
-.auth-story-copy h1, .auth-story-copy p { color: #ffffff; }
-.hero-copy h2 em, .cinematic-hero h1 em, .cinematic-section h2 em,
-.public-hero h1 em, .auth-story-copy h1 em { color: #ff8fc7; }
-.hero-kicker span, .product-dashboard-hero .hero-kicker span { background: #ff79bd; }
-.hero-copy .btn, .product-dashboard-hero .hero-copy .btn,
-.public-hero .btn-primary, .cinematic-nav-cta {
-  color: #ffffff !important;
-  background: linear-gradient(105deg,#e6007e,#b80063) !important;
-  border-color: transparent !important;
-}
-.hero-secondary-link, .cinematic-proofline, .cinematic-bottomline { color: #ffffff; }
-.hero-globe, .product-hero-orb, .auth-voice-orb { color: #ffffff; }
-
-/* Public navigation and supporting sections. */
-.cinematic-nav, .public-nav {
-  background: rgba(255,255,255,.94) !important;
-  color: #111111 !important;
-  border-bottom-color: rgba(0,0,0,.12) !important;
-}
-.cinematic-brand-type, .cinematic-nav-links a, .public-nav-actions { color: #111111 !important; }
-.cinematic-brand-type > span, .cinematic-nav-links a:hover, .public-nav-actions a:hover { color: var(--brand) !important; }
-.cinematic-section--light, .cinematic-section--about, .public-section,
-.cinematic-footer, .public-footer { color: #111111; background: #ffffff !important; }
-.cinematic-section h2, .about-copy h2, .cinematic-step-card h3 { color: #111111 !important; }
-.cinematic-section p, .about-copy p, .cinematic-step-card p { color: #555555 !important; }
-.cinematic-step-card, .about-note, .public-feature-card { background: #ffffff !important; border-color: var(--line) !important; }
-.cinematic-step-icon, .about-emblem, .public-feature-icon { color: var(--brand) !important; background: var(--brand-soft) !important; }
-.cinematic-button--red, .cinematic-nav-cta, .cinematic-nav-mobile-cta {
-  color: #ffffff !important; background: var(--brand) !important; border-color: var(--brand) !important;
-}
-.cinematic-button--white { color: #111111 !important; background: #ffffff !important; border-color: #ffffff !important; }
-.cinematic-button--ghost { color: #ffffff !important; border-color: rgba(255,255,255,.5) !important; }
-.language-word, .section-kicker, .cinematic-eyebrow { color: #ff8fc7 !important; }
-.cinematic-language-band { background: linear-gradient(115deg,#050505,#111111 65%,#260818) !important; }
-.cinematic-language-band h2, .cinematic-language-band p { color: #ffffff !important; }
-
-/* Old paper/demo artwork follows the same palette too. */
-.newspaper-stack, .floating-translation { color: #111111 !important; background: #ffffff !important; }
-.newspaper-stack:before, .paper-photo { background: #ffe5f1 !important; }
-.paper-masthead { color: #111111; border-color: #111111; }
-.paper-label, .floating-translation span { color: var(--brand) !important; }
-.paper-subline, .floating-translation small { color: #595959 !important; }
-.paper-lines i { background: #f2cadd !important; }
-
-/* Auth forms stay white/black with pink focus, links and primary actions. */
-.auth-form-panel { color: #111111; background: #ffffff !important; }
-.auth-form-card, .auth-field input, .auth-mode-switch { color: #111111; background: #ffffff !important; border-color: var(--line) !important; }
-.auth-form-heading h2, .auth-form-card label { color: #111111 !important; }
-.auth-form-heading p, .auth-form-card small { color: #595959 !important; }
-.auth-mode-switch button.active { color: #111111 !important; background: #ffe5f1 !important; }
-.auth-submit, .auth-form-card .btn-primary { color: #ffffff !important; background: var(--brand) !important; }
-
-/* Keep every in-workspace action, badge, focus ring and hover in the same family. */
-.btn-primary, .chat-add-source, .qa-composer-bottom button,
-.cinematic-button--red, .public-hero .btn-primary {
-  color: #ffffff !important;
-  background: linear-gradient(105deg,#e6007e,#b80063) !important;
-  border-color: transparent !important;
-}
-.btn-secondary, .chat-reset, .qa-mic-action {
-  color: var(--ink);
-  background: var(--surface);
-  border-color: var(--line);
-}
-.btn-secondary:hover, .chat-reset:hover, .qa-mic-action:hover {
-  color: var(--brand-dark);
-  background: var(--brand-soft);
-  border-color: var(--brand);
-}
-.qa-grounded-pill, .qa-session-dot, .voice-live-dot, .voice-provider { color: var(--brand-dark) !important; }
-.qa-message--user .qa-message-avatar { color: #111111; background: #ffe5f1; }
-.qa-message--assistant .qa-message-avatar { color: #ffffff; background: var(--brand); }
