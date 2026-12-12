@@ -51,15 +51,38 @@ async function captureVisualFrame() {
   if (!visualConsent || !captureActive || !streamReady || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
   if (!tabVideoElement || !tabVideoElement.videoWidth || !tabVideoElement.videoHeight || !latestMediaClock) return;
   if (Date.now() - latestMediaClock.observed_at_ms > 2500) return;
+  const bounds = latestMediaClock.video_rect;
+  if (!bounds) return;
 
   try {
-    const scale = Math.min(1, 1024 / tabVideoElement.videoWidth);
+    const sourceX = Math.max(0, Math.min(tabVideoElement.videoWidth, Math.round(bounds.x * tabVideoElement.videoWidth)));
+    const sourceY = Math.max(0, Math.min(tabVideoElement.videoHeight, Math.round(bounds.y * tabVideoElement.videoHeight)));
+    const sourceWidth = Math.max(0, Math.min(
+      tabVideoElement.videoWidth - sourceX,
+      Math.round(bounds.width * tabVideoElement.videoWidth),
+    ));
+    const sourceHeight = Math.max(0, Math.min(
+      tabVideoElement.videoHeight - sourceY,
+      Math.round(bounds.height * tabVideoElement.videoHeight),
+    ));
+    if (sourceWidth < 32 || sourceHeight < 32) return;
+    const scale = Math.min(1, 1024 / sourceWidth, 1024 / sourceHeight);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(tabVideoElement.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(tabVideoElement.videoHeight * scale));
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) return;
-    context.drawImage(tabVideoElement, 0, 0, canvas.width, canvas.height);
+    context.drawImage(
+      tabVideoElement,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
     const encoded = canvas.toDataURL("image/jpeg", 0.66).split(",", 2)[1] || "";
     if (!encoded || encoded.length > 350_000) {
       report("A video frame was too large to analyse and was skipped.", "active");
@@ -97,12 +120,36 @@ function sendMediaClock(clock) {
     typeof clock.paused !== "boolean"
   ) return;
 
+  const rect = clock.video_rect && typeof clock.video_rect === "object"
+    ? clock.video_rect
+    : null;
+  const normalizedRect = rect && [
+    Number(rect.x),
+    Number(rect.y),
+    Number(rect.width),
+    Number(rect.height),
+  ].every(Number.isFinite) &&
+    Number(rect.x) >= 0 &&
+    Number(rect.y) >= 0 &&
+    Number(rect.width) > 0 &&
+    Number(rect.height) > 0 &&
+    Number(rect.x) + Number(rect.width) <= 1.01 &&
+    Number(rect.y) + Number(rect.height) <= 1.01
+    ? {
+        x: Number(rect.x),
+        y: Number(rect.y),
+        width: Number(rect.width),
+        height: Number(rect.height),
+      }
+    : null;
+
   latestMediaClock = {
     video_time_s: videoTime,
     playback_rate: playbackRate,
     paused: clock.paused,
     timeline_epoch: epoch,
     observed_at_ms: observedAt,
+    video_rect: normalizedRect,
   };
 
   // Offset the asynchronously delivered player sample by its estimated age.
