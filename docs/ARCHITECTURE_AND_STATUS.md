@@ -140,14 +140,14 @@ This is a target data contract, not a current database model.
 
 | Priority | Workstream | Current status | Acceptance work |
 |---|---|---|---|
-| P0 | Student-first information architecture | Refactor in progress | One Study Workspace; legacy route redirects; remove editorial-only modules and labels |
+| P0 | Student-first information architecture | Implemented | One Study Workspace; legacy route redirects; remove editorial-only modules and labels |
 | P0 | Document summaries and Q&A | Prototype exists | Ground-truth summary tests, citation precision, answer support and per-language evaluation |
 | P1 | OCR structure and mathematical fidelity | Partial | Formula exact match, matrix entry accuracy, table/layout/region preservation |
 | P1 | Better document retrieval | BM25 baseline | Dense + lexical fusion, reranking, Recall@5/MRR/NDCG evaluation |
 | P1 | Video transcripts as learning sources | Implemented prototype | Validate transcript accuracy, media-clock alignment, cross-session search and long-session behavior |
 | P1 | Chrome voice-over latency | Experimental segment pipeline | Incremental TTS, reconnect/recovery, media-clock scheduling and drift control |
 | P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
-| P2 | Diagram and figure understanding | Not implemented | Region-aware extraction, crop storage and visual evidence evaluation |
+| P2 | Diagram and figure understanding | Implemented prototype | Improve region recall, source-region viewing, description faithfulness and held-out visual evaluation |
 | P2 | Rich document formats | Not implemented | PPTX/DOCX parsing and shared evidence units |
 
 There is no honest single completion percentage for the whole platform. Features have different maturity levels, and source code is not deployment verification.
