@@ -831,4 +831,3 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     </div>
   );
 }
-}
