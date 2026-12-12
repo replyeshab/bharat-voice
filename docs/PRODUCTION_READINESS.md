@@ -49,7 +49,7 @@ GET /health is a process liveness probe. GET /ready is the readiness probe and i
 ## 4. Operational safeguards
 
 - Keep cloud OCR and video dubbing behind explicit user consent; retrying failed OCR asks for fresh consent because it can consume provider credits again.
-- Keep raw video/tab audio out of transcript persistence. The live transcript store saves finalized text, translated text and captured-audio offsets only.
+- Keep raw video/tab audio out of transcript persistence. The live transcript store saves finalized text, translated text and captured-audio offsets, plus optional sampled video-clock offsets and their mapping method.
 - Preserve document/session ownership checks on every read, summary, Q&A, export and delete API.
 - Keep worker retries conservative for billable provider calls. Do not automatically resubmit a provider job when its billable status is unknown.
 - Alert on /ready failures, queue growth, OCR failure rate, provider 401/403/429/5xx responses, storage errors, worker restarts and video-dubbing jobs that remain active beyond expected service limits.
@@ -68,7 +68,7 @@ The repository includes a benchmark protocol, but no production OCR or learning-
 - Summaries: key-concept coverage, factual consistency, formula/number preservation, important omission rate and unsupported-claim rate.
 - Document/video Q&A: Recall@5, MRR@5, NDCG@5, citation precision and unsupported-claim rate.
 - Translation and speech: native-speaker adequacy/pronunciation reviews by language, technical terminology preservation and noise/accent evaluation.
-- Live video: real-Chrome site compatibility, pause/seek/rate-change behavior, reconnects, segment loss, audio latency and drift. Current captured-audio offsets are not exact video media-clock timestamps.
+- Live video: real-Chrome site compatibility, pause/seek/rate-change behavior, timestamp error against a known player clock, reconnects, segment loss, audio latency and drift. Optional sampled video-clock estimates are now implemented on the feature branch, but are not frame-accurate and must be browser-validated.
 
 Every reported quality result must include dataset version, held-out sample count, language, provider/model version, configuration, prompt version, run date and denominators.
 
@@ -77,7 +77,7 @@ Every reported quality result must include dataset version, held-out sample coun
 - Ranked retrieval now includes BM25 plus optional dense embeddings, reciprocal-rank fusion and cross-encoder reranking. Model paths are disabled by default and must be benchmarked against BM25 on human-labelled per-language data before enablement.
 - Formula and figure interpretations remain candidates with explicit review status. KaTeX equation rendering and notation-aware formula read-aloud are implemented; broader LaTeX coverage, accessibility/visual QA and native-speaker technical pronunciation review remain.
 - Pix2Text is optional and disabled by default; provider credentials, host resources and local model installation must be validated.
-- Live voice-over remains segment-based. Transcript summaries and Q&A are available, but exact media-clock synchronization and seek-to-citation are not.
+- Live voice-over remains segment-based. Seek-epoch-aware player-clock estimates are implemented on the feature branch and surfaced in transcript/summary/Q&A provenance. They are not frame-accurate; synchronized speech scheduling, drift correction and click-to-seek citations are not implemented.
 - Cross-session video transcript search and external web search are not implemented. DOCX/PPTX ingestion now has a local text-extraction path; complex layout, embedded media, chart/table fidelity and real-world format coverage still need evaluation.
 - No real-world OCR, summary, translation or video-Q&A benchmark has yet been measured.
 
@@ -89,11 +89,11 @@ Every reported quality result must include dataset version, held-out sample coun
 Use this section as the release gate, not an aspirational feature list.
 
 - **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, ranked BM25 retrieval with optional dense/RRF/reranking, retrieval parameter evaluation harness, structured quick/detailed/exam study summaries, KaTeX rendering and notation-aware formula read-aloud, local DOCX/PPTX text extraction, optional Pix2Text candidate extraction.
-- **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
-- **Not implemented or not verified:** measured ground-truth OCR/summary/retrieval scores, video media-clock synchronization/drift correction, external web search and cross-session semantic video/document search. DOCX/PPTX embedded-image/equation/chart extraction and complex-layout fidelity are not yet covered. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
+- **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over with best-effort video-clock provenance on the active feature branch; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
+- **Not implemented or not verified:** measured ground-truth OCR/summary/retrieval scores, synchronized voice scheduling/drift correction, click-to-seek citations, browser-level timestamp error, external web search and cross-session semantic video/document search. DOCX/PPTX embedded-image/equation/chart extraction and complex-layout fidelity are not yet covered. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
 
 Do not call candidate LaTeX exact, verified mathematics. Do not call audio-relative offsets video timestamps. Do not publish quality percentages until the benchmark record contains dataset version, held-out counts, model/provider version, run date and denominators.
 
 ### Pull requests
 
-PRs #37, #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #38 adds local DOCX/PPTX extraction and is undergoing validation. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
+PRs #37, #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #38 (local DOCX/PPTX extraction) is merged; backend and frontend CI passed. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
