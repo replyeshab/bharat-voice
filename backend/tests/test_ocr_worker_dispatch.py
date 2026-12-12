@@ -88,7 +88,7 @@ async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, oc
 
     def fake_extract_office(filename, data):
         calls.append("native-office")
-        return "--- Page 1 ---\\nExtracted slide or Word text"
+        return "--- Page 1 ---\nExtracted slide or Word text"
 
     monkeypatch.setattr(worker, "SessionLocal", FakeDatabase)
     monkeypatch.setattr(worker, "get_storage", lambda: FakeStorage())
@@ -118,6 +118,6 @@ async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, oc
         assert document.ocr_structured == '{"pages": []}'
         assert "sarvam-vision" in calls
     else:
-        assert document.ocr_text == "--- Page 1 ---\\nExtracted slide or Word text"
+        assert document.ocr_text == "--- Page 1 ---\nExtracted slide or Word text"
         assert '"extraction": "local_ooxml"' in document.ocr_structured
         assert "native-office" in calls
