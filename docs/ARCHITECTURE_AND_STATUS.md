@@ -46,7 +46,7 @@ flowchart TB
     end
 
     subgraph Providers["Configured providers"]
-        OCR[Google Vision / optional Bodhan]
+        OCR[Google Vision / Bodhan / Sarvam Vision]
         SARVAM[Sarvam translation, chat, speech and dubbing]
         SPEECH[Configured Gemini / SraVaani speech fallback]
     end
@@ -104,11 +104,11 @@ The current retriever is **BM25 lexical search**, not dense retrieval, hybrid se
 
 **Chrome live YouTube voice-over:** the learner opens a YouTube lecture and starts capture from the extension popup. The popup recognizes YouTube hostnames for clearer guidance, while audio capture uses Chrome's generic active-tab capture API. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, persists each finalized source transcript segment with its translated text and audio-relative offsets, then synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted. A video upload is not required. Raw tab audio and video are not stored.
 
-The live extension is segment-based. Translation and TTS can lag behind the video. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline, automatically pause/seek the media element or correct long-term audio/video drift. YouTube hostname detection is not a compatibility guarantee; DRM-protected, restricted and site-specific playback modes still need real-browser testing. The extension does not persist a timestamped transcript to the student's library.
+The live extension is segment-based. Translation and TTS can lag behind the video. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline, automatically pause/seek the media element or correct long-term audio/video drift. YouTube hostname detection is not a compatibility guarantee; DRM-protected, restricted and site-specific playback modes still need real-browser testing. With the explicit transcript-storage consent, finalized transcript segments and translated text are persisted to the student's private Video Learning library. Raw tab audio/video are not persisted.
 
 ## Target shared learning model
 
-PDFs and videos should eventually feed the same evidence and learning services rather than separate assistants.
+PDFs and videos feed the same study-summary and learning-assistant patterns. Video transcript segments are currently retrieved with the BM25 lexical baseline and include audio-relative provenance.
 
 ~~~mermaid
 flowchart TD
@@ -154,7 +154,7 @@ There is no honest single completion percentage for the whole platform. Features
 
 ## Quality gates
 
-Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and proposed release thresholds. Every quality claim needs a dataset version, held-out sample count, model/provider version and measured result. Do not describe proposed thresholds as attained accuracy.
+Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and proposed release thresholds. Use [the production-readiness runbook](PRODUCTION_READINESS.md) for runtime, migration, worker and operational checks. Every quality claim needs a dataset version, held-out sample count, model/provider version and measured result. Do not describe proposed thresholds as attained accuracy.
 
 The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
 
