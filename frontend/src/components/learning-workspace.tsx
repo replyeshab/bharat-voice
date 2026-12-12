@@ -627,7 +627,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </div>
                 </section>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures and tables detected</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
                   <div className="mt-3 space-y-3">
                     {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
