@@ -12,21 +12,29 @@
       <div class="mark">BV</div>
       <div>
         <h1>BharatVoice Live</h1>
-        <p>Watch. Understand. Learn.</p>
+        <p>Live voice-over for video lessons</p>
       </div>
     </header>
 
     <section class="panel">
-      <div class="eyebrow">LIVE TAB TRANSLATION</div>
-      <p id="tab-title" class="tab-title">Current video tab</p>
-      <label for="backend-url">BharatVoice server</label>
-      <input id="backend-url" type="url" value="https://bharat-voice.onrender.com" autocomplete="url">
+      <div class="eyebrow">WATCH IN YOUR LANGUAGE</div>
+      <div class="tab-summary">
+        <span id="tab-platform" class="platform-pill">CHECKING TAB</span>
+        <p id="tab-title" class="tab-title">Current video tab</p>
+      </div>
+      <p id="tab-guidance" class="guidance">Open a YouTube lecture or another supported video tab. Start the video, choose a language, then start live voice-over.</p>
 
-      <label for="extension-token">Temporary connection token</label>
-      <textarea id="extension-token" rows="3" spellcheck="false" placeholder="Paste the token generated in BharatVoice → Settings"></textarea>
-      <p class="hint">The token expires after five minutes and is used only to establish this live session.</p>
+      <details class="connection-settings">
+        <summary>Connection settings</summary>
+        <label for="backend-url">BharatVoice server</label>
+        <input id="backend-url" type="url" value="https://bharat-voice.onrender.com" autocomplete="url">
 
-      <label for="target-language">Translate speech into</label>
+        <label for="extension-token">Temporary connection token</label>
+        <textarea id="extension-token" rows="3" spellcheck="false" placeholder="Paste the token generated in BharatVoice → Settings"></textarea>
+        <p class="hint">Generate a fresh token in BharatVoice Settings. It expires after five minutes.</p>
+      </details>
+
+      <label for="target-language">Voice-over language</label>
       <select id="target-language">
         <option value="bn" selected>Bengali · বাংলা</option>
         <option value="hi">Hindi · हिन्दी</option>
@@ -47,19 +55,19 @@
       </label>
 
       <div class="actions">
-        <button id="start" class="primary">Start translation</button>
+        <button id="start" class="primary">Start live voice-over</button>
         <button id="stop" class="secondary" disabled>Stop</button>
       </div>
       <p id="status" class="status" role="status">Ready to connect.</p>
     </section>
 
     <section class="captions" aria-live="polite">
-      <div class="eyebrow">RECENT SPEECH</div>
-      <div id="transcript" class="transcript">Translated speech will appear here while the video plays.</div>
+      <div class="eyebrow">LATEST TRANSLATED SPEECH</div>
+      <div id="transcript" class="transcript">Translated speech will appear here while the video plays. Audio continues if you close this popup.</div>
     </section>
 
     <footer>
-      Original tab speech is muted while translation is active. Stop the session to restore it.
+      Original tab speech is muted while voice-over is active. Stop to restore it. Translation is processed in speech segments and may lag behind the video.
       <a href="https://bharat-voice-sigma.vercel.app/settings" target="_blank" rel="noreferrer">Open BharatVoice Settings ↗</a>
     </footer>
   </main>
