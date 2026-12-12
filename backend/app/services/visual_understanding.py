@@ -20,7 +20,7 @@ from app.services.sarvam import SarvamClient
 
 VISUAL_TAGS = ("formula", "equation", "math", "figure", "diagram", "chart", "graph", "image", "illustration")
 MATH_SIGNAL = re.compile(
-    r"(?:\\\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|[A-Za-z0-9)]\\s*[_^][{A-Za-z0-9(])"
+    r"(?:\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|[A-Za-z0-9)]\\s*[_^][{A-Za-z0-9(])"
 )
 
 
@@ -31,6 +31,8 @@ def _candidate_kind(block: dict[str, Any]) -> str | None:
         return "figure"
     if any(token in tag for token in ("formula", "equation", "math")):
         return "formula"
+    if "table" in tag and isinstance(block.get("confidence"), (int, float)) and block["confidence"] < 0.78:
+        return "table"
     if MATH_SIGNAL.search(text):
         return "formula"
     confidence = block.get("confidence")
