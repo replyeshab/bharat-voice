@@ -9,7 +9,7 @@ exclude = ["alembic*", "tests*"]
 [project]
 name = "bharat-voice-api"
 version = "0.1.0"
-description = "Secure multilingual news accessibility API"
+description = "Secure multilingual document and video learning API"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1.0",
