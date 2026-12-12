@@ -182,7 +182,7 @@ async def upload_document(
     await db.refresh(document)
     try:
         await _enqueue_ocr_job(document.id, user.id)
-    except Exception as exc:
+    except Exception:
         document.status = ProcessingStatus.failed
         document.error_message = (
             "The OCR queue is unavailable. Your source file is retained; retry the upload later."
