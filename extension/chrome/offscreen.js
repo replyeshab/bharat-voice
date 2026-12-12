@@ -7,6 +7,7 @@ let nextPlaybackAt = 0;
 let captureActive = false;
 let streamReady = false;
 let pendingFrames = [];
+let audioSamplesSent = 0;
 
 function report(message, state = "idle") {
   chrome.runtime.sendMessage({
@@ -49,6 +50,42 @@ async function playTranslatedWav(encoded) {
   }
 }
 
+function sendAudioFrame(frame) {
+  if (!audioSocket || audioSocket.readyState !== WebSocket.OPEN) return false;
+  audioSocket.send(frame);
+  audioSamplesSent += frame.byteLength / 2; // mono PCM16: two bytes per 16 kHz sample.
+  return true;
+}
+
+function sendMediaClock(clock) {
+  if (!captureActive || !streamReady || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
+  if (!clock || typeof clock !== "object") return;
+  const videoTime = Number(clock.video_time_s);
+  const observedAt = Number(clock.observed_at_ms);
+  const rate = Number(clock.playback_rate);
+  const epoch = Number(clock.timeline_epoch);
+  if (
+    !Number.isFinite(videoTime) || videoTime < 0 ||
+    !Number.isFinite(observedAt) ||
+    !Number.isFinite(rate) || rate <= 0 ||
+    !Number.isInteger(epoch) || epoch < 0 ||
+    typeof clock.paused !== "boolean"
+  ) return;
+
+  // Content-script delivery is asynchronous. Estimate the audio offset at the
+  // sample's observation time by subtracting message transit time from sent PCM.
+  const messageAgeSeconds = Math.max(0, Math.min(1.5, (Date.now() - observedAt) / 1000));
+  const audioOffsetSeconds = Math.max(0, audioSamplesSent / 16000 - messageAgeSeconds);
+  audioSocket.send(JSON.stringify({
+    type: "media_clock",
+    audio_offset_s: audioOffsetSeconds,
+    video_time_s: videoTime,
+    playback_rate: rate,
+    paused: clock.paused,
+    timeline_epoch: epoch,
+  }));
+}
+
 async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   captureActive = false;
   streamReady = false;
@@ -78,6 +115,7 @@ async function stopCapture(reason = "Translation stopped.", state = "stopped") {
     audioContext = null;
   }
   nextPlaybackAt = 0;
+  audioSamplesSent = 0;
   report(reason, state);
 }
 
@@ -115,6 +153,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
     captureActive = true;
     streamReady = false;
     pendingFrames = [];
+    audioSamplesSent = 0;
 
     const socketUrl = backendUrl.replace(/\/+$/, "") + "/api/v1/ai/live-translation";
     audioSocket = new WebSocket(socketUrl, ["bv-live-v1", "bv-token." + token]);
@@ -145,7 +184,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
       if (message.type === "ready") {
         streamReady = true;
         while (pendingFrames.length && audioSocket && audioSocket.readyState === WebSocket.OPEN) {
-          audioSocket.send(pendingFrames.shift());
+          sendAudioFrame(pendingFrames.shift());
         }
         report(message.message || "Live translation is active.", "active");
       } else if (message.type === "transcript.partial") {
@@ -189,7 +228,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
         void stopCapture("Network backpressure became too high. Translation stopped to avoid silently dropping audio.", "error");
         return;
       }
-      audioSocket.send(frame);
+      sendAudioFrame(frame);
     };
   } catch (error) {
     await stopCapture(error instanceof Error ? error.message : "Could not start tab audio capture.", "error");
@@ -205,6 +244,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse({ ok: false, error: error.message || "Could not start the live translation engine." }));
     return true;
+  }
+
+  if (message.type === "OFFSCREEN_MEDIA_CLOCK") {
+    sendMediaClock(message.clock);
+    return false;
   }
 
   if (message.type === "OFFSCREEN_STOP") {
