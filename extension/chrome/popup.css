@@ -33,3 +33,19 @@ button:disabled { opacity:.45; cursor:not-allowed; }
 .transcript { margin-top:7px; color:#3e3338; font-size:11px; line-height:1.55; max-height:92px; overflow-y:auto; white-space:pre-wrap; }
 footer { padding:11px 3px 0; color:#887c82; font-size:9px; line-height:1.55; }
 footer a { display:block; margin-top:4px; color:#9c3045; font-weight:700; text-decoration:none; }
+
+
+/* YouTube-first live voice-over controls */
+.tab-summary { display:flex; align-items:center; gap:8px; margin-top:8px; min-width:0; }
+.platform-pill { flex:0 0 auto; border-radius:999px; padding:5px 8px; background:#fcecef; color:#9d2941; font-size:8px; font-weight:850; letter-spacing:.55px; }
+.platform-pill[data-kind="other"] { background:#f1eeef; color:#64575e; }
+.platform-pill[data-kind="youtube"] { background:#fff0f0; color:#b42335; }
+.tab-summary .tab-title { min-width:0; margin:0; max-height:30px; font-weight:650; }
+.guidance { margin:11px 0 12px; padding:10px 11px; border-radius:9px; background:#fbf6f7; color:#66565d; font-size:10px; line-height:1.55; }
+.connection-settings { margin:10px 0 4px; padding:10px 11px; border:1px solid #eee4e7; border-radius:9px; background:#fcfafb; }
+.connection-settings summary { color:#6f5660; cursor:pointer; font-size:10px; font-weight:750; }
+.connection-settings[open] summary { margin-bottom:10px; }
+.connection-settings label { margin-top:9px; }
+.connection-settings .hint { margin-bottom:0; }
+#start { min-height:40px; }
+.status { min-height:15px; }

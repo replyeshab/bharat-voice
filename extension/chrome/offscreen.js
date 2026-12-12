@@ -149,7 +149,11 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
       } else if (message.type === "transcript.partial") {
         reportTranscript("Listening: " + (message.text || ""));
       } else if (message.type === "translation.final") {
-        reportTranscript(message.translated_text || "");
+        const original = String(message.source_text || "").trim();
+        const translated = String(message.translated_text || "").trim();
+        reportTranscript(original
+          ? "Original: " + original + "\nVoice-over: " + translated
+          : translated);
         try {
           await playTranslatedWav(message.audio_wav);
         } catch {

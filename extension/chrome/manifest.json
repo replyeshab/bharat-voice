@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "BharatVoice Live",
   "short_name": "BharatVoice",
-  "version": "0.1.0",
-  "description": "Listen to supported videos in your preferred language with live translated speech.",
+  "version": "0.2.0",
+  "description": "Live translated voice-over for YouTube lectures and other supported video tabs.",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",

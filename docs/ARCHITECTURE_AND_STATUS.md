@@ -79,7 +79,7 @@ flowchart TB
 | Educational summarizer | Structured extraction/synthesis for quick, detailed and exam summaries | Implemented prototype |
 | Learning retrieval | Page-aware BM25 chunking/ranking across selected documents | Implemented |
 | Claim verification | A second model pass checks each answer sentence against cited evidence | Implemented prototype |
-| Chrome live translation | Realtime speech recognition, translation, TTS and tab playback | Experimental |
+| Chrome live YouTube voice-over | Realtime speech recognition, translation, TTS and active-tab playback; YouTube host is identified in the popup | Experimental |
 | Timestamped video source model | Persistent transcript segments with time offsets | Not implemented |
 
 The previous newspaper/editorial cache has been removed from the current model through an additive, reversible migration. Historical migrations remain unchanged so existing database upgrade paths are preserved.
@@ -102,9 +102,9 @@ The current retriever is **BM25 lexical search**, not dense retrieval, hybrid se
 
 **Uploaded-video dubbing:** a provider job processes a user-uploaded video asynchronously. The application tracks status and exposes the dubbed MP4 and subtitle export when supplied by the provider.
 
-**Chrome live voice-over:** the learner starts capture from the extension on the active tab. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, translates finalized segments and synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted.
+**Chrome live YouTube voice-over:** the learner opens a YouTube lecture and starts capture from the extension popup. The popup recognizes YouTube hostnames for clearer guidance, while audio capture uses Chrome's generic active-tab capture API. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, translates finalized segments and synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted. A video upload is not required.
 
-The live extension is segment-based. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline or correct long-term audio/video drift. It does not persist a timestamped transcript to the student's library.
+The live extension is segment-based. Translation and TTS can lag behind the video. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline, automatically pause/seek the media element or correct long-term audio/video drift. YouTube hostname detection is not a compatibility guarantee; DRM-protected, restricted and site-specific playback modes still need real-browser testing. The extension does not persist a timestamped transcript to the student's library.
 
 ## Target shared learning model
 

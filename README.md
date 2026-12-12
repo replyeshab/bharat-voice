@@ -4,7 +4,7 @@
 
 BharatVoice helps students turn class notes, scanned pages and PDFs into material they can understand and revise in their preferred language. The product is centered on one learning workflow: upload a source, review what was extracted, generate structured study notes, ask questions grounded in the material, and translate content without losing the original context.
 
-A Chrome extension adds an experimental translated voice-over for supported video tabs, including lecture and coaching videos. Uploaded-video dubbing is also available as a separate asynchronous workflow.
+The BharatVoice Live Chrome extension adds an experimental, segment-based translated voice-over for YouTube lectures and other supported video tabs. It captures tab audio while a video plays and plays translated speech through the browser speakers; no video upload is required. Uploaded-video dubbing is also available as a separate asynchronous workflow. See the [Chrome extension guide](extension/chrome/README.md) for installation and use.
 
 ## Student workflows
 
@@ -16,7 +16,7 @@ A Chrome extension adds an experimental translated voice-over for supported vide
 | Concept explanation | Partial | The learning assistant can explain retrieved concepts and formula steps when the selected material supports them. |
 | Document translation | Implemented | Translate extracted text into a supported language and retain a link to the source document. |
 | Uploaded-video dubbing | Implemented asynchronous workflow | Submit a lecture video to the configured dubbing provider and retrieve a dubbed MP4; subtitle export is optional. |
-| Chrome live video voice-over | Experimental | Capture the active browser tab after a user action, transcribe speech, translate finalized segments and play synthesized speech. |
+| YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, translate finalized segments and play synthesized speech while the video continues. |
 | Video summaries and timestamp-grounded Q&A | Planned | Persist timestamped source transcripts and reuse the same learning assistant. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
 | Visual formula/diagram understanding | Planned | Preserve page regions and figure crops for image-aware explanations and source verification. |
@@ -144,8 +144,11 @@ npm run build
 2. Enable Developer mode and choose **Load unpacked**.
 3. Select the repository's `extension/chrome` directory.
 4. Sign in to BharatVoice, open **Settings**, and generate a short-lived extension token.
-5. Open the extension popup on a supported video tab, paste the token, select the target language, provide audio-processing consent and start translation.
-6. Stop the session from the popup to restore the original tab audio.
+5. Open a YouTube lecture (or another supported video tab), open the extension popup, paste the token under Connection settings, select the target language and provide audio-processing consent.
+6. Press **Start live voice-over**. The original tab audio is muted while translated speech plays; the popup can be closed while capture continues.
+7. Stop the session from the popup to restore the original tab audio.
+
+See [the step-by-step Chrome extension guide](extension/chrome/README.md) for details and limitations.
 
 The extension uses a user-initiated tab-capture flow. It does not include provider API keys. The token is scoped to live translation and expires quickly. See the browser architecture document for the audio path and safeguards.
 
@@ -154,7 +157,7 @@ The extension uses a user-initiated tab-capture flow. It does not include provid
 - Uploaded documents and generated exports are stored in the configured private storage backend.
 - Cloud OCR, translation, speech recognition, TTS and dubbing may incur provider charges. The UI requests consent for metered processing paths.
 - The Chrome extension sends captured tab audio to the configured BharatVoice backend and its speech/translation providers after the user starts a session.
-- Live extension playback is **segment-based**, not word-synchronized. Translation or TTS can lag behind the video; a media-clock synchronization and drift-correction layer is not yet implemented.
+- YouTube live voice-over uses Chrome tab capture, not a YouTube API or video download. Playback is **segment-based**, not word-synchronized; translation or TTS can lag behind the video, and media-clock synchronization and drift correction are not yet implemented.
 - Some sites, DRM-protected streams and browser policies may prevent tab audio capture. Real-browser/site compatibility must be tested.
 - Live extension transcripts are not yet persisted as timestamped study notes. Video summaries, transcript search and timestamp-grounded Q&A are planned integration work.
 - The learning assistant can make mistakes. Check important formulas, numerical values, units, translations and explanations against the original source.

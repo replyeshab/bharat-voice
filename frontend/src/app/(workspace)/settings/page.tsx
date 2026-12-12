@@ -131,11 +131,11 @@ export default function SettingsPage() {
           <button className="btn btn-secondary" onClick={() => void signOut()}><UserRound size={14} /> Sign out</button>
         </section>
 
-        <section className="card settings-card">
+        <section id="browser-live" className="card settings-card">
           <h3>Connect BharatVoice Live</h3>
-          <p>Generate a short-lived token to connect the Chrome extension to your BharatVoice account.</p>
+          <p>Generate a short-lived token to connect the Chrome extension to your BharatVoice account for live YouTube and supported video-tab voice-over.</p>
           <div className="setting-row">
-            <div><strong>Browser audio processing</strong><small>The extension sends captured tab audio to the configured speech and translation providers. It never receives your Sarvam API key.</small></div>
+            <div><strong>Browser audio processing</strong><small>After you start a session and consent, the extension sends selected-tab audio to speech and translation providers. Original tab speech is muted until you stop. The extension never receives your Sarvam API key.</small></div>
             <KeyRound size={17} color="var(--success)" />
           </div>
           <button className="btn btn-primary" disabled={extensionTokenBusy} onClick={() => void generateExtensionToken()}>

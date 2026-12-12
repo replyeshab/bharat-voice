@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - "frontend/**"
+      - "extension/chrome/**"
       - ".github/workflows/frontend-checks.yml"
   pull_request:
     paths:
       - "frontend/**"
+      - "extension/chrome/**"
       - ".github/workflows/frontend-checks.yml"
   workflow_dispatch:
 
@@ -32,6 +34,14 @@ jobs:
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Validate Chrome extension JavaScript and manifest
+        run: |
+          node --check ../extension/chrome/popup.js
+          node --check ../extension/chrome/service-worker.js
+          node --check ../extension/chrome/offscreen.js
+          node --check ../extension/chrome/audio-processor.js
+          node -e "JSON.parse(require('node:fs').readFileSync('../extension/chrome/manifest.json', 'utf8'))"
 
       - name: Type-check frontend
         run: npm run typecheck

@@ -8,6 +8,8 @@ const startButton = document.getElementById("start");
 const stopButton = document.getElementById("stop");
 const statusElement = document.getElementById("status");
 const titleElement = document.getElementById("tab-title");
+const platformElement = document.getElementById("tab-platform");
+const guidanceElement = document.getElementById("tab-guidance");
 const transcriptElement = document.getElementById("transcript");
 let activeTabId = null;
 
@@ -35,6 +37,24 @@ async function showActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTabId = tab?.id ?? null;
   titleElement.textContent = tab?.title || "Current video tab";
+  let hostname = "";
+  try {
+    hostname = tab?.url ? new URL(tab.url).hostname.toLowerCase() : "";
+  } catch {
+    hostname = "";
+  }
+  const isYouTube = hostname === "youtube.com" || hostname.endsWith(".youtube.com");
+
+  if (platformElement) {
+    platformElement.textContent = isYouTube ? "YOUTUBE DETECTED" : "VIDEO TAB";
+    platformElement.dataset.kind = isYouTube ? "youtube" : "other";
+  }
+  if (guidanceElement) {
+    guidanceElement.textContent = isYouTube
+      ? "YouTube is ready for live voice-over. Play a lecture, choose your language and start. The original speech is muted while translated segments play."
+      : "Open a YouTube lecture or another supported video tab. Tab audio capture is experimental on restricted or DRM-protected players.";
+  }
+
   if (!tab?.id || !tab.url || !/^https?:/i.test(tab.url)) {
     startButton.disabled = true;
     setStatus("Open a video on a normal HTTPS/HTTP tab to begin.");
@@ -94,7 +114,7 @@ startButton.addEventListener("click", async () => {
     if (!response?.ok) throw new Error(response?.error || "Could not start the live translation session.");
     await chrome.storage.session.set({ liveActive: true });
     stopButton.disabled = false;
-    setStatus("Connected. The video's original speech is muted and translated speech will play here.", "active");
+    setStatus("Live voice-over is active. Keep the video playing; translated speech will play as segments arrive. You can close this popup.", "active");
   } catch (error) {
     startButton.disabled = false;
     setStatus(error instanceof Error ? error.message : "Could not start live translation.", "error");
