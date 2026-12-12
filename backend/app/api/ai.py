@@ -549,6 +549,15 @@ async def education_summary(
                     item.get("observation", {}).get("relationships")
                     if isinstance(item.get("observation"), dict) else None
                 ),
+                "transcription": (
+                    item.get("observation", {}).get("transcription")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "latex_candidate": (
+                    item.get("observation", {}).get("latex_candidate")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "ocr_text": item.get("ocr_text") or "",
                 "uncertainties": (
                     item.get("observation", {}).get("uncertainties")
                     if isinstance(item.get("observation"), dict) else []
@@ -557,7 +566,7 @@ async def education_summary(
             }
             for item in visual_notes
             if item.get("status") == "model_interpretation_unverified"
-            and item.get("detected_kind") in {"figure", "table"}
+            and item.get("detected_kind") in {"figure", "table", "handwriting", "low_confidence_region"}
         ],
         "visual_analysis_warning": visual_analysis_warning,
     }
