@@ -103,9 +103,15 @@ const followUps = [
 ];
 
 function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
-  return value.split(/(\*\*[^*]+\*\*|`[^\`]+`)/g).filter(Boolean).map((part, index) => {
+  return value.split(/(\\$\\$[^$]+?\\$\\$|\\$[^$\\n]+\\$|\\*\\*[^*]+\\*\\*|`[^`]+`)/g).filter(Boolean).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return <strong key={keyPrefix + "-b-" + index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("$$") && part.endsWith("$$")) {
+      return <code key={keyPrefix + "-math-block-" + index} aria-label="Mathematical expression; compare with the original source" className="inline-block max-w-full overflow-x-auto rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-mono text-sm text-slate-900">{part.slice(2, -2)}</code>;
+    }
+    if (part.startsWith("$") && part.endsWith("$")) {
+      return <code key={keyPrefix + "-math-" + index} aria-label="Mathematical expression" className="rounded bg-rose-50 px-1 py-0.5 font-mono text-[0.92em] text-slate-900">{part.slice(1, -1)}</code>;
     }
     if (part.startsWith("`") && part.endsWith("`")) {
       return <code key={keyPrefix + "-c-" + index} className="rounded bg-slate-100 px-1 py-0.5 text-[0.92em]">{part.slice(1, -1)}</code>;
@@ -113,7 +119,6 @@ function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
     return <span key={keyPrefix + "-t-" + index}>{part}</span>;
   });
 }
-
 function parseMarkdownTableRow(line: string): string[] {
   return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
 }
