@@ -131,6 +131,7 @@ class LearningChatRequest(BaseModel):
 
 class LearningChatSource(BaseModel):
     reference_id: int
+    evidence_type: Literal["text", "visual"] = "text"
     document_id: str | None = None
     document_name: str | None = None
     page_number: int | None
@@ -1065,6 +1066,9 @@ async def learning_chat(
         sources=[
             LearningChatSource(
                 reference_id=item.reference_id,
+                evidence_type=(
+                    "visual" if "[VISUAL MODEL INTERPRETATION" in item.text else "text"
+                ),
                 document_id=item.document_id,
                 document_name=item.document_name,
                 page_number=item.page_number,
