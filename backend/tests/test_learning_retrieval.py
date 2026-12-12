@@ -146,6 +146,10 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     assert result.model == ai.settings.sarvam_conversation_model
     assert result.sources and result.sources[0].reference_id == 1
     assert result.sources[0].page_number == 1
+    assert result.sources[0].chunk_id
+    assert result.sources[0].score > 0
+    assert result.sources[0].retrieval_method == "bm25"
+    assert result.sources[0].bm25_score > 0
     assert captured["kwargs"]["model"] == "sarvam-105b-conversations"
     assert "[S1]" in captured["messages"][-1]["content"]
 
