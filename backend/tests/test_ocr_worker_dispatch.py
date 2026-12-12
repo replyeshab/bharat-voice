@@ -90,7 +90,7 @@ async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, oc
     monkeypatch.setattr(worker, "GoogleVisionClient", FakeGoogleVision)
     monkeypatch.setattr(worker, "BodhanClient", FakeBodhan)
     monkeypatch.setattr(worker, "SarvamDocumentAIClient", FakeSarvamDocumentAI)
-    monkeypatch.setattr(config.settings, "sarvam_ready", False)
+    monkeypatch.setattr(config.settings, "sarvam_api_key", None)
 
     result = await worker.run_ocr({}, str(document.id), str(document.user_id))
 
