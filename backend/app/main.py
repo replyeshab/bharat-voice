@@ -121,7 +121,7 @@ async def health():
 
 @app.get("/ready", tags=["operations"])
 async def ready():
-    checks = {"database": False, "redis": False}
+    checks = {"database": False, "redis": False, "worker": False}
     try:
         async with engine.connect() as connection:
             await connection.execute(sql_text("SELECT 1"))
@@ -131,6 +131,7 @@ async def ready():
     try:
         if redis_client is not None:
             checks["redis"] = bool(await redis_client.ping())
+            checks["worker"] = bool(await redis_client.exists("bharatvoice:arq:worker-health"))
     except RedisError:
         pass
     is_ready = all(checks.values())
