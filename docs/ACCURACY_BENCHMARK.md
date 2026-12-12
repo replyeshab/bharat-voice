@@ -146,3 +146,17 @@ For every benchmark run, record:
 - Regressions, abstentions, failures and examples requiring human review.
 
 Do not report only an overall average. A good English score must not conceal poor Bengali, Assamese, Odia or other supported-language performance.
+
+
+## 6. Executable offline evaluators added
+
+The repository now contains executable scorers for:
+
+- Retrieval parameter sweeps and per-language Precision@5, Recall@5, MRR@5, NDCG@5 and latency: `backend/app/evaluation/retrieval_tuning.py`.
+- OCR CER/WER, symbol-preserving LaTeX exact match/edit distance, matrix dimensions/entries and class-aware region IoU/precision/recall/F1: `backend/app/evaluation/document_quality.py`.
+- DOCX/PPTX extraction CER/WER against manually reviewed text: `backend/app/evaluation/office_quality.py`.
+- Video player-clock timestamp coverage, absolute error and signed bias by scenario: `backend/app/evaluation/video_clock_metrics.py`.
+
+Use [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_EVALUATION_RUNBOOK.md) for dataset schemas and commands and [VIDEO_CLOCK_VALIDATION.md](VIDEO_CLOCK_VALIDATION.md) for Chrome acceptance testing.
+
+These tools do not supply the source corpus or human labels. No real-world dataset or benchmark result is bundled with the repository; therefore no measured accuracy claim is established by adding the scorers or passing their deterministic unit tests.

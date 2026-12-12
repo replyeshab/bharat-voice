@@ -29,6 +29,8 @@ _NS = {
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
+    "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
 }
 
 
@@ -88,28 +90,115 @@ def _clean_text(value: str) -> str:
     return re.sub(r"[ \t]+", " ", value).strip()
 
 
+def _omml_render(node: ET.Element) -> str:
+    """Render common WordprocessingML math nodes into a readable linear candidate."""
+    local = node.tag.rsplit("}", 1)[-1]
+    if local == "t":
+        return node.text or ""
+    if local == "f":
+        numerator = node.find("m:num", _NS)
+        denominator = node.find("m:den", _NS)
+        return f"({_omml_render(numerator) if numerator is not None else ''})/({_omml_render(denominator) if denominator is not None else ''})"
+    if local in {"sSup", "sSub", "sSubSup"}:
+        base = node.find("m:e", _NS)
+        sub = node.find("m:sub", _NS)
+        sup = node.find("m:sup", _NS)
+        value = _omml_render(base) if base is not None else ""
+        if sub is not None:
+            value += f"_({_omml_render(sub)})"
+        if sup is not None:
+            value += f"^({_omml_render(sup)})"
+        return value
+    if local == "rad":
+        degree = node.find("m:deg", _NS)
+        expression = node.find("m:e", _NS)
+        degree_text = _omml_render(degree) if degree is not None else ""
+        body = _omml_render(expression) if expression is not None else ""
+        return f"root[{degree_text}]({body})" if degree_text else f"sqrt({body})"
+    if local == "nary":
+        properties = node.find("m:naryPr", _NS)
+        operator = "∑"
+        if properties is not None:
+            character = properties.find("m:chr", _NS)
+            if character is not None:
+                operator = character.attrib.get(f"{{{_NS['m']}}}val", operator)
+        sub = node.find("m:sub", _NS)
+        sup = node.find("m:sup", _NS)
+        expression = node.find("m:e", _NS)
+        suffix = ""
+        if sub is not None:
+            suffix += f"_({_omml_render(sub)})"
+        if sup is not None:
+            suffix += f"^({_omml_render(sup)})"
+        return f"{operator}{suffix}({_omml_render(expression) if expression is not None else ''})"
+    if local == "d":
+        properties = node.find("m:dPr", _NS)
+        begin, end = "(", ")"
+        if properties is not None:
+            beg = properties.find("m:begChr", _NS)
+            fin = properties.find("m:endChr", _NS)
+            if beg is not None:
+                begin = beg.attrib.get(f"{{{_NS['m']}}}val", begin)
+            if fin is not None:
+                end = fin.attrib.get(f"{{{_NS['m']}}}val", end)
+        body = "".join(
+            _omml_render(child)
+            for child in node
+            if child.tag.rsplit("}", 1)[-1] != "dPr"
+        )
+        return begin + body + end
+    return "".join(_omml_render(child) for child in node)
+
+
+def _docx_paragraph_text(paragraph: ET.Element) -> str:
+    parts: list[str] = []
+
+    def visit(node: ET.Element) -> None:
+        local = node.tag.rsplit("}", 1)[-1]
+        if local in {"del", "delText"}:
+            return
+        if node.tag in {f"{{{_NS['m']}}}oMath", f"{{{_NS['m']}}}oMathPara"}:
+            formula = _omml_render(node)
+            if formula:
+                parts.append(f" [Formula candidate: {formula}] ")
+            return
+        if local == "t" and node.text:
+            parts.append(node.text)
+            return
+        if local == "tab":
+            parts.append("    ")
+            return
+        if local == "br":
+            parts.append(" ")
+            return
+        if local == "docPr":
+            description = node.attrib.get("descr") or node.attrib.get("title")
+            parts.append(
+                f" [Image description: {description}]"
+                if description else " [Embedded image; visual content not extracted]"
+            )
+            return
+        for child in list(node):
+            visit(child)
+
+    visit(paragraph)
+    return _clean_text("".join(parts))
+
+
 def _docx_block_text(block: ET.Element) -> str:
     tag = block.tag.rsplit("}", 1)[-1]
     if tag == "p":
-        parts: list[str] = []
-        for node in block.iter():
-            local = node.tag.rsplit("}", 1)[-1]
-            if local == "t" and node.text:
-                parts.append(node.text)
-            elif local == "tab":
-                parts.append("\t")
-            elif local == "br":
-                parts.append("\n")
-        return _clean_text("".join(parts)).replace("\n", " ")
+        return _docx_paragraph_text(block)
     if tag == "tbl":
         rows: list[str] = []
         for row in block.findall("./w:tr", _NS):
             cells: list[str] = []
             for cell in row.findall("./w:tc", _NS):
-                cell_text = " ".join(
-                    _clean_text("".join(t.text or "" for t in para.findall(".//w:t", _NS)))
-                    for para in cell.findall(".//w:p", _NS)
-                ).strip()
+                paragraphs = [
+                    _docx_paragraph_text(paragraph)
+                    for paragraph in cell.findall(".//w:p", _NS)
+                ]
+                cell_text = " ".join(value for value in paragraphs if value).strip()
                 cells.append(cell_text)
             if any(cells):
                 rows.append(" | ".join(cells))
@@ -160,8 +249,81 @@ def _relationship_target(target: str) -> str:
     return resolved
 
 
+def _resolve_related_part(source_part: str, target: str) -> str:
+    raw = target.replace("\\", "/")
+    if raw.startswith("/"):
+        parts: list[str] = []
+    else:
+        parts = list(PurePosixPath(source_part).parent.parts)
+    for part in PurePosixPath(raw.lstrip("/")).parts:
+        if part in {"", "."}:
+            continue
+        if part == "..":
+            if not parts:
+                raise OfficeDocumentError("Presentation relationship escapes the package root.")
+            parts.pop()
+        else:
+            parts.append(part)
+    resolved = "/".join(parts)
+    if not resolved.startswith("ppt/") or ".." in PurePosixPath(resolved).parts:
+        raise OfficeDocumentError("Presentation relationship resolves outside the package.")
+    return resolved
+
+
+def _related_slide_content(archive: ZipFile, slide_path: str) -> list[str]:
+    """Extract chart values, SmartArt text and speaker notes related to one slide."""
+    slide_name = PurePosixPath(slide_path).name
+    rels_path = f"ppt/slides/_rels/{slide_name}.rels"
+    try:
+        relationships = _xml_root(archive, rels_path)
+    except OfficeDocumentError:
+        return []
+    output: list[str] = []
+    for relation in relationships.findall("rel:Relationship", _NS):
+        if relation.attrib.get("TargetMode") == "External":
+            continue
+        relation_type = relation.attrib.get("Type", "")
+        target = relation.attrib.get("Target", "")
+        if not target:
+            continue
+        part_path = _resolve_related_part(slide_path, target)
+        if not part_path.startswith("ppt/charts/") and not part_path.startswith("ppt/diagrams/") and not part_path.startswith("ppt/notesSlides/"):
+            continue
+        try:
+            root = _xml_root(archive, part_path)
+        except OfficeDocumentError:
+            continue
+        kind = relation_type.rsplit("/", 1)[-1].lower()
+        values: list[str] = []
+        if kind == "notesslide":
+            # Notes placeholders of type slide-image/header/footer are not lesson text.
+            for shape in root.findall(".//p:sp", _NS):
+                placeholder = shape.find(".//p:ph", _NS)
+                placeholder_type = placeholder.attrib.get("type", "") if placeholder is not None else ""
+                if placeholder_type in {"sldImg", "sldNum", "dt", "hdr", "ftr"}:
+                    continue
+                words = [
+                    _clean_text(node.text or "")
+                    for node in shape.findall(".//a:t", _NS)
+                    if _clean_text(node.text or "")
+                ]
+                if words:
+                    values.append(" ".join(words))
+        else:
+            for node in root.iter():
+                local = node.tag.rsplit("}", 1)[-1]
+                if local in {"t", "v"} and node.text and _clean_text(node.text):
+                    values.append(_clean_text(node.text))
+        if values:
+            label = "Speaker notes" if kind == "notesslide" else (
+                "Chart data" if kind == "chart" else "SmartArt text"
+            )
+            output.append(f"[{label}: {' | '.join(values)}]")
+    return output
+
+
 def extract_pptx_text(data: bytes) -> str:
-    """Extract slide text in presentation order, preserving one source page per slide."""
+    """Extract slide text, accessible descriptions, chart/SmartArt data and notes."""
     validate_office_container(data, ".pptx")
     with ZipFile(BytesIO(data)) as archive:
         presentation = _xml_root(archive, "ppt/presentation.xml")
@@ -191,6 +353,25 @@ def extract_pptx_text(data: bytes) -> str:
                 ]
                 if texts:
                     shape_texts.append(" ".join(texts))
+                properties = shape.find(".//p:cNvPr", _NS)
+                if properties is not None:
+                    description = properties.attrib.get("descr") or properties.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+                for node in shape.findall(".//p:pic/p:nvPicPr/p:cNvPr", _NS):
+                    description = node.attrib.get("descr") or node.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+
+            # Picture alt text is often the only text accompanying a slide image.
+            for picture in root.findall(".//p:pic", _NS):
+                properties = picture.find(".//p:cNvPr", _NS)
+                if properties is not None:
+                    description = properties.attrib.get("descr") or properties.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+                    else:
+                        shape_texts.append("[Slide image; visual content not extracted]")
             # Graphic frames include slide tables; keep each row readable.
             for graphic in root.findall(".//p:graphicFrame", _NS):
                 for row in graphic.findall(".//a:tr", _NS):
@@ -204,6 +385,7 @@ def extract_pptx_text(data: bytes) -> str:
                         cells.append(cell_text)
                     if any(cells):
                         shape_texts.append(" | ".join(cells))
+            shape_texts.extend(_related_slide_content(archive, slide_path))
             if shape_texts:
                 pages.append(f"--- Page {slide_number} ---\n" + "\n".join(shape_texts))
             else:

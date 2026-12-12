@@ -67,6 +67,28 @@ def _pptx() -> bytes:
         ),
         "ppt/slides/slide1.xml": _slide("Second in deck"),
         "ppt/slides/slide2.xml": _slide("First in deck"),
+        "ppt/slides/_rels/slide2.xml.rels": (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="chart1" Target="../charts/chart1.xml" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart"/>'
+            '<Relationship Id="notes1" Target="../notesSlides/notesSlide1.xml" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>'
+            "</Relationships>"
+        ),
+        "ppt/charts/chart1.xml": (
+            '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<c:tx><c:rich><a:p><a:r><a:t>Revenue</a:t></a:r></a:p></c:rich></c:tx>'
+            '<c:val><c:numRef><c:numCache><c:pt><c:v>42</c:v></c:pt></c:numCache></c:numRef></c:val>'
+            "</c:chartSpace>"
+        ),
+        "ppt/notesSlides/notesSlide1.xml": (
+            '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            "<p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\"/></p:nvPr></p:nvSpPr>"
+            "<p:txBody><a:p><a:r><a:t>Explain the revenue chart.</a:t></a:r></a:p></p:txBody>"
+            "</p:sp></p:spTree></p:cSld></p:notes>"
+        ),
     })
 
 
@@ -114,3 +136,30 @@ def test_office_parser_rejects_archive_path_traversal():
 def test_office_parser_rejects_non_zip_input():
     with pytest.raises(OfficeDocumentError, match="valid ZIP"):
         extract_docx_text(b"not a zip file")
+
+
+
+def test_docx_extracts_linear_math_candidate_and_image_alt_text():
+    payload = _zip_bytes({
+        "[Content_Types].xml": "<Types/>",
+        "word/document.xml": (
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+            'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" '
+            'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+            "<w:body><w:p><m:oMath><m:f><m:num><m:r><m:t>x+1</m:t></m:r></m:num>"
+            "<m:den><m:r><m:t>y</m:t></m:r></m:den></m:f></m:oMath>"
+            "<w:r><w:drawing><wp:inline><wp:docPr descr=\"A labelled flowchart\"/></wp:inline></w:drawing></w:r>"
+            "</w:p></w:body></w:document>"
+        ),
+    })
+    text = extract_docx_text(payload)
+    assert "[Formula candidate: (x+1)/(y)]" in text
+    assert "[Image description: A labelled flowchart]" in text
+
+
+def test_pptx_extracts_chart_values_and_speaker_notes_from_related_parts():
+    text = extract_pptx_text(_pptx())
+    slide_one = text.split("--- Page 2 ---", 1)[0]
+    assert "Revenue" in slide_one
+    assert "42" in slide_one
+    assert "Explain the revenue chart." in slide_one

@@ -39,6 +39,7 @@ DEFAULT_PARAMETER_SWEEP: dict[str, list[Any]] = {
     "rrf_constant": [20, 60, 100],
     "lexical_weight": [0.35, 0.55, 0.7],
     "dense_weight": [0.3, 0.45, 0.65],
+    "dense_min_similarity": [0.05, 0.15, 0.3],
     "reranker_weight": [0.2, 0.35, 0.5],
     "candidate_multiplier": [2, 4, 6],
 }
@@ -94,6 +95,7 @@ def evaluate_retrieval_parameters(
     base_parameters: RetrievalParameters | None = None,
     parameter_values: dict[str, list[Any]] | None = None,
     k: int = 5,
+    include_optional_model_paths: bool = False,
 ) -> dict[str, Any]:
     """Evaluate baseline and each supplied parameter value independently.
 
@@ -103,7 +105,13 @@ def evaluate_retrieval_parameters(
     if k <= 0:
         raise ValueError("k must be positive")
     base = base_parameters or RetrievalParameters.from_settings()
-    sweep = parameter_values or DEFAULT_PARAMETER_SWEEP
+    sweep = parameter_values if parameter_values is not None else dict(DEFAULT_PARAMETER_SWEEP)
+    if include_optional_model_paths:
+        sweep = {
+            **sweep,
+            "dense_enabled": [False, True],
+            "reranker_enabled": [False, True],
+        }
     allowed = set(RetrievalParameters.__dataclass_fields__)
     unknown = set(sweep) - allowed
     if unknown:
@@ -112,7 +120,7 @@ def evaluate_retrieval_parameters(
     trials: list[dict[str, Any]] = []
 
     def run_trial(label: str, parameters: RetrievalParameters) -> dict[str, Any]:
-        metric_rows: list[dict[str, float]] = []
+        metric_rows: list[dict[str, Any]] = []
         latencies: list[float] = []
         methods: dict[str, int] = {}
         for case in cases:
@@ -135,6 +143,7 @@ def evaluate_retrieval_parameters(
             retrieved_ids = [item.chunk_id for item in evidence if item.chunk_id]
             relevant = set(case["relevant_chunk_ids"])
             metric_rows.append({
+                "language": str(case.get("language") or "unspecified").lower(),
                 "precision_at_k": precision_at_k(retrieved_ids, relevant, k),
                 "recall_at_k": recall_at_k(retrieved_ids, relevant, k),
                 "mrr_at_k": mrr_at_k(retrieved_ids, relevant, k),
@@ -143,9 +152,23 @@ def evaluate_retrieval_parameters(
             for item in evidence:
                 methods[item.retrieval_method] = methods.get(item.retrieval_method, 0) + 1
 
+        metric_names = ("precision_at_k", "recall_at_k", "mrr_at_k", "ndcg_at_k")
         summary = {
             metric: round(statistics.mean(row[metric] for row in metric_rows), 6)
-            for metric in ("precision_at_k", "recall_at_k", "mrr_at_k", "ndcg_at_k")
+            for metric in metric_names
+        }
+        language_groups: dict[str, list[dict[str, Any]]] = {}
+        for row in metric_rows:
+            language_groups.setdefault(row["language"], []).append(row)
+        per_language = {
+            language: {
+                "case_count": len(rows),
+                **{
+                    metric: round(statistics.mean(row[metric] for row in rows), 6)
+                    for metric in metric_names
+                },
+            }
+            for language, rows in sorted(language_groups.items())
         }
         summary.update({
             "mean_latency_ms": round(statistics.mean(latencies), 3),
@@ -157,17 +180,29 @@ def evaluate_retrieval_parameters(
             "metrics": summary,
             "retrieval_methods": methods,
             "case_count": len(cases),
+            "per_language": per_language,
         }
 
     trials.append(run_trial("baseline", base))
+    if include_optional_model_paths:
+        optional_combo = replace(base, dense_enabled=True, reranker_enabled=True)
+        trials.append(run_trial("dense_and_reranker_enabled", optional_combo))
     for parameter_name, values in sweep.items():
-        if parameter_name in {"dense_weight", "lexical_weight", "rrf_constant"} and not base.dense_enabled:
-            # These settings only affect reciprocal-rank fusion when dense retrieval is active.
+        dense_parameters = {
+            "dense_weight", "lexical_weight", "rrf_constant", "dense_min_similarity",
+        }
+        if parameter_name in dense_parameters and not (base.dense_enabled or include_optional_model_paths):
+            # Avoid model downloads unless the caller explicitly opts into the optional path.
             continue
-        if parameter_name == "reranker_weight" and not base.reranker_enabled:
+        if parameter_name == "reranker_weight" and not (base.reranker_enabled or include_optional_model_paths):
             continue
         for value in values:
-            candidate = replace(base, **{parameter_name: value})
+            candidate_base = base
+            if include_optional_model_paths and parameter_name in dense_parameters:
+                candidate_base = replace(candidate_base, dense_enabled=True, reranker_enabled=True)
+            if include_optional_model_paths and parameter_name == "reranker_weight":
+                candidate_base = replace(candidate_base, dense_enabled=True, reranker_enabled=True)
+            candidate = replace(candidate_base, **{parameter_name: value})
             result = run_trial(f"{parameter_name}={value}", candidate)
             result["parameter"] = parameter_name
             result["value"] = value
@@ -178,9 +213,30 @@ def evaluate_retrieval_parameters(
         "k": k,
         "case_count": len(cases),
         "baseline_parameters": asdict(base),
-        "evaluation_protocol": "one-factor-at-a-time; select on train/dev, report once on held-out test",
+        "optional_model_paths_included": include_optional_model_paths,
+        "languages": sorted({str(case.get("language") or "unspecified").lower() for case in cases}),
+        "evaluation_protocol": "one-factor-at-a-time; tune on train/dev and report once on a source-disjoint held-out test set",
         "trials": trials,
     }
+
+
+def select_dataset_split(
+    cases: list[dict[str, Any]],
+    split: str = "all",
+) -> list[dict[str, Any]]:
+    if split not in {"train", "dev", "test", "all"}:
+        raise ValueError("split must be train, dev, test or all")
+    labelled = any("split" in case for case in cases)
+    if split == "all":
+        if labelled:
+            return [case for case in cases if case.get("split") in {"train", "dev", "test"}]
+        return cases
+    if not labelled:
+        raise ValueError("Dataset rows do not define a split; add train/dev/test labels or use --split all")
+    selected = [case for case in cases if case.get("split") == split]
+    if not selected:
+        raise ValueError(f"Dataset contains no rows for split '{split}'")
+    return selected
 
 
 def main() -> None:
@@ -188,10 +244,20 @@ def main() -> None:
     parser.add_argument("--dataset", required=True, help="Human-labelled retrieval JSONL dataset")
     parser.add_argument("--output", default="retrieval-parameter-report.json", help="Output JSON report")
     parser.add_argument("--k", type=int, default=5, help="Ranking cutoff")
+    parser.add_argument("--split", choices=("train", "dev", "test", "all"), default="all")
+    parser.add_argument(
+        "--include-optional-model-paths",
+        action="store_true",
+        help="Explicitly evaluate dense embeddings and cross-encoder reranking; may download model weights",
+    )
     args = parser.parse_args()
 
-    cases = load_jsonl_dataset(args.dataset)
-    report = evaluate_retrieval_parameters(cases, k=args.k)
+    cases = select_dataset_split(load_jsonl_dataset(args.dataset), args.split)
+    report = evaluate_retrieval_parameters(
+        cases,
+        k=args.k,
+        include_optional_model_paths=args.include_optional_model_paths,
+    )
     output = Path(args.output)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({

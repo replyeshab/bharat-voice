@@ -1,6 +1,10 @@
 import pytest
 
-from app.evaluation.retrieval_tuning import evaluate_retrieval_parameters, load_jsonl_dataset
+from app.evaluation.retrieval_tuning import (
+    evaluate_retrieval_parameters,
+    load_jsonl_dataset,
+    select_dataset_split,
+)
 from app.services import learning_retrieval
 from app.services.learning_retrieval import (
     EvidenceDocument,
@@ -93,15 +97,28 @@ def test_retrieval_parameters_reject_invalid_values():
 
 
 def test_parameter_sweep_reports_metrics_for_each_effective_parameter():
-    cases = [{
-        "query": "What does gradient descent minimize?",
-        "documents": [{
-            "document_id": "doc-a",
-            "document_name": "ml.pdf",
-            "text": "--- Page 1 ---\nGradient descent minimizes a loss function by updating parameters.",
-        }],
-        "relevant_chunk_ids": ["doc-a:p1:c1"],
-    }]
+    cases = [
+        {
+            "query": "What does gradient descent minimize?",
+            "language": "en",
+            "documents": [{
+                "document_id": "doc-a",
+                "document_name": "ml.pdf",
+                "text": "--- Page 1 ---\nGradient descent minimizes a loss function by updating parameters.",
+            }],
+            "relevant_chunk_ids": ["doc-a:p1:c1"],
+        },
+        {
+            "query": "Gradient descent loss?",
+            "language": "bn",
+            "documents": [{
+                "document_id": "doc-b",
+                "document_name": "ml-bn.pdf",
+                "text": "--- Page 1 ---\nGradient descent minimizes a loss function.",
+            }],
+            "relevant_chunk_ids": ["doc-b:p1:c1"],
+        },
+    ]
     base = RetrievalParameters()
     report = evaluate_retrieval_parameters(
         cases,
@@ -110,10 +127,12 @@ def test_parameter_sweep_reports_metrics_for_each_effective_parameter():
         k=5,
     )
 
-    assert report["case_count"] == 1
-    assert len(report["trials"]) == 4  # baseline + two k1 values + one b value
+    assert report["case_count"] == 2
+    assert len(report["trials"]) == 4
+    assert set(report["trials"][0]["per_language"]) == {"en", "bn"}
     for trial in report["trials"]:
         assert trial["metrics"]["recall_at_k"] == 1.0
+        assert trial["per_language"]["en"]["recall_at_k"] == 1.0
         assert "mrr_at_k" in trial["metrics"]
         assert "ndcg_at_k" in trial["metrics"]
         assert "p95_latency_ms" in trial["metrics"]
@@ -130,3 +149,17 @@ def test_dataset_loader_requires_reviewed_relevance_ids(tmp_path):
     rows = load_jsonl_dataset(path)
     assert len(rows) == 1
     assert rows[0]["relevant_chunk_ids"] == ["d:p1:c1"]
+
+
+
+def test_retrieval_split_selection_prevents_accidental_train_test_mixing():
+    cases = [
+        {"split": "train", "query": "train"},
+        {"split": "dev", "query": "dev"},
+        {"split": "test", "query": "test"},
+    ]
+    assert [row["query"] for row in select_dataset_split(cases, "train")] == ["train"]
+    assert [row["query"] for row in select_dataset_split(cases, "test")] == ["test"]
+    assert len(select_dataset_split(cases, "all")) == 3
+    with pytest.raises(ValueError, match="split must"):
+        select_dataset_split(cases, "other")
