@@ -861,8 +861,8 @@ async def learning_chat(
         page_visual_text = visual_evidence_by_document[str(document.id)]
         combined_text = document.ocr_text or ""
         if page_visual_text:
-            combined_text += "\\n\\n" + "\\n\\n".join(
-                f"--- Page {page} ---\\n{text}"
+            combined_text += "\n\n" + "\n\n".join(
+                f"--- Page {page} ---\n{text}"
                 for page, text in sorted(page_visual_text.items())
             )
         evidence_documents.append(
