@@ -299,6 +299,13 @@ async def live_translation(websocket: WebSocket):
         async with send_lock:
             await websocket.send_json(payload)
 
+    async def send_event_safely(payload: dict) -> None:
+        try:
+            await send_event(payload)
+        except Exception:
+            # The study session may still be finalizing after the popup/tab disconnects.
+            pass
+
     provider = None
     transcript_session_id: UUID | None = None
     session_status = "interrupted"
@@ -636,18 +643,18 @@ async def live_translation(websocket: WebSocket):
                             video_time_mapping="frame-observation",
                         )
                         frame_sequence += 1
-                        await send_event({
+                        await send_event_safely({
                             "type": "visual.frame.saved",
                             "video_time_s": item["video_time_s"],
                             "message": f"Visual notes saved for approximately {_format_video_time(item['video_time_s'])}.",
                         })
                     except (SarvamNotConfigured, SarvamProviderError, ValueError) as exc:
-                        await send_event({
+                        await send_event_safely({
                             "type": "translation.warning",
                             "message": f"A sampled frame could not be analysed: {str(exc)[:180]}",
                         })
                     except Exception:
-                        await send_event({
+                        await send_event_safely({
                             "type": "translation.warning",
                             "message": "A sampled frame could not be analysed. Audio translation is continuing.",
                         })
