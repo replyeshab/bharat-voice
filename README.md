@@ -59,6 +59,11 @@ cd backend
 python -m pip install -e ".[math-ocr]"
 ```
 
+For Docker deployments, build the backend image with
+`--build-arg INSTALL_MATH_OCR=true` so the optional package is installed. Keep
+`MATH_OCR_ENABLED=false` until the runtime has enough memory and disk for the
+first model-weight download.
+
 Set these backend environment variables (in addition to the existing
 `SARVAM_API_KEY`):
 
