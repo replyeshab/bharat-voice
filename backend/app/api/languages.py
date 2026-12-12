@@ -73,8 +73,10 @@ async def list_languages():
         code = item["code"]
         google_supported_modes = ["document", "scene"] if code in GOOGLE_VISION_LANGUAGES else []
         bodhan_supported_modes = ["document"] if code in BODHAN_OCR_LANGUAGES else []
+        sarvam_supported_modes = ["document"] if code in (set(LANGUAGE_CODES) - {"od"}) else []
         google_configured = bool(settings.google_vision_ready)
         bodhan_configured = bool(settings.bodhan_api_key)
+        sarvam_configured = bool(settings.sarvam_ready)
         provider_options = {
             "google_vision": {
                 "supported": bool(google_supported_modes),
@@ -85,6 +87,11 @@ async def list_languages():
                 "supported": bool(bodhan_supported_modes),
                 "configured": bodhan_configured,
                 "modes": bodhan_supported_modes,
+            },
+            "sarvam_document_ai": {
+                "supported": bool(sarvam_supported_modes),
+                "configured": sarvam_configured,
+                "modes": sarvam_supported_modes,
             },
         }
         configured_modes = set()
@@ -97,6 +104,10 @@ async def list_languages():
             supported_modes.update(bodhan_supported_modes)
             if bodhan_configured:
                 configured_modes.update(bodhan_supported_modes)
+        if sarvam_supported_modes:
+            supported_modes.update(sarvam_supported_modes)
+            if sarvam_configured:
+                configured_modes.update(sarvam_supported_modes)
 
         configured_providers = [
             name for name, option in provider_options.items()
@@ -108,13 +119,15 @@ async def list_languages():
         ]
         if configured_modes:
             ocr_quality = (
-                "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
+                "supported" if sarvam_configured and sarvam_supported_modes
+                else "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
                 else "experimental" if code in GOOGLE_VISION_EXPERIMENTAL_LANGUAGES
                 else "supported"
             )
             provider_names = {
                 "google_vision": "Google Cloud Vision",
                 "bodhan_indic_ocr": "Bodhan IndicOCR",
+                "sarvam_document_ai": "Sarvam Document AI",
             }
             ocr_capability = {
                 "status": "available",
@@ -124,8 +137,8 @@ async def list_languages():
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
                 "note": (
-                    "Bodhan IndicOCR is an optional metered cloud API; Google Vision is also available where listed. Review names, numbers and reading order."
-                    if len(configured_providers) > 1
+                    "Sarvam Document AI preserves layout, reading order, tables and visual-region bounding boxes; detected formulas, diagrams and charts receive selective image analysis. Review extracted values against the source."
+                    if "sarvam_document_ai" in configured_providers
                     else "Bodhan IndicOCR is an optional metered hosted API. Review names, numbers and reading order."
                     if configured_providers == ["bodhan_indic_ocr"]
                     else "Google Vision document and scene text recognition are configured. Review names, numbers and low-resolution text."
@@ -135,6 +148,7 @@ async def list_languages():
             provider_names = {
                 "google_vision": "Google Cloud Vision",
                 "bodhan_indic_ocr": "Bodhan IndicOCR",
+                "sarvam_document_ai": "Sarvam Document AI",
             }
             ocr_capability = {
                 "status": "provider_available_unconfigured",
@@ -142,7 +156,7 @@ async def list_languages():
                 "modes": [],
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
-                "note": "Add the API key for Google Vision or Bodhan to enable the corresponding OCR provider. Bodhan is metered after its starter credit.",
+                "note": "Add GOOGLE_CLOUD_VISION_API_KEY, BODHAN_API_KEY or SARVAM_API_KEY to enable the corresponding OCR provider. Cloud processing may consume provider credits.",
             }
         else:
             ocr_capability = {
@@ -152,7 +166,7 @@ async def list_languages():
                 "supported_modes": [],
                 "providers": provider_options,
                 "note": (
-                    "Neither Google Vision nor Bodhan IndicOCR lists this language/script in its OCR language coverage. "
+                    "None of Google Vision, Bodhan IndicOCR or Sarvam Document AI lists this language/script in its OCR language coverage. "
                     "Do not assume that a related script baseline is equivalent."
                 ),
             }
