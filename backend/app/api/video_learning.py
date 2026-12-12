@@ -181,14 +181,19 @@ async def get_video_session(
                 "audio_end_s": segment.audio_end_s,
                 "audio_start": _timestamp(segment.audio_start_s),
                 "audio_end": _timestamp(segment.audio_end_s),
+                "video_start_s": segment.video_start_s,
+                "video_end_s": segment.video_end_s,
+                "video_start": _timestamp(segment.video_start_s),
+                "video_end": _timestamp(segment.video_end_s),
+                "video_time_mapping": segment.video_time_mapping,
             }
             for segment in segments
         ],
         "limit": limit,
         "offset": offset,
         "timestamp_note": (
-            "Times are relative to the captured audio session. They are not guaranteed "
-            "to match the video's exact media clock because live voice-over is segment-based."
+            "Captured-audio offsets are retained. Optional video times are sampled player-clock "
+            "estimates when available; they are not frame-accurate seek positions."
         ),
     }
 
@@ -238,15 +243,24 @@ async def summarize_video_session(
     for index, segment in enumerate(segments, start=1):
         start = _timestamp(segment.audio_start_s) or "unknown"
         end = _timestamp(segment.audio_end_s) or "unknown"
+        video_start = _timestamp(segment.video_start_s)
+        video_end = _timestamp(segment.video_end_s)
+        time_label = (
+            f"[Video time estimate {video_start}–{video_end}] "
+            if video_start and video_end else f"[Audio time {start}–{end}] "
+        )
         source_parts.append(
             f"--- Page {index} ---\n"
-            f"[Audio time {start}–{end}] {segment.source_text}"
+            f"{time_label}{segment.source_text}"
         )
         timestamp_map.append({
             "reference": index,
             "segment_id": str(segment.id),
             "audio_start": start,
             "audio_end": end,
+            "video_start": video_start,
+            "video_end": video_end,
+            "video_time_mapping": segment.video_time_mapping,
         })
 
     source_text = "\n\n".join(source_parts)
@@ -278,8 +292,8 @@ async def summarize_video_session(
         "characters_processed": len(source_text),
         "reference_timestamps": timestamp_map,
         "timestamp_note": (
-            "References use captured-audio offsets. They are useful transcript anchors, "
-            "not frame-accurate video seek positions."
+            "References use sampled player-clock estimates when available, otherwise captured-audio "
+            "offsets. They are not frame-accurate seek guarantees."
         ),
     }
 
@@ -330,9 +344,15 @@ async def chat_with_video_session(
         )
         start = _timestamp(segment.audio_start_s) or "time unavailable"
         end = _timestamp(segment.audio_end_s) or "time unavailable"
+        video_start = _timestamp(segment.video_start_s)
+        video_end = _timestamp(segment.video_end_s)
+        time_label = (
+            f"[Video time estimate {video_start}–{video_end}] "
+            if video_start and video_end else f"[Captured audio {start}–{end}] "
+        )
         source_pages.append(
             f"--- Page {page_number} ---\n"
-            f"[Captured audio {start}–{end}] {segment.source_text}{translated}"
+            f"{time_label}{segment.source_text}{translated}"
         )
     source_text = "\n\n".join(source_pages)
     if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
@@ -381,7 +401,13 @@ async def chat_with_video_session(
         if segment:
             start = _timestamp(segment.audio_start_s) or "time unavailable"
             end = _timestamp(segment.audio_end_s) or "time unavailable"
-            passage = f"[Captured audio {start}–{end}]\n{passage}"
+            video_start = _timestamp(segment.video_start_s)
+            video_end = _timestamp(segment.video_end_s)
+            time_label = (
+                f"[Video time estimate {video_start}–{video_end}]"
+                if video_start and video_end else f"[Captured audio {start}–{end}]"
+            )
+            passage = f"{time_label}\\n{passage}"
         evidence_parts.append(f"[S{item.reference_id}]\n{passage}")
     evidence_block = "\n\n".join(evidence_parts)
 
@@ -519,6 +545,11 @@ async def chat_with_video_session(
             "audio_end_s": segment.audio_end_s if segment else None,
             "audio_start": _timestamp(segment.audio_start_s) if segment else None,
             "audio_end": _timestamp(segment.audio_end_s) if segment else None,
+            "video_start_s": segment.video_start_s if segment else None,
+            "video_end_s": segment.video_end_s if segment else None,
+            "video_start": _timestamp(segment.video_start_s) if segment else None,
+            "video_end": _timestamp(segment.video_end_s) if segment else None,
+            "video_time_mapping": segment.video_time_mapping if segment else None,
             "excerpt": item.text[:650],
             "rank": item.reference_id,
             "chunk_id": item.chunk_id,
@@ -537,8 +568,8 @@ async def chat_with_video_session(
         "response_language": normalized_language,
         "model": settings.sarvam_conversation_model,
         "timestamp_note": (
-            "Citations use captured-audio offsets. They are transcript anchors, "
-            "not frame-accurate video seek positions."
+            "Citations prefer sampled player-clock estimates when available and fall back to "
+            "captured-audio offsets. They are not frame-accurate seek guarantees."
         ),
     }
 
