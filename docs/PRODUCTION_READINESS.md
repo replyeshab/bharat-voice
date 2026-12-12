@@ -62,8 +62,8 @@ GET /health is a process liveness probe. GET /ready is the readiness probe and i
 
 The repository includes a benchmark protocol, but no production OCR or learning-quality score is claimed until these tests are run on held-out, human-reviewed material.
 
-- OCR: CER/WER for each supported language, scan quality, columns, handwriting, tables and multi-page PDFs.
-- Mathematics: symbol-sensitive formula exact match, normalized edit distance, matrix dimension/entry accuracy and region IoU.
+- OCR: CER/WER for each supported language, scan quality, columns, handwriting, tables and multi-page PDFs. The executable scorer is `backend/app/evaluation/document_quality.py`.
+- Mathematics: symbol-sensitive formula exact match, normalized edit distance, matrix dimension/entry accuracy and region IoU. These metrics are implemented in the document-quality evaluator, but still require source-reviewed labels.
 - Visual understanding: label recall, relationship accuracy, unsupported-detail rate and human-review recall.
 - Summaries: key-concept coverage, factual consistency, formula/number preservation, important omission rate and unsupported-claim rate.
 - Document/video Q&A: Recall@5, MRR@5, NDCG@5, citation precision and unsupported-claim rate.
@@ -78,8 +78,8 @@ Every reported quality result must include dataset version, held-out sample coun
 - Formula and figure interpretations remain candidates with explicit review status. KaTeX equation rendering and notation-aware formula read-aloud are implemented; broader LaTeX coverage, accessibility/visual QA and native-speaker technical pronunciation review remain.
 - Pix2Text is optional and disabled by default; provider credentials, host resources and local model installation must be validated.
 - Live voice-over remains segment-based. Seek-epoch-aware player-clock estimates flow into transcript, summary and Q&A provenance, but they are not frame-accurate; synchronized voice scheduling, drift correction and click-to-seek citations are not implemented.
-- Cross-session video transcript search and external web search are not implemented. DOCX/PPTX ingestion now has a local text-extraction path; complex layout, embedded media, chart/table fidelity and real-world format coverage still need evaluation.
-- No real-world OCR, summary, translation or video-Q&A benchmark has yet been measured.
+- Cross-session video transcript search and external web search are not implemented. DOCX/PPTX extraction now also recovers common Word OMML formula candidates, accessible image descriptions, related PPTX chart/SmartArt text and speaker notes where present. Image OCR, OLE equations, diagram relationships and complex layout still need specialized extraction/evaluation.
+- Executable offline scorers now cover document OCR/math/layout, Office text extraction, retrieval parameters and video-clock timing. No real-world OCR, summary, translation, retrieval, Office or video-Q&A benchmark has yet been measured because no human-reviewed corpus is present in the repository.
 
 **Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
 
@@ -88,7 +88,7 @@ Every reported quality result must include dataset version, held-out sample coun
 
 Use this section as the release gate, not an aspirational feature list.
 
-- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, ranked BM25 retrieval with optional dense/RRF/reranking, retrieval parameter evaluation harness, structured quick/detailed/exam study summaries, KaTeX rendering and notation-aware formula read-aloud, local DOCX/PPTX text extraction, optional Pix2Text candidate extraction.
+- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, ranked BM25 retrieval with optional dense/RRF/reranking, retrieval parameter sweeps with per-language reporting, OCR/math/matrix/layout metrics, DOCX/PPTX extraction scoring, video-clock timing scorer, production configuration/runtime preflight CLI, structured quick/detailed/exam study summaries, KaTeX rendering and notation-aware formula read-aloud, local DOCX/PPTX extraction including common Word equation candidates and accessible Office chart/notes text, optional Pix2Text candidate extraction.
 - **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
 - **Not implemented or not verified:** measured ground-truth OCR/summary/retrieval scores, synchronized voice scheduling/drift correction, click-to-seek citations and browser-level timestamp error, external web search and cross-session semantic video/document search. DOCX/PPTX embedded-image/equation/chart extraction and complex-layout fidelity are not yet covered. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
 
@@ -97,3 +97,16 @@ Do not call candidate LaTeX exact, verified mathematics. Do not call audio-relat
 ### Pull requests
 
 PRs #37, #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #38 (local DOCX/PPTX extraction) is merged; backend and frontend CI passed. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
+
+
+## 8. Executable release tools (13 December 2026)
+
+- `backend/app/evaluation/retrieval_tuning.py`: one-factor parameter sweeps, explicit train/dev/test selection, per-language ranking metrics; optional dense/reranker model paths require an explicit flag.
+- `backend/app/evaluation/document_quality.py`: CER/WER, whitespace-only LaTeX comparison, matrix dimensions/entries and region IoU metrics.
+- `backend/app/evaluation/office_quality.py`: DOCX/PPTX extraction scoring against human-reviewed references.
+- `backend/app/evaluation/video_clock_metrics.py`: timestamp coverage, absolute error and signed bias per browser scenario.
+- `backend/app/ops/production_preflight.py`: production configuration, database, migration, Redis, ARQ worker heartbeat and optional S3 put/get/delete checks.
+
+Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_EVALUATION_RUNBOOK.md). Browser scenarios are in [VIDEO_CLOCK_VALIDATION.md](VIDEO_CLOCK_VALIDATION.md).
+
+**Not yet run:** these evaluators need a real, consented corpus with human-reviewed references. The repo currently contains no such benchmark dataset. The production preflight also cannot be reported as passed until it is run with the actual deployment environment and infrastructure.
