@@ -29,7 +29,9 @@ def test_video_clock_interpolates_inside_one_seek_epoch():
 
     mapped = map_audio_offset_to_video_time(samples, 1.0)
 
-    assert mapped == pytest.approx((12.0, 0, "interpolated"))
+    assert mapped is not None
+    assert mapped[0] == pytest.approx(12.0)
+    assert mapped[1:] == (0, "interpolated")
 
 
 def test_video_clock_keeps_video_time_constant_while_paused():
@@ -37,7 +39,9 @@ def test_video_clock_keeps_video_time_constant_while_paused():
 
     mapped = map_audio_offset_to_video_time(samples, 5.0)
 
-    assert mapped == pytest.approx((40.0, 0, "interpolated"))
+    assert mapped is not None
+    assert mapped[0] == pytest.approx(40.0)
+    assert mapped[1:] == (0, "interpolated")
 
 
 def test_video_clock_never_interpolates_across_seek_epochs():
@@ -49,7 +53,10 @@ def test_video_clock_never_interpolates_across_seek_epochs():
 def test_video_clock_uses_nearest_anchor_only_inside_tolerance():
     samples = [sample(0.0, 20.0)]
 
-    assert map_audio_offset_to_video_time(samples, 0.5) == pytest.approx((20.0, 0, "nearest"))
+    nearest = map_audio_offset_to_video_time(samples, 0.5)
+    assert nearest is not None
+    assert nearest[0] == pytest.approx(20.0)
+    assert nearest[1:] == (0, "nearest")
     assert map_audio_offset_to_video_time(samples, 2.0) is None
 
 
@@ -58,7 +65,9 @@ def test_video_clock_maps_segment_range_only_when_both_bounds_share_epoch():
 
     mapped = map_audio_range_to_video_time(samples, 0.5, 1.5)
 
-    assert mapped == pytest.approx((5.5, 6.5, "interpolated"))
+    assert mapped is not None
+    assert mapped[:2] == pytest.approx((5.5, 6.5))
+    assert mapped[2] == "interpolated"
 
 
 def test_video_clock_rejects_a_segment_that_crosses_seek_epoch():
@@ -70,3 +79,24 @@ def test_video_clock_rejects_a_segment_that_crosses_seek_epoch():
     ]
 
     assert map_audio_range_to_video_time(samples, 0.5, 2.5) is None
+
+
+
+def test_video_clock_does_not_use_nearest_sample_across_seek_boundary():
+    samples = [sample(10.0, 50.0, epoch=0), sample(11.0, 5.0, epoch=1)]
+
+    assert map_audio_offset_to_video_time(samples, 10.5) is None
+
+
+def test_video_clock_maps_playback_rate_changes_from_observed_anchors():
+    samples = [
+        sample(0.0, 0.0, rate=1.0),
+        sample(1.0, 1.5, rate=1.5),
+        sample(2.0, 3.0, rate=1.5),
+    ]
+
+    mapped = map_audio_offset_to_video_time(samples, 1.5)
+
+    assert mapped is not None
+    assert mapped[0] == pytest.approx(2.25)
+    assert mapped[1:] == (0, "interpolated")
