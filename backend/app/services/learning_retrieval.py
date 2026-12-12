@@ -13,8 +13,8 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
-_PAGE_MARKER = re.compile(r"---\\s*Page\\s+(\\d+)\\s*---", re.IGNORECASE)
-_TOKEN = re.compile(r"[\\w]+", re.UNICODE)
+_PAGE_MARKER = re.compile(r"---\s*Page\s+(\d+)\s*---", re.IGNORECASE)
+_TOKEN = re.compile(r"[\w]+", re.UNICODE)
 LOGGER = logging.getLogger(__name__)
 
 _STOP_WORDS = {
@@ -157,7 +157,7 @@ def select_page_range(text: str, first_page: int, last_page: int) -> str:
         return ""
     if len(selected) == 1 and document_page_count(text) == 1:
         return selected[0][1]
-    return "\\n\\n".join(f"--- Page {page} ---\\n{content}" for page, content in selected)
+    return "\n\n".join(f"--- Page {page} ---\n{content}" for page, content in selected)
 
 
 def _split_long_paragraph(paragraph: str, limit: int) -> list[str]:
@@ -188,7 +188,7 @@ def chunk_document_text(text: str, max_chars: int = 1150) -> list[tuple[int | No
     """Split each document paragraph into an evidence unit and retain its PDF page."""
     chunks: list[tuple[int | None, str]] = []
     for page, section in _page_sections(text):
-        paragraphs = [part.strip() for part in re.split(r"\\n\\s*\\n", section) if part.strip()]
+        paragraphs = [part.strip() for part in re.split(r"\n\s*\n", section) if part.strip()]
         for paragraph in paragraphs:
             for piece in _split_long_paragraph(paragraph, max_chars):
                 if piece:
