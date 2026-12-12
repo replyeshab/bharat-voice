@@ -295,6 +295,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoSourceLanguage, setVideoSourceLanguage] = useState("en");
   const [videoTargetLanguage, setVideoTargetLanguage] = useState("bn");
@@ -327,6 +328,15 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     () => documents.filter((document) => document.status === "completed"),
     [documents],
   );
+  const pendingDocuments = useMemo(
+    () => documents.filter((document) => document.status === "queued" || document.status === "processing"),
+    [documents],
+  );
+  const failedDocuments = useMemo(
+    () => documents.filter((document) => document.status === "failed"),
+    [documents],
+  );
+  const hasPendingDocuments = pendingDocuments.length > 0;
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
@@ -348,6 +358,51 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (!hasPendingDocuments) return;
+    let active = true;
+    let polling = false;
+    const refreshProcessingDocuments = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const latest = await api<DocumentRecord[]>("/documents?limit=100");
+        if (active) setDocuments(latest);
+      } catch {
+        // Keep the visible processing state and retry on the next interval.
+      } finally {
+        polling = false;
+      }
+    };
+    const timer = window.setInterval(() => void refreshProcessingDocuments(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [hasPendingDocuments]);
+
+  async function retryDocumentOcr(documentId: string) {
+    const document = documents.find((item) => item.id === documentId);
+    if (!document) return;
+    if (!window.confirm("Retry OCR for this document? The selected provider may consume additional API credits.")) return;
+    setRetryingDocumentId(documentId);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("paid_ocr_consent", "true");
+      const updated = await api<DocumentRecord>("/documents/" + documentId + "/retry", {
+        method: "POST",
+        body: form,
+      });
+      setDocuments((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setNotice("OCR retry queued. The document will become available when processing finishes.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not retry document extraction.");
+    } finally {
+      setRetryingDocumentId(null);
+    }
+  }
 
   useEffect(() => {
     if (loading || !requestedDocumentId || !documents.some((document) => document.id === requestedDocumentId && document.status === "completed")) return;
@@ -706,9 +761,9 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           ) : readyDocuments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-7 text-center">
               <FileText className="mx-auto text-slate-400" size={25} />
-              <p className="mt-3 text-sm font-semibold text-slate-800">No processed notes yet</p>
-              <p className="mt-1 text-sm text-slate-500">Upload a PDF or scanned page. It will appear here once text extraction is complete.</p>
-              <Link href="/scan" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Upload your first file <ArrowRight size={14} /></Link>
+              <p className="mt-3 text-sm font-semibold text-slate-800">{pendingDocuments.length ? "Your notes are being prepared" : "No processed notes yet"}</p>
+              <p className="mt-1 text-sm text-slate-500">{pendingDocuments.length ? "Your uploaded files are saved. OCR will appear in this workspace as soon as the background worker finishes." : "Upload a PDF or scanned page. It will appear here once text extraction is complete."}</p>
+              <Link href="/scan" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Upload another file <ArrowRight size={14} /></Link>
             </div>
           ) : (
             <div className="grid gap-2 md:grid-cols-2">
@@ -734,6 +789,25 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               })}
             </div>
           )}
+          {!loading && pendingDocuments.length > 0 && <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-800">EXTRACTION IN PROGRESS</p>
+            <div className="mt-2 space-y-2">
+              {pendingDocuments.map((document) => <div key={document.id} className="flex items-center justify-between gap-3 text-sm text-blue-950">
+                <span className="min-w-0 truncate">{document.original_filename}</span>
+                <span className="shrink-0 text-xs font-medium capitalize">{document.status === "queued" ? "Queued" : "Processing…"}</span>
+              </div>)}
+            </div>
+            <p className="mt-2 text-xs leading-5 text-blue-800">This panel refreshes automatically. You can leave this page; the upload is safely stored while OCR runs in the background.</p>
+          </div>}
+          {!loading && failedDocuments.length > 0 && <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-rose-800">NEEDS ATTENTION</p>
+            <div className="mt-2 space-y-3">
+              {failedDocuments.map((document) => <div key={document.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0"><strong className="block truncate text-sm text-rose-950">{document.original_filename}</strong><p className="mt-1 text-xs leading-5 text-rose-800">{document.error_message || "Text extraction failed."}</p></div>
+                <button type="button" onClick={() => void retryDocumentOcr(document.id)} disabled={retryingDocumentId !== null} className="shrink-0 rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50">{retryingDocumentId === document.id ? "Queuing…" : "Retry OCR"}</button>
+              </div>)}
+            </div>
+          </div>}
           {!loading && selectedIds.length === 0 && readyDocuments.length > 0 && <p className="mt-3 text-xs text-amber-700">Choose a source to enable this feature.</p>}
         </section>
       )}
