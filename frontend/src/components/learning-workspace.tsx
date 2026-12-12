@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, PlayCircle, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type DocumentRecord } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { api, apiBlob, ApiError, type DocumentRecord } from "@/lib/api";
+import { MathExpression } from "@/components/math-expression";
 
 type ChatSource = {
   reference_id: number;
@@ -210,12 +211,27 @@ const followUps = [
 ];
 
 function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
-  return value.split(/(\*\*[^*]+\*\*|`[^\`]+`)/g).filter(Boolean).map((part, index) => {
+  const tokens = value
+    .split(/(\\$\\$[\\s\\S]+?\\$\\$|\\$[^$\\n]+\\$|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|\\*\\*[^*]+\\*\\*|`[^`]+`)/g)
+    .filter(Boolean);
+  return tokens.map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return <strong key={keyPrefix + "-b-" + index}>{part.slice(2, -2)}</strong>;
     }
     if (part.startsWith("`") && part.endsWith("`")) {
       return <code key={keyPrefix + "-c-" + index} className="rounded bg-slate-100 px-1 py-0.5 text-[0.92em]">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("$") && part.endsWith("$")) {
+      return <MathExpression key={keyPrefix + "-math-" + index} latex={part.slice(2, -2)} displayMode className="my-2 max-w-full" />;
+    }
+    if (part.startsWith("$") && part.endsWith("$")) {
+      return <MathExpression key={keyPrefix + "-math-" + index} latex={part.slice(1, -1)} />;
+    }
+    if (part.startsWith("\\[") && part.endsWith("\\]")) {
+      return <MathExpression key={keyPrefix + "-math-" + index} latex={part.slice(2, -2)} displayMode className="my-2 max-w-full" />;
+    }
+    if (part.startsWith("\\(") && part.endsWith("\\)")) {
+      return <MathExpression key={keyPrefix + "-math-" + index} latex={part.slice(2, -2)} />;
     }
     return <span key={keyPrefix + "-t-" + index}>{part}</span>;
   });
@@ -345,6 +361,9 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [chatBusy, setChatBusy] = useState(false);
   const [summary, setSummary] = useState<SummaryResult | null>(null);
   const [summaryBusy, setSummaryBusy] = useState<SummaryStyle | null>(null);
+  const [mathSpeechBusy, setMathSpeechBusy] = useState<string | null>(null);
+  const mathAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mathAudioUrlRef = useRef<string | null>(null);
   const [translatedDocument, setTranslatedDocument] = useState<string | null>(null);
   const [translationBusy, setTranslationBusy] = useState(false);
   const [error, setError] = useState("");
@@ -388,6 +407,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => () => {
+    mathAudioRef.current?.pause();
+    if (mathAudioUrlRef.current) URL.revokeObjectURL(mathAudioUrlRef.current);
+    mathAudioRef.current = null;
+    mathAudioUrlRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!hasPendingDocuments) return;
@@ -585,6 +611,40 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       setError(caught instanceof Error ? caught.message : "Could not generate the study summary.");
     } finally {
       setSummaryBusy(null);
+    }
+  }
+
+  async function speakMath(latex: string, candidateId: string) {
+    if (!latex.trim() || mathSpeechBusy) return;
+    setMathSpeechBusy(candidateId);
+    setError("");
+    try {
+      const audioBlob = await apiBlob("/ai/math-to-speech", {
+        method: "POST",
+        body: JSON.stringify({ latex, language: responseLanguage }),
+      });
+      mathAudioRef.current?.pause();
+      if (mathAudioUrlRef.current) URL.revokeObjectURL(mathAudioUrlRef.current);
+      const objectUrl = URL.createObjectURL(audioBlob);
+      const audio = new Audio(objectUrl);
+      mathAudioRef.current = audio;
+      mathAudioUrlRef.current = objectUrl;
+      audio.onended = () => {
+        URL.revokeObjectURL(objectUrl);
+        if (mathAudioUrlRef.current === objectUrl) mathAudioUrlRef.current = null;
+        if (mathAudioRef.current === audio) mathAudioRef.current = null;
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        if (mathAudioUrlRef.current === objectUrl) mathAudioUrlRef.current = null;
+        if (mathAudioRef.current === audio) mathAudioRef.current = null;
+        setError("The generated formula audio could not be played.");
+      };
+      await audio.play();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not read this formula aloud.");
+    } finally {
+      setMathSpeechBusy(null);
     }
   }
 
@@ -914,8 +974,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     {summary.formula_candidates?.map((candidate, index) => <div key={candidate.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-700">Page {candidate.page ?? "—"}</strong><span className="text-xs text-slate-500">{candidate.independent_candidates_agree === true ? "Independent candidates agree (not proof)" : candidate.independent_candidates_agree === false ? "Candidates disagree · review" : "Single candidate · review"}</span></div>
                       {candidate.ocr_text && <p className="mb-2 text-xs text-slate-600">OCR: <code className="break-words">{candidate.ocr_text}</code></p>}
-                      {candidate.pix2text_latex_candidate && <p className="mb-2 text-xs text-slate-700">Pix2Text: <code className="break-all">{candidate.pix2text_latex_candidate}</code></p>}
-                      {candidate.vision_latex_candidate && <p className="text-xs text-slate-700">Vision model: <code className="break-all">{candidate.vision_latex_candidate}</code></p>}
+                      {candidate.pix2text_latex_candidate && <div className="mb-3 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-xs font-medium text-slate-600">Pix2Text candidate · unverified</p><div className="overflow-x-auto"><MathExpression latex={candidate.pix2text_latex_candidate} displayMode /></div><button type="button" onClick={() => void speakMath(candidate.pix2text_latex_candidate!, (candidate.region_id ?? String(index)) + "-pix2text")} disabled={mathSpeechBusy !== null} className="mt-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">{mathSpeechBusy === (candidate.region_id ?? String(index)) + "-pix2text" ? "Preparing audio…" : "Read Pix2Text formula aloud"}</button></div>}
+                      {candidate.vision_latex_candidate && <div className="rounded-lg bg-slate-50 p-3"><p className="mb-2 text-xs font-medium text-slate-600">Vision model candidate · unverified</p><div className="overflow-x-auto"><MathExpression latex={candidate.vision_latex_candidate} displayMode /></div><button type="button" onClick={() => void speakMath(candidate.vision_latex_candidate!, (candidate.region_id ?? String(index)) + "-vision")} disabled={mathSpeechBusy !== null} className="mt-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">{mathSpeechBusy === (candidate.region_id ?? String(index)) + "-vision" ? "Preparing audio…" : "Read vision formula aloud"}</button></div>}
                     </div>)}
                   </div>
                 </section>}
