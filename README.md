@@ -10,7 +10,7 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 
 | Workflow | Current status | What it does |
 |---|---|---|
-| Notes and PDF intake | Implemented | Upload PDFs and scanned images, run OCR, retain private source files and extracted text. |
+| Notes and PDF intake | Implemented | Upload PDFs and scanned images to private storage, enqueue OCR in Redis/ARQ, preserve extracted text and show processing/failure/retry states. |
 | Structured study summaries | Implemented prototype | Quick, detailed and exam-oriented summaries with educational concepts, formulas, examples, matrices and page context. |
 | Document Q&A | Implemented prototype | Multi-document BM25 retrieval, page references, answer citations and a separate claim-verification pass. |
 | Concept explanation | Partial | The learning assistant can explain retrieved concepts and formula steps when the selected material supports them. |
@@ -102,7 +102,7 @@ flowchart TD
     G --> I[Summaries / translation / BM25 retrieval]
     H --> J[Translated voice-over]
     I --> K[Grounded explanations and Q&A]
-    H -. planned timestamp transcript .-> I
+    H --> I
 ~~~
 
 ### Existing service boundaries
@@ -116,7 +116,7 @@ flowchart TD
 - **Next.js:** the student dashboard, upload intake, Study Workspace, material history, language settings and extension-token management.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback.
 
-See [Architecture and current implementation status](docs/ARCHITECTURE_AND_STATUS.md), [Student learning implementation plan](docs/STUDENT_LEARNING_IMPLEMENTATION_PLAN.md) and [Browser live-translation architecture](docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
+See [Architecture and current implementation status](docs/ARCHITECTURE_AND_STATUS.md), [Student learning implementation plan](docs/STUDENT_LEARNING_IMPLEMENTATION_PLAN.md), [Browser live-translation architecture](docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md), [Accuracy benchmark](docs/ACCURACY_BENCHMARK.md) and the [Production-readiness runbook](docs/PRODUCTION_READINESS.md).
 
 ## Repository structure
 
@@ -178,7 +178,7 @@ cd backend
 arq app.worker.WorkerSettings
 ~~~
 
-The worker is required for queued OCR and uploaded-video dubbing jobs. The API health endpoints are `/health` and `/ready`; interactive API documentation is available at `/docs`.
+The worker is required for queued OCR and uploaded-video dubbing jobs. The API health endpoints are `/health` (liveness) and `/ready` (PostgreSQL, Redis and ARQ worker readiness); interactive API documentation is available at `/docs`.
 
 ### Frontend
 
