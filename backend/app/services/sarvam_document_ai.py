@@ -196,7 +196,21 @@ class SarvamDocumentAIClient:
         if content_type == "application/pdf":
             batches = self._pdf_batches(content)
         elif content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"}:
-            batches = [(content, 0)]
+            image_type = content_type
+            image_content = content
+            if content_type == "image/webp":
+                try:
+                    from PIL import Image
+
+                    converted = io.BytesIO()
+                    with Image.open(io.BytesIO(content)) as image:
+                        image.convert("RGB").save(converted, format="JPEG", quality=94)
+                    image_content = converted.getvalue()
+                    image_type = "image/jpeg"
+                except (OSError, ValueError) as exc:
+                    raise SarvamDocumentAIError("The WEBP image could not be converted for Document AI.") from exc
+            batches = [(image_content, 0)]
+            content_type = image_type
         else:
             raise SarvamDocumentAIError(
                 "Sarvam Vision Document AI accepts PDF, PNG, JPEG, WEBP or TIFF."
