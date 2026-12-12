@@ -450,15 +450,14 @@ async def education_summary(
 
     formula_candidates = []
     for item in visual_regions:
+        if item.get("detected_kind") not in {"formula", "mixed_page"}:
+            continue
         observation = item.get("observation")
         observation = observation if isinstance(observation, dict) else {}
         pix2text_candidate = item.get("pix2text_latex_candidate")
-        vision_candidate = (
-            observation.get("latex_candidate")
-            or observation.get("transcription")
-        )
-        if item.get("detected_kind") != "formula" and not vision_candidate and not pix2text_candidate:
-            continue
+        vision_candidate = observation.get("latex_candidate")
+        if not vision_candidate and str(observation.get("kind") or "").lower() == "formula":
+            vision_candidate = observation.get("transcription")
         if not pix2text_candidate and not vision_candidate:
             continue
         agreement = None
