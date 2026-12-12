@@ -498,11 +498,11 @@ export function LearningWorkspace({ initialDocumentId }: { initialDocumentId?: s
           <div className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-indigo-600">BHARATVOICE · LEARNING STUDIO</div>
           <h1 className="text-3xl font-semibold tracking-tight text-slate-950 md:text-4xl">Learn in the language you understand best.</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-            Upload educational material, create structured study notes, and ask questions with answers grounded in your selected pages.
+            Upload class notes, textbook chapters, assignments or PDFs. Create structured study notes and ask questions grounded in the selected pages.
           </p>
         </div>
         <div className="rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
-          <strong>Prototype focus</strong>
+          <strong>Video learning</strong>
           <p className="mt-1 max-w-xs text-indigo-800">Study documents in one workspace. Translate supported video tabs with the Chrome extension; timestamped video summaries and Q&A are the next integration milestone.</p>
         </div>
       </header>
