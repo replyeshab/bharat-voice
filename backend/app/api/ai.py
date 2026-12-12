@@ -54,6 +54,7 @@ from app.services.education_summarizer import (
 )
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
+from app.services.math_speech import verbalize_math_for_speech
 
 router = APIRouter(prefix="/ai", tags=["learning assistant"])
 VIDEO_DUBBING_MAX_BYTES = 100 * 1024 * 1024
@@ -1084,12 +1085,14 @@ async def text_to_speech(
     if len(text) > 30000:
         raise HTTPException(413, "Text exceeds the 30,000-character read-aloud limit")
 
+    # Preserve the original document LaTeX; only normalize the transient TTS payload.
+    spoken_text = verbalize_math_for_speech(text)
     try:
-        audio = await SarvamClient().text_to_speech(text, str(language))
+        audio = await SarvamClient().text_to_speech(spoken_text, str(language))
         provider = "Sarvam Bulbul v3"
     except (SarvamNotConfigured, SarvamProviderError) as sarvam_error:
         try:
-            audio = await BodhanClient().text_to_speech(text, str(language))
+            audio = await BodhanClient().text_to_speech(spoken_text, str(language))
             provider = "Bodhan Indic-Speak"
         except BodhanNotConfigured:
             # Do not expose the broken/unavailable Gemini TTS route. The frontend
