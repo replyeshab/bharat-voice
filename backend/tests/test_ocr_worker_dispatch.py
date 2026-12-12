@@ -16,6 +16,7 @@ from app import worker
         ("google_vision", "scene"),
         ("bodhan", "document"),
         ("sarvam_vision", "document"),
+        ("native_document", "document"),
     ],
 )
 async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, ocr_mode):
@@ -85,11 +86,16 @@ async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, oc
             calls.append("sarvam-vision")
             return {"text": "Sarvam layout-aware text", "structure": {"pages": []}}
 
+    def fake_extract_office(filename, data):
+        calls.append("native-office")
+        return "--- Page 1 ---\nExtracted slide or Word text"
+
     monkeypatch.setattr(worker, "SessionLocal", FakeDatabase)
     monkeypatch.setattr(worker, "get_storage", lambda: FakeStorage())
     monkeypatch.setattr(worker, "GoogleVisionClient", FakeGoogleVision)
     monkeypatch.setattr(worker, "BodhanClient", FakeBodhan)
     monkeypatch.setattr(worker, "SarvamDocumentAIClient", FakeSarvamDocumentAI)
+    monkeypatch.setattr(worker, "extract_office_document_text", fake_extract_office)
     monkeypatch.setattr(config.settings, "sarvam_api_key", None)
 
     result = await worker.run_ocr({}, str(document.id), str(document.user_id))
@@ -107,7 +113,11 @@ async def test_ocr_worker_dispatches_selected_provider(monkeypatch, provider, oc
     elif provider == "bodhan":
         assert document.ocr_text == "Bodhan OCR text"
         assert "bodhan" in calls
-    else:
+    elif provider == "sarvam_vision":
         assert document.ocr_text == "Sarvam layout-aware text"
         assert document.ocr_structured == '{"pages": []}'
         assert "sarvam-vision" in calls
+    else:
+        assert document.ocr_text == "--- Page 1 ---\nExtracted slide or Word text"
+        assert '"extraction": "local_ooxml"' in document.ocr_structured
+        assert "native-office" in calls
