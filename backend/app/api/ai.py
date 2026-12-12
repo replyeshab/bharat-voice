@@ -437,13 +437,56 @@ async def education_summary(
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
 
+    layout_status = next(
+        (item for item in visual_regions if item.get("status") == "layout_analysis_status"),
+        {},
+    )
+    if layout_status.get("warning") and not visual_analysis_warning:
+        visual_analysis_warning = str(layout_status["warning"])[:240]
+
+    def normalize_latex(value: str) -> str:
+        value = re.sub(r"\\\\(?:left|right)\\b", "", value)
+        return re.sub(r"\\s+", "", value)
+
+    formula_candidates = []
+    for item in visual_regions:
+        if item.get("detected_kind") != "formula":
+            continue
+        observation = item.get("observation")
+        observation = observation if isinstance(observation, dict) else {}
+        pix2text_candidate = item.get("pix2text_latex_candidate")
+        vision_candidate = (
+            observation.get("latex_candidate")
+            or observation.get("transcription")
+        )
+        if not pix2text_candidate and not vision_candidate:
+            continue
+        agreement = None
+        if isinstance(pix2text_candidate, str) and isinstance(vision_candidate, str):
+            agreement = normalize_latex(pix2text_candidate) == normalize_latex(vision_candidate)
+        formula_candidates.append({
+            "page": item.get("page"),
+            "region_id": item.get("region_id"),
+            "ocr_text": item.get("ocr_text") or "",
+            "pix2text_latex_candidate": pix2text_candidate,
+            "vision_latex_candidate": vision_candidate,
+            "independent_candidates_agree": agreement,
+            "review_status": "unverified",
+            "detection_source": item.get("detection_source"),
+        })
+
+    visual_notes = [
+        item for item in visual_regions
+        if item.get("status") in {"model_interpretation_unverified", "visual_analysis_failed"}
+    ]
+
     try:
         summary = await summarize_educational_content(
             source_text,
             style=payload.summary_style,
             response_language=normalized_language,
             client=SarvamClient(),
-            visual_notes=visual_regions,
+            visual_notes=visual_notes,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         raise _provider_http_error(exc) from exc
@@ -460,6 +503,10 @@ async def education_summary(
         "characters_processed": len(source_text),
         "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
+        "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
+        "visual_regions_sent_to_vision": int(layout_status.get("regions_sent_to_vision") or 0),
+        "local_layout_enabled": bool(layout_status.get("local_layout_enabled", settings.math_ocr_enabled)),
+        "formula_candidates": formula_candidates,
         "visual_analysis_warning": visual_analysis_warning,
     }
 
