@@ -20,7 +20,7 @@ def test_candidate_kind_routes_formula_figure_table_and_math_text():
     assert visual._candidate_kind({"layout_tag": "Formula"}) == "formula"
     assert visual._candidate_kind({"layout_tag": "Diagram"}) == "figure"
     assert visual._candidate_kind({"layout_tag": "Table"}) == "table"
-    assert visual._candidate_kind({"text": r"\\frac{a}{b} = c"}) == "formula"
+    assert visual._candidate_kind({"text": r"\frac{a}{b} = c"}) == "formula"
     assert visual._candidate_kind({"text": "An ordinary prose sentence."}) is None
 
 
@@ -51,8 +51,8 @@ def test_pix2text_page_layout_extracts_formula_regions(monkeypatch):
     class FakeElement:
         type = SimpleNamespace(name="FORMULA")
         box = [20, 30, 180, 90]
-        meta = {"text": r"\\frac{a}{b}"}
-        text = r"\\frac{a}{b}"
+        meta = {"text": r"\frac{a}{b}"}
+        text = r"\frac{a}{b}"
         score = 0.91
 
     class FakeEngine:
@@ -66,7 +66,7 @@ def test_pix2text_page_layout_extracts_formula_regions(monkeypatch):
 
     assert len(regions) == 1
     assert regions[0]["layout_tag"] == "Formula"
-    assert regions[0]["pix2text_latex_candidate"] == r"\\frac{a}{b}"
+    assert regions[0]["pix2text_latex_candidate"] == r"\frac{a}{b}"
     assert regions[0]["detection_source"].startswith("Pix2Text")
 
 
@@ -76,7 +76,7 @@ async def test_embedded_pdf_images_are_routed_to_visual_model(monkeypatch):
 
     class FakeSarvamClient:
         async def image_chat_completion(self, image, prompt, **kwargs):
-            assert image.startswith(b"\\xff\\xd8")
+            assert image.startswith(b"\xff\xd8")
             assert "visible labels" in prompt
             return (
                 '{"kind":"figure","transcription":"","latex_candidate":null,'
