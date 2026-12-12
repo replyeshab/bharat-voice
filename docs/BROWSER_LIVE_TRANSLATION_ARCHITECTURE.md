@@ -1,8 +1,8 @@
-# BharatVoice Live — Browser Extension Architecture
+# BharatVoice Live — Student Video Voice-over Architecture
 
-## User experience
+## Student experience
 
-The learner opens a video in a supported browser tab and explicitly starts BharatVoice Live from the extension. The original speech audio is muted while translated speech is played through the browser output. The popup may be closed while capture continues; the offscreen document owns the long-running media session.
+The student opens a lecture, YouTube video or coaching video in a supported browser tab and explicitly starts BharatVoice Live from the extension popup. The extension is intended to make spoken instruction understandable in the student's chosen language, without requiring a separately uploaded copy of the video. The original speech audio is muted while translated speech is played through the browser output. The popup may be closed while capture continues; the offscreen document owns the long-running media session.
 
 ## Audio path
 
@@ -63,11 +63,17 @@ The backend forwards PCM frames to the Saaras v4 realtime WebSocket with automat
 - Bounded translation queue and WebSocket backpressure check.
 - Stop action releases the captured media stream and restores original tab audio.
 
-## Known prototype gaps
+## Known prototype gaps and student-learning integration
 
 - No exact audio/video synchronization or offset correction yet.
 - One finalized utterance is translated and synthesized at a time, so latency is dependent on VAD, translation and TTS request time.
-- No persistence or export of the live transcript yet.
-- No timestamp-linked study notes yet.
+- The live transcript is only shown temporarily in the extension popup; it is not persisted or exported as a study note.
+- No timestamp-linked study notes, video summaries, transcript search or timestamp-grounded Q&A yet.
 - Site-specific media restrictions and DRM compatibility need real-browser testing.
-- A WebSocket TTS implementation is the next latency improvement.
+- A WebSocket TTS implementation is a potential latency improvement where supported by the provider.
+- The extension requires an explicit start action and a short-lived token copied from BharatVoice Settings; a seamless account hand-off is not implemented.
+- YouTube and coaching-site compatibility must be tested in real browsers. Tab capture is not guaranteed for DRM-protected or restricted streams.
+
+## Planned connection to the Study Workspace
+
+The next video-learning milestone is to persist each finalized source transcript segment with a source-video/session ID, start and end timestamps, source language and provider metadata. The translated segment should remain linked to its source segment rather than replacing it. Those source transcript segments can then be passed into the same summary and grounded Q&A services used for PDF notes. Answers should cite a meaningful timestamp and provide a seek action. This transcript store and integration are planned; they are not part of the current live WebSocket flow.

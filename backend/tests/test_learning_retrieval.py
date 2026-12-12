@@ -6,11 +6,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.api import ai
-from app.api.ai import NewsChatRequest
+from app.api.ai import LearningChatRequest
 from app.models.entities import ProcessingStatus
-from app.services.news_assistant import (
+from app.services.learning_retrieval import (
     EvidenceDocument,
-    chunk_article,
+    chunk_document_text,
     document_page_count,
     retrieve_evidence,
     retrieve_evidence_across_documents,
@@ -29,7 +29,7 @@ def _verified_claims(*source_ids: int, sentence_index: int = 1) -> str:
     })
 
 
-def test_article_chunking_retains_pdf_page_numbers_and_paragraphs():
+def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
     source = (
         "--- Page 1 ---\n"
         "The Kolkata Municipal Corporation approved a new water project.\n\n"
@@ -38,7 +38,7 @@ def test_article_chunking_retains_pdf_page_numbers_and_paragraphs():
         "Construction is expected to begin in April 2027."
     )
 
-    chunks = chunk_article(source, max_chars=80)
+    chunks = chunk_document_text(source, max_chars=80)
 
     assert chunks
     assert chunks[0][0] == 1
@@ -46,7 +46,7 @@ def test_article_chunking_retains_pdf_page_numbers_and_paragraphs():
     assert any(page == 2 and "April 2027" in text for page, text in chunks)
 
 
-def test_bm25_retrieval_finds_the_passage_with_matching_news_facts():
+def test_bm25_retrieval_finds_the_relevant_learning_passage():
     source = (
         "--- Page 1 ---\n"
         "The Kolkata Municipal Corporation approved a new water project for the eastern wards. "
@@ -100,7 +100,7 @@ def test_cross_document_retrieval_keeps_document_and_page_citations():
 
 
 @pytest.mark.asyncio
-async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(monkeypatch):
+async def test_learning_chat_is_document_scoped_and_returns_cited_source_passages(monkeypatch):
     document_id = uuid4()
     user_id = uuid4()
     document = SimpleNamespace(
@@ -132,8 +132,8 @@ async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(mo
         return "Construction is expected to begin in April 2027 [S1]."
 
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_id=document_id,
             question="When will construction begin?",
             response_language="en",
@@ -151,14 +151,14 @@ async def test_news_chat_is_document_scoped_and_returns_cited_source_passages(mo
 
 
 @pytest.mark.asyncio
-async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monkeypatch):
+async def test_learning_chat_abstains_when_retrieval_finds_no_matching_evidence(monkeypatch):
     document_id = uuid4()
     user_id = uuid4()
     document = SimpleNamespace(
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="district-news.pdf",
+        original_filename="district-planning-notes.pdf",
         source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
@@ -173,8 +173,8 @@ async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monk
         raise AssertionError("The LLM must not be called without retrieved evidence.")
 
     monkeypatch.setattr(SarvamClient, "chat_completion", unexpected_chat)
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_id=document_id,
             question="What was the cricket score?",
             response_language="en",
@@ -188,14 +188,14 @@ async def test_news_chat_abstains_when_retrieval_finds_no_matching_evidence(monk
 
 
 @pytest.mark.asyncio
-async def test_news_chat_rejects_documents_not_owned_by_the_user():
+async def test_learning_chat_rejects_documents_not_owned_by_the_user():
     class FakeDatabase:
         async def scalar(self, statement):
             return None
 
     with pytest.raises(HTTPException) as error:
-        await ai.news_chat(
-            NewsChatRequest(
+        await ai.learning_chat(
+            LearningChatRequest(
                 document_id=uuid4(),
                 question="What happened?",
             ),
@@ -206,16 +206,16 @@ async def test_news_chat_rejects_documents_not_owned_by_the_user():
 
 
 @pytest.mark.asyncio
-async def test_news_chat_translates_question_into_document_language_for_retrieval(monkeypatch):
+async def test_learning_chat_translates_question_into_document_language_for_retrieval(monkeypatch):
     document_id = uuid4()
     user_id = uuid4()
     document = SimpleNamespace(
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="bangla-news.pdf",
+        original_filename="bangla-class-notes.pdf",
         source_language="bn",
-        ocr_text="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা। প্রকল্পটি ৪২টি এলাকায় জল সরবরাহ করবে।",
+        ocr_text="জলচক্রে সূর্যের তাপে নদী, হ্রদ ও সমুদ্রের জল বাষ্পীভূত হয়। জলীয় বাষ্প উপরে উঠে ঠান্ডা হয়ে ঘনীভূত হয়.",
     )
 
     class FakeDatabase:
@@ -227,30 +227,30 @@ async def test_news_chat_translates_question_into_document_language_for_retrieva
 
     async def fake_translate(self, text, source_language, target_language):
         captured["translation"] = (text, source_language, target_language)
-        return "কলকাতা জল প্রকল্প"
+        return "জলচক্রে বাষ্পীভবনের কারণ কী?"
 
     async def fake_chat(self, messages, **kwargs):
         if kwargs.get("response_format"):
             return _verified_claims(1)
         captured["chat"] = messages[-1]["content"]
-        return "The article says the municipal body approved a new water project [S1]."
+        return "The lecture notes explain that solar heat causes evaporation [S1]."
 
     monkeypatch.setattr(SarvamClient, "translate", fake_translate)
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
 
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_id=document_id,
-            question="What did the city approve?",
+            question="What causes evaporation in the water cycle?",
             response_language="en",
         ),
         SimpleNamespace(id=user_id),
         FakeDatabase(),
     )
 
-    assert captured["translation"] == ("What did the city approve?", "en", "bn")
+    assert captured["translation"] == ("What causes evaporation in the water cycle?", "en", "bn")
     assert result.sources
-    assert "approved a new water project" in result.answer
+    assert "solar heat causes evaporation" in result.answer
 
 
 @pytest.mark.asyncio
@@ -261,7 +261,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="voice-news.pdf",
+        original_filename="voice-class-notes.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nKolkata's municipal body approved a new water project for 42 neighbourhoods.",
     )
@@ -287,8 +287,8 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
     monkeypatch.setattr(SarvamClient, "translate", fake_translate)
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
 
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_id=document_id,
             question="কলকাতার জল প্রকল্প কে অনুমোদন করেছে?",
             response_language="hi",
@@ -317,7 +317,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="voice-news.pdf",
+        original_filename="voice-class-notes.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nThe city council approved a new water project for 42 neighbourhoods.",
     )
@@ -341,8 +341,8 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
     monkeypatch.setattr(SarvamClient, "translate", fake_translate)
 
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_id=document_id,
             question="এই প্রকল্পটি কে অনুমোদন করেছে?",
             response_language="hi",
@@ -357,7 +357,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
 
 
 @pytest.mark.asyncio
-async def test_news_chat_searches_selected_documents_and_keeps_only_verified_claims(monkeypatch):
+async def test_learning_chat_searches_selected_documents_and_keeps_only_verified_claims(monkeypatch):
     first_id = uuid4()
     second_id = uuid4()
     user_id = uuid4()
@@ -407,8 +407,8 @@ async def test_news_chat_searches_selected_documents_and_keeps_only_verified_cla
         return "The council approved a river project [S1]. Construction begins next week [S2]."
 
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
-    result = await ai.news_chat(
-        NewsChatRequest(
+    result = await ai.learning_chat(
+        LearningChatRequest(
             document_ids=[first_id, second_id],
             question="Compare what the council approved and when the river project begins.",
             response_language="en",
@@ -431,7 +431,7 @@ async def test_news_chat_searches_selected_documents_and_keeps_only_verified_cla
 
 
 @pytest.mark.asyncio
-async def test_news_chat_rejects_a_page_range_outside_the_document():
+async def test_learning_chat_rejects_a_page_range_outside_the_document():
     document_id = uuid4()
     user_id = uuid4()
     document = SimpleNamespace(
@@ -448,8 +448,8 @@ async def test_news_chat_rejects_a_page_range_outside_the_document():
             return document
 
     with pytest.raises(HTTPException) as error:
-        await ai.news_chat(
-            NewsChatRequest(
+        await ai.learning_chat(
+            LearningChatRequest(
                 document_ids=[document_id],
                 question="What did the council approve?",
                 page_ranges=[{"document_id": document_id, "first_page": 1, "last_page": 2}],

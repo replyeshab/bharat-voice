@@ -1,4 +1,4 @@
-"""Grounded retrieval helpers for Bharat Voice's newspaper assistant."""
+"""Grounded retrieval helpers for BharatVoice learning materials."""
 
 from __future__ import annotations
 
@@ -110,8 +110,8 @@ def _split_long_paragraph(paragraph: str, limit: int) -> list[str]:
     return pieces
 
 
-def chunk_article(text: str, max_chars: int = 1150) -> list[tuple[int | None, str]]:
-    """Split each paragraph into an evidence unit and retain its PDF page."""
+def chunk_document_text(text: str, max_chars: int = 1150) -> list[tuple[int | None, str]]:
+    """Split each document paragraph into an evidence unit and retain its PDF page."""
     chunks: list[tuple[int | None, str]] = []
     for page, section in _page_sections(text):
         paragraphs = [part.strip() for part in re.split(r"\n\s*\n", section) if part.strip()]
@@ -212,10 +212,10 @@ def retrieve_evidence(
     question: str,
     limit: int = 5,
 ) -> list[EvidenceChunk]:
-    """Rank newspaper passages with two-pass BM25; never add external facts."""
+    """Rank learning-material passages with two-pass BM25; never add external facts."""
     chunks = [
         (page or 1, "", "", text, "")
-        for page, text in chunk_article(document_text)
+        for page, text in chunk_document_text(document_text)
     ]
     return _rank_chunks(chunks, question, limit)
 
@@ -235,7 +235,7 @@ def retrieve_evidence_across_documents(
         page_range = ranges.get(document.document_id or "")
         if page_range:
             selected_text = select_page_range(document.text, *page_range)
-        for page, text in chunk_article(selected_text):
+        for page, text in chunk_document_text(selected_text):
             chunks.append((
                 page or 1,
                 document.document_id or "",
