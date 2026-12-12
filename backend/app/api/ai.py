@@ -52,6 +52,7 @@ from app.services.education_summarizer import (
     SUMMARY_STYLES,
     summarize_educational_content,
 )
+from app.services.visual_understanding import analyze_document_visual_regions
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
@@ -414,6 +415,20 @@ async def education_summary(
     if payload.summary_style not in SUMMARY_STYLES:
         raise HTTPException(422, "Choose quick, detailed or exam summary mode.")
     source_text = document.ocr_text or ""
+    visual_regions: list[dict] = []
+    visual_analysis_warning = None
+    if document.ocr_structured:
+        try:
+            structured_ocr = json.loads(document.ocr_structured)
+            original_file = await get_storage().get(document.storage_key)
+            visual_regions = await analyze_document_visual_regions(
+                original_file,
+                document.content_type,
+                structured_ocr if isinstance(structured_ocr, dict) else None,
+            )
+        except (StorageError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            # A visual inspection failure must not discard the text summary.
+            visual_analysis_warning = str(exc)[:240]
     if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
         raise HTTPException(
             413,
@@ -428,6 +443,7 @@ async def education_summary(
             style=payload.summary_style,
             response_language=normalized_language,
             client=SarvamClient(),
+            visual_notes=visual_regions,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         raise _provider_http_error(exc) from exc
@@ -442,6 +458,9 @@ async def education_summary(
         "document_name": document.original_filename,
         "source_language": document.source_language,
         "characters_processed": len(source_text),
+        "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
+        "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
+        "visual_analysis_warning": visual_analysis_warning,
     }
 
 
