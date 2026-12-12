@@ -42,6 +42,21 @@ class Settings(BaseSettings):
     math_ocr_enabled: bool = False
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
+    # Optional semantic retrieval. Keep disabled until model weights and worker RAM are provisioned.
+    retrieval_dense_enabled: bool = False
+    retrieval_reranker_enabled: bool = False
+    retrieval_embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    retrieval_reranker_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+    retrieval_bm25_k1: float = 1.5
+    retrieval_bm25_b: float = 0.75
+    retrieval_bridge_term_weight: float = 0.65
+    retrieval_bridge_term_limit: int = 8
+    retrieval_rrf_constant: int = 60
+    retrieval_lexical_weight: float = 0.55
+    retrieval_dense_weight: float = 0.45
+    retrieval_dense_min_similarity: float = 0.15
+    retrieval_reranker_weight: float = 0.35
+    retrieval_candidate_multiplier: int = 4
     tesseract_cmd: str = "/usr/bin/tesseract"
     resend_api_key: str | None = None
     reset_email_from: str | None = None
@@ -52,6 +67,42 @@ class Settings(BaseSettings):
     def validate_storage_backend(cls, value: str) -> str:
         if value not in {"local", "s3"}:
             raise ValueError("STORAGE_BACKEND must be 'local' or 's3'")
+        return value
+
+    @field_validator("retrieval_bm25_k1")
+    @classmethod
+    def validate_retrieval_bm25_k1(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("RETRIEVAL_BM25_K1 must be positive")
+        return value
+
+    @field_validator("retrieval_bm25_b", "retrieval_lexical_weight", "retrieval_dense_weight",
+                     "retrieval_dense_min_similarity", "retrieval_reranker_weight")
+    @classmethod
+    def validate_retrieval_unit_interval(cls, value: float) -> float:
+        if not 0 <= value <= 1:
+            raise ValueError("Retrieval weights and similarity thresholds must be between 0 and 1")
+        return value
+
+    @field_validator("retrieval_bridge_term_weight")
+    @classmethod
+    def validate_retrieval_bridge_weight(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("RETRIEVAL_BRIDGE_TERM_WEIGHT cannot be negative")
+        return value
+
+    @field_validator("retrieval_bridge_term_limit")
+    @classmethod
+    def validate_retrieval_bridge_limit(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("RETRIEVAL_BRIDGE_TERM_LIMIT cannot be negative")
+        return value
+
+    @field_validator("retrieval_candidate_multiplier", "retrieval_rrf_constant")
+    @classmethod
+    def validate_retrieval_positive_limits(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("Retrieval candidate multiplier and RRF constant must be positive")
         return value
 
     @field_validator("secret_key")
@@ -67,6 +118,12 @@ class Settings(BaseSettings):
             len(self.secret_key) < 32 or self.secret_key == "development-only-change-me"
         ):
             raise ValueError("A strong SECRET_KEY of at least 32 characters is required in production")
+        return self
+
+    @model_validator(mode="after")
+    def validate_retrieval_weights(self):
+        if self.retrieval_lexical_weight + self.retrieval_dense_weight <= 0:
+            raise ValueError("At least one retrieval rank weight must be positive")
         return self
 
     @property

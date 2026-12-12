@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 from typing import Literal
@@ -128,6 +129,12 @@ class LearningChatSource(BaseModel):
     document_name: str | None = None
     page_number: int | None
     excerpt: str
+    chunk_id: str | None = None
+    score: float
+    retrieval_method: str
+    bm25_score: float
+    dense_score: float | None = None
+    reranker_score: float | None = None
 
 
 class LearningChatResponse(BaseModel):
@@ -831,7 +838,8 @@ async def learning_chat(
                 # Keep the original-language query as a lexical fallback.
                 pass
     retrieval_query = " ".join(retrieval_queries).strip()
-    evidence = retrieve_evidence_across_documents(
+    evidence = await asyncio.to_thread(
+        retrieve_evidence_across_documents,
         [
             EvidenceDocument(
                 document_id=str(document.id),
@@ -1015,6 +1023,12 @@ async def learning_chat(
                 document_name=item.document_name,
                 page_number=item.page_number,
                 excerpt=item.text[:650],
+                chunk_id=item.chunk_id,
+                score=item.score,
+                retrieval_method=item.retrieval_method,
+                bm25_score=item.bm25_score,
+                dense_score=item.dense_score,
+                reranker_score=item.reranker_score,
             )
             for item in evidence
             if item.reference_id in verified_ids

@@ -38,6 +38,12 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
         reference_id=1,
         page_number=1,
         text="A process is a program in execution.",
+        chunk_id=f"{session_id}:p1:c1",
+        score=0.91,
+        retrieval_method="bm25",
+        bm25_score=2.4,
+        dense_score=None,
+        reranker_score=None,
     )
 
     class FakeDatabase:
@@ -62,10 +68,11 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
     monkeypatch.setattr(video_learning, "SarvamClient", FakeSarvam)
     observed = {}
 
-    def fake_retrieve(text, query, limit):
+    def fake_retrieve(text, query, limit, *, source_id):
         observed["text"] = text
         observed["query"] = query
         observed["limit"] = limit
+        observed["source_id"] = source_id
         return [evidence]
 
     monkeypatch.setattr(video_learning, "retrieve_evidence", fake_retrieve)
@@ -86,6 +93,11 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
     assert result["sources"][0]["segment_id"] == str(segment_id)
     assert result["sources"][0]["audio_start"] == "00:00:12"
     assert result["sources"][0]["audio_end"] == "00:00:17"
+    assert result["sources"][0]["rank"] == 1
+    assert result["sources"][0]["chunk_id"] == f"{session_id}:p1:c1"
+    assert result["sources"][0]["retrieval_method"] == "bm25"
+    assert result["sources"][0]["score"] == 0.91
+    assert observed["source_id"] == str(session_id)
     assert "একটি প্রক্রিয়া" in observed["text"]
     assert "প্রক্রিয়া কী?" in observed["query"]
     assert observed["limit"] == 8
