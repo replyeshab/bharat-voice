@@ -11,16 +11,15 @@ from app.services.sarvam import (
 
 
 def test_math_mask_only_protects_explicit_tex_delimiters():
-    source = r"Evaluate \(x^2 + y_1\), then compare with ordinary $100 pricing."
+    source = r"Evaluate \(x^2 + y_1\), compare $x^2$, then check ordinary $100 pricing."
     masked, protected = _mask_delimited_math(source)
 
-    assert len(protected) == 1
-    token = next(iter(protected))
-    assert token in masked
+    assert len(protected) == 2
+    assert all(token in masked for token in protected)
     assert r"\(x^2 + y_1\)" not in masked
+    assert "$x^2$" not in masked
     assert "$100" in masked
     assert _restore_delimited_math(masked, protected) == source
-
 
 def test_math_restore_fails_closed_when_translation_changes_placeholder():
     masked, protected = _mask_delimited_math(r"Equation: \[E = mc^2\]")
