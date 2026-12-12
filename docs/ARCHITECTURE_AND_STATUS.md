@@ -158,6 +158,36 @@ Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and propo
 
 The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
 
+
+## Release gap register (verified against `main`, 13 December 2026)
+
+This register supersedes older milestone wording above where implementation has advanced. It distinguishes code presence from measured quality and deployed-provider verification.
+
+| Area | Verified status on `main` | Remaining work / release gate |
+|---|---|---|
+| Mathematical OCR | Candidate formula/figure/table regions and optional Pix2Text + visual inspection pipeline exist; Pix2Text is opt-in (`MATH_OCR_ENABLED=false` by default). | Install `math-ocr` extra and enable only on a worker with measured resources; add held-out handwritten/printed math ground truth; report symbol-sensitive exact match, normalized edit distance, matrix dimensions/entry accuracy and region IoU. Candidate agreement is not verification. |
+| Equation workspace rendering | No KaTeX dependency or verified equation renderer in the current frontend package manifest. | Add safe KaTeX rendering for extracted LaTeX in study notes, with escaped/plain-text fallback, sanitization and UI tests. |
+| Math-to-speech | No verified formula verbalization path. | Add notation-aware verbalization (fractions, powers, roots, matrices, Greek symbols) with user playback controls and language-specific QA; do not send raw LaTeX directly to generic TTS. |
+| Study summaries | Quick, detailed and exam-oriented structured extraction/synthesis exist. Formula/matrix fields and uncertainty handling are part of the extraction contract. | Add section-level output anchors and a held-out human-reviewed STEM + multilingual dataset. Measure concept coverage, formula/number preservation, important omission and unsupported-claim rates. No accuracy percentage is currently established. |
+| Retrieval | Two-pass BM25 lexical retrieval exists across selected documents; transcript-backed video Q&A also uses lexical evidence retrieval. | Add dense embeddings, hybrid rank fusion and a cross-encoder only behind configuration; benchmark against BM25 with Recall@5, MRR@5 and NDCG@5 on labelled document and transcript queries, per language. Preserve source/page/audio-offset provenance and abstain when evidence is weak. |
+| Video learning | Uploaded-video dubbing and persistent transcript sessions/segments, summaries and transcript-grounded Q&A exist. | Captured-audio offsets are not exact video media timestamps. Implement media-clock mapping, pause/seek/rate-change handling and drift correction; add real-browser compatibility and transcript WER/latency/drift tests. |
+| External search | Not implemented/verified. | Add trusted-source search with source allowlists, date/source metadata, citations, clear separation from user-uploaded evidence and prompt-injection isolation. |
+| DOCX/PPTX | Not implemented/verified. | Add safe parsers, file validation, embedded-media policy and shared page/slide evidence units; benchmark extraction fidelity. |
+| Production operation | Code includes async OCR queueing, PostgreSQL/Redis/ARQ readiness checks and private storage adapters. | Verify actual production env vars, provider credentials/quotas, S3 permissions, Redis, worker heartbeat, migration state, backups, retention/deletion, alerts and `/ready` in the deployed environment. This cannot be inferred from GitHub. |
+
+### Confirmed pull-request state
+
+- PR #34 (OCR reliability and transcript-backed video learning): merged.
+- PR #33 (multimodal STEM document intelligence): merged.
+- PR #26 (accuracy-first foundation): merged.
+- PR #24 (structured study notes): merged.
+- PR #5 (RAG evaluation reporting): merged.
+- PR #4 (revert Vercel Web Analytics): remains open and is unrelated to the AI capability gaps. Do not merge it as part of the learning-platform release without a separate product decision.
+
+### Release decision
+
+BharatVoice is **feature-rich but not yet quality-certified or operationally verified as production-ready**. Passing backend/frontend CI is a software regression signal only. A release may claim a capability as implemented only when the UI/API path is present; claim it as validated only after the acceptance dataset and run record exist; claim production-ready only after the deployment checklist passes on the actual host.
+
 ## Operational dependencies
 
 - Document upload requires PostgreSQL, private storage and a configured OCR provider.
