@@ -602,13 +602,17 @@ async def analyze_document_visual_regions(
         )
         max_regions = max(0, min(int(settings.sarvam_vision_max_regions), 12))
         selected = selected[:max_regions]
+        if settings.math_ocr_enabled and _PIX2TEXT_ENGINE is None and _PIX2TEXT_ERROR:
+            local_layout_warning = local_layout_warning or _PIX2TEXT_ERROR
+
         if not selected:
             return [{
-                "status": "no_visual_regions_detected",
+                "status": "layout_analysis_status",
                 "local_layout_pages_analyzed": local_pages_analyzed,
                 "local_layout_enabled": bool(settings.math_ocr_enabled),
+                "regions_sent_to_vision": 0,
                 "warning": local_layout_warning,
-            }] if local_pages_analyzed or local_layout_warning else []
+            }] if settings.math_ocr_enabled or local_layout_warning else []
 
         client = SarvamClient()
         semaphore = asyncio.Semaphore(2)
