@@ -6,6 +6,7 @@ from app.services.education_summarizer import (
     _parse_map_record,
     _remove_invalid_page_citations,
     _style_instructions,
+    _map_prompt,
     extract_page_numbers,
     split_educational_text,
     summarize_educational_content,
@@ -152,3 +153,52 @@ async def test_summarizer_rejects_empty_and_oversized_material():
         await summarize_educational_content(
             "x" * 72_001, style="quick", response_language="en", client=NeverCalledClient()
         )
+
+
+
+def test_map_prompt_keeps_extraction_in_source_language_and_preserves_math_context():
+    prompt = _map_prompt(
+        "--- Page 3 ---\\nEigenvalues satisfy Av = \\u03bbv.\\nA = [[1, 2], [3, 4]]",
+        1,
+        1,
+        "Bengali",
+    )
+
+    assert "NOT a translation stage" in prompt
+    assert "topic_context" in prompt
+    assert "entries_as_rows" in prompt
+    assert "row/column order" in prompt
+    assert "Bengali" in prompt
+
+
+def test_map_record_normalizes_matrix_and_formula_categories_and_page_refs():
+    raw = json.dumps(
+        {
+            "formulas": [
+                {
+                    "name": "Eigenvalue relation",
+                    "exact_expression": "Av = lambda v",
+                    "topic_context": "Eigenvalues",
+                    "source_pages": [2, 88],
+                }
+            ],
+            "matrices": [
+                {
+                    "name": "A",
+                    "dimensions": "2x2",
+                    "entries_as_rows": [["1", "2"], ["3", "4"]],
+                    "topic_context": "Worked example",
+                    "source_pages": [2],
+                }
+            ],
+            "concepts": None,
+        }
+    )
+
+    result = _parse_map_record(raw, 1, "--- Page 2 ---\\nEigenvalue example")
+
+    assert result["formulas"][0]["source_pages"] == [2]
+    assert result["matrices"][0]["entries_as_rows"] == [["1", "2"], ["3", "4"]]
+    assert result["matrices"][0]["source_pages"] == [2]
+    assert result["concepts"] == []
+    assert result["segment_pages"] == [2]
