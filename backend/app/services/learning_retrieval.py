@@ -12,7 +12,6 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Sequence
 
 _PAGE_MARKER = re.compile(r"---\\s*Page\\s+(\\d+)\\s*---", re.IGNORECASE)
 _TOKEN = re.compile(r"[\\w]+", re.UNICODE)
@@ -393,7 +392,6 @@ def _rank_chunks(
         else "hybrid" if dense_scores is not None
         else "bm25"
     )
-    max_final = max((final_scores[index] for index in selected), default=1.0) or 1.0
     results: list[EvidenceChunk] = []
     for rank, index in enumerate(selected, 1):
         page, document_id, document_name, text, chunk_id = chunks[index]
