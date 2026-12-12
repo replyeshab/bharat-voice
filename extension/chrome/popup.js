@@ -4,6 +4,7 @@ const backendInput = document.getElementById("backend-url");
 const tokenInput = document.getElementById("extension-token");
 const targetSelect = document.getElementById("target-language");
 const consentInput = document.getElementById("audio-consent");
+const visualConsentInput = document.getElementById("visual-consent");
 const startButton = document.getElementById("start");
 const stopButton = document.getElementById("stop");
 const statusElement = document.getElementById("status");
@@ -114,11 +115,17 @@ startButton.addEventListener("click", async () => {
       tabId: activeTabId,
       sourceTitle: activeTabTitle,
       audioConsent: true,
+      visualConsent: visualConsentInput?.checked === true,
     });
     if (!response?.ok) throw new Error(response?.error || "Could not start the live translation session.");
     await chrome.storage.session.set({ liveActive: true });
     stopButton.disabled = false;
-    setStatus("Live voice-over is active. Keep the video playing; translated speech will play as segments arrive. You can close this popup.", "active");
+    setStatus(
+      visualConsentInput?.checked
+        ? "Live voice-over and sampled visual analysis are active. Frames are analysed periodically; you can close this popup."
+        : "Live voice-over is active. Keep the video playing; translated speech will play as segments arrive. You can close this popup.",
+      "active",
+    );
   } catch (error) {
     startButton.disabled = false;
     setStatus(error instanceof Error ? error.message : "Could not start live translation.", "error");
