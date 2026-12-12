@@ -5,6 +5,7 @@ import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, P
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, apiBlob, ApiError, type DocumentRecord } from "@/lib/api";
 import { MathExpression } from "@/components/math-expression";
+import { ConceptMapView, type ConceptMapData } from "@/components/concept-map";
 
 type ChatSource = {
   reference_id: number;
@@ -56,6 +57,8 @@ type VisualObservation = {
 
 type SummaryResult = {
   summary: string;
+  concept_map?: ConceptMapData | null;
+  concept_map_warning?: string | null;
   summary_style: SummaryStyle;
   response_language: string;
   document_name: string;
@@ -992,6 +995,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
+                {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
+                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
                   <div className="mt-3 space-y-3">
