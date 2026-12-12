@@ -15,7 +15,7 @@ def test_ranked_retrieval_exposes_scores_and_stable_chunk_ids():
         EvidenceDocument(
             "doc-a",
             "calculus.pdf",
-            "--- Page 1 ---\\nGradient descent updates parameters using the negative gradient.\\n\\n"
+            "--- Page 1 ---\nGradient descent updates parameters using the negative gradient.\n\n"
             "A separate section describes matrix multiplication.",
         )
     ]
@@ -34,7 +34,7 @@ def test_ranked_retrieval_exposes_scores_and_stable_chunk_ids():
 
 def test_dense_retrieval_can_retrieve_semantic_passage_without_keyword_overlap(monkeypatch):
     source = (
-        "--- Page 1 ---\\nGradient descent updates parameters in an optimization algorithm.\\n\\n"
+        "--- Page 1 ---\nGradient descent updates parameters in an optimization algorithm.\n\n"
         "An iterative method adjusts parameters to minimize a loss function."
     )
     monkeypatch.setattr(
@@ -61,7 +61,7 @@ def test_dense_retrieval_can_retrieve_semantic_passage_without_keyword_overlap(m
 
 def test_cross_encoder_reranks_the_fused_candidate_list(monkeypatch):
     source = (
-        "--- Page 1 ---\\nGradient descent is an optimization algorithm.\\n\\n"
+        "--- Page 1 ---\nGradient descent is an optimization algorithm.\n\n"
         "An iterative method adjusts parameters to minimize a loss function."
     )
     monkeypatch.setattr(
@@ -98,7 +98,7 @@ def test_parameter_sweep_reports_metrics_for_each_effective_parameter():
         "documents": [{
             "document_id": "doc-a",
             "document_name": "ml.pdf",
-            "text": "--- Page 1 ---\\nGradient descent minimizes a loss function by updating parameters.",
+            "text": "--- Page 1 ---\nGradient descent minimizes a loss function by updating parameters.",
         }],
         "relevant_chunk_ids": ["doc-a:p1:c1"],
     }]
@@ -123,7 +123,7 @@ def test_dataset_loader_requires_reviewed_relevance_ids(tmp_path):
     path = tmp_path / "retrieval.jsonl"
     path.write_text(
         '{"query":"question","documents":[{"document_id":"d","text":"text"}],'
-        '"relevant_chunk_ids":["d:p1:c1"]}\\n',
+        '"relevant_chunk_ids":["d:p1:c1"]}\n',
         encoding="utf-8",
     )
 
