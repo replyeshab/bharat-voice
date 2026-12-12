@@ -1,6 +1,6 @@
-# Bharat Voice
+# BharatVoice
 
-**Knowledge, in your language.** BharatVoice is a multilingual accessibility platform. Its existing newspaper workflow turns newspaper images, PDFs and text into searchable, translated content, summaries and speech. The Learning Studio extends the same OCR, multilingual AI and source-grounded question-answering foundations to educational documents, structured study summaries and interactive learning.
+**Knowledge, in your language.** BharatVoice is an AI-powered multilingual learning and accessibility platform that transforms PDFs, scanned notes, images and educational material into searchable, translated learning resources. It combines OCR, structured summarization, source-grounded Q&A, and experimental browser-based live speech translation. The platform is evolving toward multimodal retrieval that connects explanations with the original diagrams and figures in a learner's documents.
 
 ## Live demo
 
@@ -8,7 +8,7 @@
 
 ## Learning Studio prototype
 
-The `feature/bharatvoice-learning-prototype` branch adds an education-focused Learning Studio alongside the existing newspaper-accessibility workflows.
+The repository includes an education-focused Learning Studio alongside the original newspaper-accessibility workflows.
 
 - Upload an educational PDF or scanned notes using the existing consent-gated OCR pipeline.
 - Translate the extracted document text into a selected supported language.
@@ -28,7 +28,7 @@ The `feature/bharatvoice-learning-prototype` branch adds an education-focused Le
 - Sarvam Dubbing supports English, Assamese, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu as source/target languages.
 - Dubbing uses a paid third-party provider. The interface requires cost acknowledgement before a job is queued; actual pricing depends on the user's provider plan.
 
-**Not yet implemented:** educational video summaries, video-grounded Q&A with timestamp references, and live playback translation. Uploaded-video dubbing is implemented separately; it should not be described as live playback translation.
+**Not yet implemented:** educational video summaries and video-grounded Q&A with timestamp references. Uploaded-video dubbing is a separate asynchronous workflow and is not the same as translating a video while it plays. Browser-tab live speech translation is available as an experimental Chrome extension described below.
 
 ### Configuration and deployment
 
@@ -39,14 +39,12 @@ The `feature/bharatvoice-learning-prototype` branch adds an education-focused Le
 - Configure S3-compatible private storage when the API and worker run as separate instances. Local disk is not shared between separate containers and may be ephemeral.
 
 Provider requests can incur third-party charges. The availability of a capability depends on valid credentials, provider quotas, network access and a running worker; code present in this branch does not mean the existing public deployment already has these services configured.
-- Username:abc@gmail.com
-- Password:abcde@123456
 
 Use the deployed app to explore the workspace, scan a newspaper, review extracted stories and advertisements, translate supported content, try voice features and ask questions about a completed upload. Some actions depend on the backend being online and on provider keys, account quotas and third-party service availability; a feature in the codebase is not a guarantee that every provider is configured or available on every deployment.
 
 ## Chrome live translation extension (experimental)
 
-The `feature/chrome-live-translation-extension` branch adds an experimental Chrome Manifest V3 extension for translating speech from a user-selected browser tab while the video continues to play.
+The repository includes an experimental Chrome Manifest V3 extension for translating speech from a user-selected browser tab while the video continues to play.
 
 - Captures the active tab only after the user starts the session.
 - Streams mono 16 kHz PCM audio through the authenticated BharatVoice WebSocket relay.
