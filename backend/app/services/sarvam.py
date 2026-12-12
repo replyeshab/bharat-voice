@@ -208,7 +208,6 @@ class SarvamClient:
             raise SarvamProviderError("Sarvam Chat Completion returned an empty response")
         return content.strip()
 
-    @staticmethod
     async def speech_to_text(
         self,
         filename: str,
