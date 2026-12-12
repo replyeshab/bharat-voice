@@ -686,7 +686,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 <li className="flex gap-2"><span className="font-semibold text-rose-700">4.</span><span>Press <strong>Start live voice-over</strong>. You can close the popup while translated audio continues.</span></li>
               </ol>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Link href="/settings" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Generate connection token <ArrowRight size={14} /></Link>
+                <Link href="/settings#browser-live" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Generate connection token <ArrowRight size={14} /></Link>
                 <a href="https://github.com/replyeshab/bharat-voice/tree/main/extension/chrome" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Extension install guide <ArrowRight size={14} /></a>
               </div>
               <p className="mt-4 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">The original tab speech is muted while voice-over is active and restored when you stop. Translation arrives in speech segments, so it may lag behind playback; exact lip-sync is not available yet. DRM-protected, restricted or unsupported playback modes may not expose audio.</p>
