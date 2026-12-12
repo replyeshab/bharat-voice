@@ -19,9 +19,9 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 | YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, translate finalized segments and play synthesized speech while the video continues. |
 | Video summaries and timestamp-grounded Q&A | Planned | Persist timestamped source transcripts and reuse the same learning assistant. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
-| Visual formula/diagram understanding | Planned | Preserve page regions and figure crops for image-aware explanations and source verification. |
+| Visual formula/diagram understanding | Experimental prototype | Sarvam Document AI returns typed regions and bounding boxes; only formula, diagram, chart and image crops are routed to GLM-5.3 Flash. Formula transcriptions are marked as candidates and checked against source text; manual review is still required for critical work. |
 
-**Accuracy note:** passing software tests does not establish OCR, summary, translation or answer quality. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
+**Accuracy note:** passing software tests does not establish OCR, formula, diagram, summary, translation or answer quality. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. Visual LaTeX is a candidate transcription, not a proof-checked equation. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
 
 ## Product architecture
 
@@ -48,8 +48,8 @@ flowchart TD
 - **PostgreSQL / SQLAlchemy / Alembic:** users, documents, processing jobs, translations and uploaded-video dubbing projects.
 - **Redis / ARQ:** background OCR and uploaded-video dubbing jobs, plus request rate limiting.
 - **Private storage:** source uploads and generated video/audio exports, using the configured local or S3-compatible backend.
-- **OCR providers:** Google Cloud Vision and the optional Bodhan IndicOCR integration, subject to their configured language/task capabilities.
-- **Language providers:** Sarvam for translation, chat, speech and dubbing; configured Gemini/SraVaani speech integrations where applicable.
+- **Document intelligence:** optional Sarvam Document AI Parse for layout-aware OCR, reading order, tables, region tags and bounding boxes; Google Cloud Vision and optional Bodhan IndicOCR remain available for their configured language/task capabilities.
+- **Language and vision models:** Sarvam 105B for study-note extraction/synthesis, Sarvam 105B Conversations for document Q&A, Sarvam Translate for translation, Sarvam Saaras/Bulbul for speech, and GLM-5.3 Flash (`glm5.3-flash`) for selected image regions. The vision model is called only for layout-classified formulas, diagrams, charts and images, with a 12-region per-document cap.
 - **Next.js:** the student dashboard, upload intake, Study Workspace, material history, language settings and extension-token management.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback.
 
