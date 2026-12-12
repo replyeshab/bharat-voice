@@ -6,6 +6,15 @@
 
 **[Open the BharatVoice live demo](https://bharat-voice-sigma.vercel.app/)**
 
+
+## Architecture and project status
+
+The architecture, implementation status, component-level diagrams, and prioritized future-work roadmap are documented here:
+
+**[Read the architecture and project-status report](docs/ARCHITECTURE_AND_STATUS.md)**
+
+It includes separate diagrams for the current document pipeline, planned multimodal/diagram retrieval, the existing segment-based live-translation prototype, and the target timestamp-aware streaming architecture. Implemented features and planned work are explicitly distinguished; repository code does not by itself verify production deployment.
+
 ## Learning Studio prototype
 
 The repository includes an education-focused Learning Studio alongside the original newspaper-accessibility workflows.
