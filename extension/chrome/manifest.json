@@ -9,7 +9,8 @@
     "activeTab",
     "tabCapture",
     "offscreen",
-    "storage"
+    "storage",
+    "scripting"
   ],
   "host_permissions": [
     "https://bharat-voice.onrender.com/*"
