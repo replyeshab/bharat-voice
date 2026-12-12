@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.services.sarvam import SarvamClient
 
 MATH_SIGNAL = re.compile(
-    r"(?:\\\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|"
+    r"(?:\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|"
     r"[A-Za-z0-9)]\s*[_^][{A-Za-z0-9(])"
 )
 MATH_PAGE_WORDS = re.compile(
