@@ -58,7 +58,7 @@ async def test_video_chat_returns_only_verified_transcript_sources(monkeypatch):
                 return '{"claims":[{"sentence_index":1,"supported":true,"source_ids":[1]}]}'
             return "A process is a program in execution [S1]."
 
-    monkeypatch.setattr(config.settings, "sarvam_ready", True)
+    monkeypatch.setattr(config.settings, "sarvam_api_key", "test-sarvam-key")
     monkeypatch.setattr(video_learning, "SarvamClient", FakeSarvam)
     observed = {}
 
