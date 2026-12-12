@@ -91,11 +91,18 @@ class Settings(BaseSettings):
             raise ValueError("RETRIEVAL_BRIDGE_TERM_WEIGHT cannot be negative")
         return value
 
-    @field_validator("retrieval_bridge_term_limit", "retrieval_candidate_multiplier", "retrieval_rrf_constant")
+    @field_validator("retrieval_bridge_term_limit")
+    @classmethod
+    def validate_retrieval_bridge_limit(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("RETRIEVAL_BRIDGE_TERM_LIMIT cannot be negative")
+        return value
+
+    @field_validator("retrieval_candidate_multiplier", "retrieval_rrf_constant")
     @classmethod
     def validate_retrieval_positive_limits(cls, value: int) -> int:
         if value < 1:
-            raise ValueError("Retrieval limits and RRF constant must be positive")
+            raise ValueError("Retrieval candidate multiplier and RRF constant must be positive")
         return value
 
     @field_validator("secret_key")
@@ -111,6 +118,12 @@ class Settings(BaseSettings):
             len(self.secret_key) < 32 or self.secret_key == "development-only-change-me"
         ):
             raise ValueError("A strong SECRET_KEY of at least 32 characters is required in production")
+        return self
+
+    @model_validator(mode="after")
+    def validate_retrieval_weights(self):
+        if self.retrieval_lexical_weight + self.retrieval_dense_weight <= 0:
+            raise ValueError("At least one retrieval rank weight must be positive")
         return self
 
     @property
