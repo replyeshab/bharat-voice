@@ -1,4 +1,3 @@
-import json
 import re
 from pathlib import PurePath
 from uuid import UUID, uuid4
@@ -227,7 +226,7 @@ async def retry_document_ocr(
 
     if document.ocr_provider == "google_vision" and not settings.google_vision_ready:
         raise HTTPException(503, "Google Cloud Vision is not configured.")
-    if document.ocr_provider in {"sarvam_vision", "bodhan"} and not settings.sarvam_ready and document.ocr_provider == "sarvam_vision":
+    if document.ocr_provider == "sarvam_vision" and not settings.sarvam_ready:
         raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
     if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
         raise HTTPException(503, "Bodhan IndicOCR is not configured.")
@@ -246,6 +245,10 @@ async def retry_document_ocr(
 
     document.status = ProcessingStatus.queued
     document.error_message = None
+    document.ocr_text = None
+    document.ocr_structured = None
+    document.detected_language = None
+    document.language_confidence = None
     job.status = ProcessingStatus.queued
     job.error_message = None
     job.attempts = 0
