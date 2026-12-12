@@ -46,7 +46,7 @@ def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
     assert any(page == 2 and "April 2027" in text for page, text in chunks)
 
 
-def test_bm25_retrieval_finds_the_passage_with_matching_news_facts():
+def test_bm25_retrieval_finds_the_relevant_learning_passage():
     source = (
         "--- Page 1 ---\n"
         "The Kolkata Municipal Corporation approved a new water project for the eastern wards. "
@@ -158,7 +158,7 @@ async def test_learning_chat_abstains_when_retrieval_finds_no_matching_evidence(
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="district-news.pdf",
+        original_filename="district-planning-notes.pdf",
         source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
@@ -213,7 +213,7 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="bangla-news.pdf",
+        original_filename="bangla-class-notes.pdf",
         source_language="bn",
         ocr_text="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা। প্রকল্পটি ৪২টি এলাকায় জল সরবরাহ করবে।",
     )
@@ -233,7 +233,7 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
         if kwargs.get("response_format"):
             return _verified_claims(1)
         captured["chat"] = messages[-1]["content"]
-        return "The article says the municipal body approved a new water project [S1]."
+        return "The lecture notes explain the water-cycle process [S1]."
 
     monkeypatch.setattr(SarvamClient, "translate", fake_translate)
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
@@ -261,7 +261,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="voice-news.pdf",
+        original_filename="voice-class-notes.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nKolkata's municipal body approved a new water project for 42 neighbourhoods.",
     )
@@ -317,7 +317,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         id=document_id,
         user_id=user_id,
         status=ProcessingStatus.completed,
-        original_filename="voice-news.pdf",
+        original_filename="voice-class-notes.pdf",
         source_language="en",
         ocr_text="--- Page 1 ---\nThe city council approved a new water project for 42 neighbourhoods.",
     )
