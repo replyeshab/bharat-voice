@@ -23,6 +23,7 @@ from app.models.entities import (
 )
 from app.services.education_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
+    generate_concept_map,
     summarize_educational_content,
 )
 from app.services.learning_retrieval import retrieve_evidence
@@ -282,10 +283,19 @@ async def summarize_video_session(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
+    concept_map = None
+    concept_map_warning = None
+    try:
+        concept_map = await generate_concept_map(summary, client=SarvamClient())
+    except (SarvamNotConfigured, SarvamProviderError) as exc:
+        concept_map_warning = str(exc)[:240]
+
     return {
         "session_id": str(session.id),
         "source_title": session.source_title or "Untitled video lesson",
         "summary": summary,
+        "concept_map": concept_map,
+        "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
         "response_language": normalized_language,
         "segments_processed": len(segments),
