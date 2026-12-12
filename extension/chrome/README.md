@@ -52,3 +52,18 @@ If the voice-over falls behind, pause the video briefly so the speech queue can 
 - Finalized transcript segments can be saved as study material, summarized and queried with segment/audio-offset citations. Offsets refer to the captured audio session, not the exact video media clock; synchronization and seek-to-citation are not implemented.
 
 See [the live voice-over architecture](../../docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md) for the processing flow and safeguards.
+
+
+## Video-time provenance
+
+During live translation, the extension samples the largest visible HTML video element's
+player clock (current time, playback rate, pause state and seek epoch). The backend
+associates those samples with the captured-audio sample counter and maps finalized
+speech-recognition offsets to optional video-time estimates. The mapping is deliberately
+conservative: it does not interpolate across seek epochs, and can omit a timecode when
+samples are too far away.
+
+These timecodes are approximate player-clock references, not frame-accurate subtitles
+or automatic seek controls. The voice-over remains segment-based and may lag the original
+video. Browser/site compatibility, timestamp error, latency and drift still require
+testing on real supported sites. Raw tab audio/video are not persisted.
