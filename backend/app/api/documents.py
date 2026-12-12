@@ -26,6 +26,20 @@ from app.services.sarvam import LANGUAGE_CODES
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
+async def _enqueue_ocr_job(document_id: UUID, user_id: UUID) -> None:
+    """Enqueue OCR with a stable ARQ job ID so retries do not create duplicates."""
+    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    try:
+        await redis.enqueue_job(
+            "run_ocr",
+            str(document_id),
+            str(user_id),
+            _job_id=f"ocr:{document_id}",
+        )
+    finally:
+        await redis.aclose()
+
+
 def _document_response(document: Document) -> DocumentResponse:
     return DocumentResponse(
         id=str(document.id), original_filename=document.original_filename,
@@ -162,16 +176,7 @@ async def upload_document(
 
     await db.refresh(document)
     try:
-        redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-        try:
-            await redis.enqueue_job(
-                "run_ocr",
-                str(document.id),
-                str(user.id),
-                _job_id=f"ocr:{document.id}",
-            )
-        finally:
-            await redis.aclose()
+        await _enqueue_ocr_job(document.id, user.id)
     except Exception as exc:
         document.status = ProcessingStatus.failed
         document.error_message = (
