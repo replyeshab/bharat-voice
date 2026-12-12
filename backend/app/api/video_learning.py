@@ -244,15 +244,24 @@ async def summarize_video_session(
     for index, segment in enumerate(segments, start=1):
         start = _timestamp(segment.audio_start_s) or "unknown"
         end = _timestamp(segment.audio_end_s) or "unknown"
+        video_start = _timestamp(segment.video_start_s)
+        video_end = _timestamp(segment.video_end_s)
+        time_label = (
+            f"[Video time estimate {video_start}–{video_end}] "
+            if video_start and video_end else f"[Audio time {start}–{end}] "
+        )
         source_parts.append(
             f"--- Page {index} ---\n"
-            f"[Audio time {start}–{end}] {segment.source_text}"
+            f"{time_label}{segment.source_text}"
         )
         timestamp_map.append({
             "reference": index,
             "segment_id": str(segment.id),
             "audio_start": start,
             "audio_end": end,
+            "video_start": video_start,
+            "video_end": video_end,
+            "video_time_mapping": segment.video_time_mapping,
         })
 
     source_text = "\n\n".join(source_parts)
@@ -336,9 +345,15 @@ async def chat_with_video_session(
         )
         start = _timestamp(segment.audio_start_s) or "time unavailable"
         end = _timestamp(segment.audio_end_s) or "time unavailable"
+        video_start = _timestamp(segment.video_start_s)
+        video_end = _timestamp(segment.video_end_s)
+        time_label = (
+            f"[Video time estimate {video_start}–{video_end}] "
+            if video_start and video_end else f"[Captured audio {start}–{end}] "
+        )
         source_pages.append(
             f"--- Page {page_number} ---\n"
-            f"[Captured audio {start}–{end}] {segment.source_text}{translated}"
+            f"{time_label}{segment.source_text}{translated}"
         )
     source_text = "\n\n".join(source_pages)
     if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
@@ -387,7 +402,13 @@ async def chat_with_video_session(
         if segment:
             start = _timestamp(segment.audio_start_s) or "time unavailable"
             end = _timestamp(segment.audio_end_s) or "time unavailable"
-            passage = f"[Captured audio {start}–{end}]\n{passage}"
+            video_start = _timestamp(segment.video_start_s)
+            video_end = _timestamp(segment.video_end_s)
+            time_label = (
+                f"[Video time estimate {video_start}–{video_end}]"
+                if video_start and video_end else f"[Captured audio {start}–{end}]"
+            )
+            passage = f"{time_label}\n{passage}"
         evidence_parts.append(f"[S{item.reference_id}]\n{passage}")
     evidence_block = "\n\n".join(evidence_parts)
 
