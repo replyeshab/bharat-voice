@@ -37,7 +37,7 @@ Provider keys must stay on the backend. Never add them to Next.js public variabl
 Before deploying this release:
 
 1. Take a database backup and verify that it can be restored.
-2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column and the user-owned video transcript session/segment tables.
+2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column, user-owned video transcript session/segment tables, sampled player-clock offsets and the separate visual-consent flag on video sessions.
 3. Deploy the API and ARQ worker from the same repository revision.
 4. Confirm the worker can connect to the same Redis and database as the API.
 5. Verify GET /health returns liveness and GET /ready returns HTTP 200 with database, Redis and worker checks all true.
@@ -84,15 +84,15 @@ Every reported quality result must include dataset version, held-out sample coun
 **Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
 
 
-## 7. Verified implementation status (13 December 2026)
+## 7. Feature-branch implementation status (13 December 2026)
 
-Use this section as the release gate, not an aspirational feature list.
+This section describes code added on `feat/multimodal-learning-quality`; it is not a claim that the branch has passed CI, been deployed or been merged.
 
-- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, ranked BM25 retrieval with optional dense/RRF/reranking, retrieval parameter sweeps with per-language reporting, OCR/math/matrix/layout metrics, DOCX/PPTX extraction scoring, video-clock timing scorer, production configuration/runtime preflight CLI, structured quick/detailed/exam study summaries, KaTeX rendering and notation-aware formula read-aloud, local DOCX/PPTX extraction including common Word equation candidates and accessible Office chart/notes text, optional Pix2Text candidate extraction.
-- **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
-- **Not implemented or not verified:** measured ground-truth OCR/summary/retrieval scores, synchronized voice scheduling/drift correction, click-to-seek citations and browser-level timestamp error, external web search and cross-session semantic video/document search. DOCX/PPTX embedded-image/equation/chart extraction and complex-layout fidelity are not yet covered. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
+- **Implemented on the branch:** cached page-addressable visual observations for document summaries and Q&A; supplementary VLM transcription for handwriting and low-confidence OCR regions; explicit unverified-source labelling in the Q&A evidence and UI; generated concept graphs rendered as connected SVG diagrams for document and video summaries; optional sampled video-frame analysis with a separate persisted consent flag, image validation, frame-count/rate limits and text-only visual observations stored alongside video transcript segments.
+- **Still experimental:** handwriting OCR, formula/diagram interpretation, concept-map relationship quality and Chrome video-track capture/frame sampling. These need human-reviewed datasets, provider smoke tests and real-browser validation.
+- **Not implemented or not verified:** measured real-world handwriting/visual accuracy, automatic correction of OCR, frame-accurate captioning, synchronized voice scheduling/drift correction, click-to-seek citations, external web search and cross-session semantic video/document search. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
 
-Do not call candidate LaTeX exact, verified mathematics. Do not call audio-relative offsets video timestamps. Do not publish quality percentages until the benchmark record contains dataset version, held-out counts, model/provider version, run date and denominators.
+Do not call candidate handwriting or LaTeX transcriptions ground truth. Do not call sampled frame timestamps frame-accurate. Do not publish quality percentages until the benchmark record contains dataset version, held-out counts, model/provider version, run date and denominators.
 
 ### Pull requests
 
