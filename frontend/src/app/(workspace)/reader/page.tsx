@@ -6,5 +6,5 @@ export default async function ReaderPage({
   searchParams: Promise<{ document?: string }>;
 }) {
   const { document } = await searchParams;
-  redirect(document ? "/learn?document=" + encodeURIComponent(document) : "/learn");
+  redirect(document ? "/summaries?document=" + encodeURIComponent(document) : "/summaries");
 }
