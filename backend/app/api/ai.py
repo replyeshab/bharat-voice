@@ -54,7 +54,6 @@ from app.services.education_summarizer import (
     generate_concept_map,
     summarize_educational_content,
 )
-from app.services.visual_understanding import analyze_document_visual_regions
 from app.services.multimodal_evidence import (
     get_document_visual_observations,
     visual_observations_to_evidence,
