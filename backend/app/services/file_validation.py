@@ -32,7 +32,7 @@ def inspect_file(filename: str, content_type: str | None, data: bytes) -> str:
         raise HTTPException(413, "File is empty or exceeds the 15 MB upload limit")
 
     if suffix in {".docx", ".pptx"}:
-        if not data.startswith(b"PK\\x03\\x04"):
+        if not data.startswith(b"PK\x03\x04"):
             raise HTTPException(415, "The Office file does not contain a valid ZIP signature")
         try:
             validate_office_container(data, suffix)
@@ -42,9 +42,9 @@ def inspect_file(filename: str, content_type: str | None, data: bytes) -> str:
 
     signatures = {
         ".pdf": data.startswith(b"%PDF-"),
-        ".png": data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-        ".jpg": data.startswith(b"\\xff\\xd8\\xff"),
-        ".jpeg": data.startswith(b"\\xff\\xd8\\xff"),
+        ".png": data.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": data.startswith(b"\xff\xd8\xff"),
+        ".jpeg": data.startswith(b"\xff\xd8\xff"),
         ".webp": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
     }
     if not signatures[suffix]:
