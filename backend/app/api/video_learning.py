@@ -19,7 +19,6 @@ from app.models.entities import (
 )
 from app.services.education_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
-    SUMMARY_STYLES,
     summarize_educational_content,
 )
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
@@ -172,6 +171,17 @@ async def summarize_video_session(
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for video summaries.")
 
+    total_segments = await db.scalar(
+        select(func.count(VideoTranscriptSegment.id)).where(
+            VideoTranscriptSegment.session_id == session.id,
+            VideoTranscriptSegment.user_id == user.id,
+        )
+    )
+    if int(total_segments or 0) > 2000:
+        raise HTTPException(
+            413,
+            "This video summary is limited to 2,000 transcript segments. Split the lesson into shorter sessions.",
+        )
     segments = (
         await db.scalars(
             select(VideoTranscriptSegment)
