@@ -94,7 +94,7 @@ async def list_video_sessions(
     db: AsyncSession = Depends(get_db),
 ):
     stale_before = datetime.now(timezone.utc) - timedelta(hours=12)
-    await db.execute(
+    stale_update = await db.execute(
         update(VideoTranscriptSession)
         .where(
             VideoTranscriptSession.user_id == user.id,
@@ -107,7 +107,8 @@ async def list_video_sessions(
             error_message="The live session expired after its connection was lost.",
         )
     )
-    await db.commit()
+    if stale_update.rowcount:
+        await db.commit()
 
     counts = (
         select(
