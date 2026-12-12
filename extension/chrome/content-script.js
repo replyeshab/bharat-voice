@@ -5,6 +5,7 @@
   let active = true;
   let selectedVideo = null;
   let timelineEpoch = 0;
+  let lastCurrentSrc = "";
   let observer = null;
   let intervalId = null;
   let attachedEvents = [];
@@ -39,10 +40,17 @@
     if (video !== selectedVideo) {
       detachSelectedVideo();
       selectedVideo = video;
+      lastCurrentSrc = video.currentSrc || video.src || "";
       timelineEpoch += 1;
       attachSelectedVideo(video);
       discontinuity = true;
     }
+    const currentSrc = video.currentSrc || video.src || "";
+    if (currentSrc && lastCurrentSrc && currentSrc !== lastCurrentSrc) {
+      timelineEpoch += 1;
+      discontinuity = true;
+    }
+    lastCurrentSrc = currentSrc;
     if (!Number.isFinite(video.currentTime) || video.currentTime < 0) return;
 
     chrome.runtime.sendMessage({
@@ -91,6 +99,10 @@
     attachedEvents = [];
   }
 
+  function onRuntimeMessage(message) {
+    if (message?.type === "STOP_VIDEO_CLOCK") stop();
+  }
+
   function stop() {
     if (!active) return;
     active = false;
@@ -98,12 +110,12 @@
     if (observer) observer.disconnect();
     detachSelectedVideo();
     selectedVideo = null;
+    lastCurrentSrc = "";
+    chrome.runtime.onMessage.removeListener(onRuntimeMessage);
     window.__bharatVoiceClockAttached = false;
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message?.type === "STOP_VIDEO_CLOCK") stop();
-  });
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
 
   observer = new MutationObserver(() => sendClock(true));
   observer.observe(document.documentElement, { childList: true, subtree: true });
