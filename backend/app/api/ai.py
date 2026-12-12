@@ -478,6 +478,14 @@ async def education_summary(
         item for item in visual_regions
         if item.get("status") in {"model_interpretation_unverified", "visual_analysis_failed"}
     ]
+    visual_failures = [
+        item for item in visual_regions if item.get("status") == "visual_analysis_failed"
+    ]
+    if visual_failures and not visual_analysis_warning:
+        visual_analysis_warning = (
+            f"{len(visual_failures)} visual region(s) could not be inspected. "
+            "The original OCR text was retained; check those regions against the source page."
+        )
 
     try:
         summary = await summarize_educational_content(
@@ -502,6 +510,7 @@ async def education_summary(
         "characters_processed": len(source_text),
         "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
+        "visual_regions_failed": len(visual_failures),
         "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
         "visual_regions_sent_to_vision": int(layout_status.get("regions_sent_to_vision") or 0),
         "local_layout_enabled": bool(layout_status.get("local_layout_enabled", settings.math_ocr_enabled)),
