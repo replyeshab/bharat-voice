@@ -8,7 +8,7 @@ BharatVoice combines its original multilingual news-accessibility workflow with 
 
 ### High-level architecture
 
-\`\`\`mermaid
+~~~mermaid
 flowchart TB
     U[ Learner / Reader ]
     subgraph Clients
@@ -53,7 +53,7 @@ flowchart TB
     REDIS --> WORKER
     WORKER --> DUB
     WORKER --> OBJECT
-\`\`\`
+~~~
 
 The diagram shows logical responsibilities, not a claim that every provider is enabled in every deployment.
 
@@ -61,7 +61,7 @@ The diagram shows logical responsibilities, not a claim that every provider is e
 
 ### Current implemented document flow
 
-\`\`\`mermaid
+~~~mermaid
 flowchart TD
     A[PDF / image / scanned notes] --> B{Input type}
     B -->|Searchable PDF| C[Extract embedded text]
@@ -80,13 +80,13 @@ flowchart TD
     M --> O[Page references]
     N --> O
     O --> P[Web application]
-\`\`\`
+~~~
 
 **What is implemented:** PDF/image intake, OCR adapters, page-aware text handling, multilingual translation, structured study-note extraction and synthesis, and document-grounded Q&A. Learning Q&A currently uses lexical BM25 retrieval and page references; do not describe it as dense-vector or multimodal retrieval.
 
 ### Target multimodal document flow (planned)
 
-\`\`\`mermaid
+~~~mermaid
 flowchart TD
     A[PDF / image / notes] --> B[Layout-aware page analysis]
     B --> C[Text blocks, tables, formulas]
@@ -104,7 +104,7 @@ flowchart TD
     L --> M[Multimodal grounded synthesis]
     M --> N[Study notes with diagrams inline]
     M --> O[Visual Q&A with page / figure citations]
-\`\`\`
+~~~
 
 The target design keeps the original image crop and its page/bounding-box provenance. OCR and captions help search, while the original crop is supplied to a vision-language model for interpretation. Text and visual retrieval should be fused; image embeddings alone are not sufficient to understand a complex technical diagram.
 
@@ -112,7 +112,7 @@ The target design keeps the original image crop and its page/bounding-box proven
 
 ### Current prototype flow
 
-\`\`\`mermaid
+~~~mermaid
 sequenceDiagram
     participant Learner
     participant Extension as Chrome extension
@@ -131,13 +131,13 @@ sequenceDiagram
     TTS-->>API: WAV audio
     API-->>Extension: Text + WAV segment
     Extension->>Extension: Queue and play translated audio
-\`\`\`
+~~~
 
 The current implementation is **near-real-time and segment-based**, not simultaneous word-level dubbing. It waits for a finalized speech segment before translation and TTS. Playback is sequential, and the prototype does not align translated audio to video timestamps or correct drift against the source media timeline.
 
 ### Target low-latency synchronized flow (planned)
 
-\`\`\`mermaid
+~~~mermaid
 flowchart TD
     A[Captured tab audio] --> B[Streaming audio frames]
     B --> C[Incremental STT with timestamps]
@@ -153,7 +153,7 @@ flowchart TD
     J --> K[Translated audio output]
     K --> L[Latency and drift monitor]
     L --> I
-\`\`\`
+~~~
 
 The target requires provider support for incremental output, chunk sequencing, timestamp propagation, cancellation/revision of partial segments, bounded buffering, and a policy for late audio (delay video, skip stale speech, or allow drift). It must be measured end-to-end; streaming TTS alone does not guarantee lip-sync or zero latency.
 
@@ -227,5 +227,5 @@ The merged Learning Studio, structured notes, and Chrome extension work is recor
 
 - [Structured study-notes pipeline and evaluation plan](STRUCTURED_STUDY_NOTES.md)
 - [Browser live-translation architecture and limitations](BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md)
-- [Chrome extension setup and privacy notes](../extension/chrome/README.md)
 - [RAG evaluation harness](../backend/EVALUATION.md)
+- [Chrome extension setup](../README.md#optional-chrome-live-translation-extension)
