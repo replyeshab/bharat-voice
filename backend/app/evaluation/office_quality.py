@@ -29,6 +29,7 @@ def evaluate_office_documents(rows: list[dict[str, Any]], *, root: str | Path = 
         if not isinstance(reference, str):
             raise ValueError("Each Office sample needs manually reviewed reference_text")
         extracted = extract_office_document_text(filename, candidate_path.read_bytes())
+        page_marker_count = extracted.count("--- Page ")
         # Exclude the parser's explanatory pagination disclaimer from text accuracy.
         extracted = extracted.replace(
             "\n\n[DOCX note: page numbers are flow-layout dependent and are not exact page citations.]",
@@ -41,7 +42,7 @@ def evaluate_office_documents(rows: list[dict[str, Any]], *, root: str | Path = 
             "wer": word_error_rate(reference, extracted),
             "reference_characters": len(reference),
             "extracted_characters": len(extracted),
-            "slide_or_page_markers": extracted.count("--- Page "),
+            "slide_or_page_markers": page_marker_count,
         })
     return {
         "document_count": len(rows),
