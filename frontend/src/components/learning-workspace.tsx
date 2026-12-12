@@ -215,17 +215,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoSourceLanguage, setVideoSourceLanguage] = useState("en");
   const [videoTargetLanguage, setVideoTargetLanguage] = useState("bn");
   const [dubbingConsent, setDubbingConsent] = useState(false);
   const [dubbingBusy, setDubbingBusy] = useState(false);
   const [videoProject, setVideoProject] = useState<DubbingProject | null>(null);
-  const [sourceLanguage, setSourceLanguage] = useState("en");
-  const [ocrProvider, setOcrProvider] = useState("google_vision");
-  const [consent, setConsent] = useState(false);
   const [responseLanguage, setResponseLanguage] = useState("bn");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -306,6 +301,15 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   }, [videoProject?.id, videoProject?.status]);
 
   function toggleDocument(id: string, checked: boolean) {
+    if (initialSection !== "ask") {
+      setError("");
+      setNotice("");
+      setSummary(null);
+      setTranslatedDocument(null);
+      setMessages([]);
+      setSelectedIds(checked ? [id] : []);
+      return;
+    }
     if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
       setError("Choose up to five learning documents in one Q&A session.");
       return;
@@ -318,45 +322,6 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     setSelectedIds((current) => checked
       ? current.includes(id) ? current : [...current, id]
       : current.filter((value) => value !== id));
-  }
-
-  async function handleUpload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!uploadFile) {
-      setError("Choose a PDF or scanned page first.");
-      return;
-    }
-    if (!consent) {
-      setError("Confirm that the selected cloud OCR provider may process this file.");
-      return;
-    }
-    setUploading(true);
-    setError("");
-    setNotice("");
-    try {
-      const form = new FormData();
-      form.append("file", uploadFile);
-      form.append("source_language", sourceLanguage);
-      form.append("paid_ocr_consent", "true");
-      form.append("ocr_mode", "document");
-      form.append("ocr_provider", ocrProvider);
-      const document = await api<DocumentRecord>("/documents", { method: "POST", body: form });
-      setUploadFile(null);
-      setConsent(false);
-      await loadDocuments();
-      if (document.status === "completed") {
-        setSelectedIds([document.id]);
-        setNotice("Your learning material is ready. You can now generate a study summary or ask questions.");
-      } else if (document.status === "failed") {
-        setError(document.error_message || "Document processing failed. Check the OCR provider configuration.");
-      } else {
-        setNotice("Your file was uploaded and is being processed. Refresh the library in a moment.");
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not upload this learning material.");
-    } finally {
-      setUploading(false);
-    }
   }
 
   async function generateSummary(style: SummaryStyle) {
