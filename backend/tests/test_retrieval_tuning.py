@@ -1,6 +1,10 @@
 import pytest
 
-from app.evaluation.retrieval_tuning import evaluate_retrieval_parameters, load_jsonl_dataset
+from app.evaluation.retrieval_tuning import (
+    evaluate_retrieval_parameters,
+    load_jsonl_dataset,
+    select_dataset_split,
+)
 from app.services import learning_retrieval
 from app.services.learning_retrieval import (
     EvidenceDocument,
@@ -145,3 +149,17 @@ def test_dataset_loader_requires_reviewed_relevance_ids(tmp_path):
     rows = load_jsonl_dataset(path)
     assert len(rows) == 1
     assert rows[0]["relevant_chunk_ids"] == ["d:p1:c1"]
+
+
+
+def test_retrieval_split_selection_prevents_accidental_train_test_mixing():
+    cases = [
+        {"split": "train", "query": "train"},
+        {"split": "dev", "query": "dev"},
+        {"split": "test", "query": "test"},
+    ]
+    assert [row["query"] for row in select_dataset_split(cases, "train")] == ["train"]
+    assert [row["query"] for row in select_dataset_split(cases, "test")] == ["test"]
+    assert len(select_dataset_split(cases, "all")) == 3
+    with pytest.raises(ValueError, match="no rows"):
+        select_dataset_split(cases, "other")
