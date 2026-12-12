@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
@@ -33,6 +34,7 @@ def evaluate_office_documents(rows: list[dict[str, Any]], *, root: str | Path = 
             "\n\n[DOCX note: page numbers are flow-layout dependent and are not exact page citations.]",
             "",
         )
+        extracted = re.sub(r"--- Page \\d+ ---\\s*", "", extracted)
         kind = Path(filename).suffix.lower()[1:]
         groups[kind].append({
             "cer": character_error_rate(reference, extracted),
