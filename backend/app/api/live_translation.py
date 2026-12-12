@@ -1,10 +1,10 @@
-"""Authenticated WebSocket relay for Chrome-tab live translation."""
-
+"""Authenticated WebSocket relay for Chrome-tab live translation and transcript capture."""
 from __future__ import annotations
 
 import asyncio
 import base64
 import json
+import math
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -16,7 +16,11 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.security import decode_access_token
-from app.models.entities import User
+from app.models.entities import (
+    User,
+    VideoTranscriptSegment,
+    VideoTranscriptSession,
+)
 from app.services.sarvam import (
     LANGUAGE_CODES,
     TTS_LANGUAGES,
@@ -29,6 +33,8 @@ router = APIRouter(prefix="/ai", tags=["live translation"])
 
 TARGET_LANGUAGES = {"en", "bn", "hi", "ta", "te", "mr", "gu", "kn", "ml", "or", "pa"}
 MAX_AUDIO_FRAME_BYTES = 16_000
+MAX_TRANSCRIPT_SEGMENTS = 4000
+TRANSCRIPT_CONSENT_VERSION = "live-audio-v1"
 
 
 def _provider_realtime_url() -> str:
@@ -64,9 +70,105 @@ def _short_language(code: str | None) -> str | None:
     return short if short in LANGUAGE_CODES else None
 
 
+def _audio_time(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0 or number > 24 * 60 * 60:
+        return None
+    return number
+
+
+async def _create_transcript_session(
+    user_id: UUID,
+    target_language: str,
+    source_title: str | None,
+) -> UUID:
+    async with SessionLocal() as db:
+        row = VideoTranscriptSession(
+            user_id=user_id,
+            source_title=(source_title or "").strip()[:255] or None,
+            source_language="auto",
+            target_language=target_language,
+            status="active",
+            consent_version=TRANSCRIPT_CONSENT_VERSION,
+        )
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        return row.id
+
+
+async def _save_transcript_segment(
+    *,
+    session_id: UUID,
+    user_id: UUID,
+    sequence_index: int,
+    source_language: str,
+    target_language: str,
+    source_text: str,
+    audio_start_s: float | None,
+    audio_end_s: float | None,
+) -> UUID:
+    async with SessionLocal() as db:
+        row = VideoTranscriptSegment(
+            session_id=session_id,
+            user_id=user_id,
+            sequence_index=sequence_index,
+            source_language=source_language,
+            target_language=target_language,
+            source_text=source_text[:12000],
+            audio_start_s=audio_start_s,
+            audio_end_s=audio_end_s if audio_end_s is None or audio_start_s is None or audio_end_s >= audio_start_s else None,
+        )
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        return row.id
+
+
+async def _save_translated_segment(
+    segment_id: UUID,
+    user_id: UUID,
+    translated_text: str,
+) -> None:
+    async with SessionLocal() as db:
+        row = await db.scalar(
+            select(VideoTranscriptSegment).where(
+                VideoTranscriptSegment.id == segment_id,
+                VideoTranscriptSegment.user_id == user_id,
+            )
+        )
+        if row:
+            row.translated_text = translated_text[:12000]
+            await db.commit()
+
+
+async def _finish_transcript_session(
+    session_id: UUID,
+    user_id: UUID,
+    status: str,
+    error_message: str | None = None,
+) -> None:
+    async with SessionLocal() as db:
+        row = await db.scalar(
+            select(VideoTranscriptSession).where(
+                VideoTranscriptSession.id == session_id,
+                VideoTranscriptSession.user_id == user_id,
+            )
+        )
+        if row and row.status == "active":
+            from datetime import datetime, timezone
+
+            row.status = status
+            row.error_message = error_message[:500] if error_message else None
+            row.ended_at = datetime.now(timezone.utc)
+            await db.commit()
+
+
 @router.websocket("/live-translation")
 async def live_translation(websocket: WebSocket):
-    """Receive 16 kHz mono PCM16 frames, then stream translated speech back."""
+    """Receive 16 kHz mono PCM16 frames and return translated speech and transcript status."""
     origin = websocket.headers.get("origin", "")
     if origin and not origin.startswith("chrome-extension://"):
         await websocket.close(code=4403, reason="This endpoint is reserved for the BharatVoice browser extension.")
@@ -110,7 +212,11 @@ async def live_translation(websocket: WebSocket):
             await websocket.send_json(payload)
 
     provider = None
+    transcript_session_id: UUID | None = None
+    session_status = "interrupted"
+    session_error: str | None = None
     translation_queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=12)
+
     try:
         config = await asyncio.wait_for(websocket.receive_json(), timeout=10)
         if not isinstance(config, dict) or config.get("type") != "config":
@@ -118,11 +224,25 @@ async def live_translation(websocket: WebSocket):
             await websocket.close(code=4400)
             return
 
+        if config.get("audio_consent") is not True:
+            await send_event({"type": "error", "message": "Explicit tab-audio processing consent is required."})
+            await websocket.close(code=4403)
+            return
+
         target_language = str(config.get("target_language") or "bn").lower().split("-", 1)[0]
         if target_language not in TARGET_LANGUAGES or target_language not in TTS_LANGUAGES:
             await send_event({"type": "error", "message": "Choose a supported Indian-language TTS target."})
             await websocket.close(code=4400)
             return
+
+        source_title = config.get("source_title")
+        if not isinstance(source_title, str):
+            source_title = None
+        transcript_session_id = await _create_transcript_session(
+            user_id,
+            target_language,
+            source_title,
+        )
 
         speaker_client = SarvamClient()
         provider = await websockets.connect(
@@ -136,14 +256,19 @@ async def live_translation(websocket: WebSocket):
         await send_event({
             "type": "ready",
             "target_language": target_language,
-            "message": "Live translation is connected. Original tab audio is muted while translated speech plays.",
+            "transcript_session_id": str(transcript_session_id),
+            "message": "Live translation is connected. Finalized transcript segments are saved to your Video Learning library.",
         })
 
-        async def send_audio_to_provider() -> None:
+        async def send_audio_to_provider() -> str:
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
-                    return
+                    try:
+                        await provider.send(json.dumps({"event": "end"}))
+                    except Exception:
+                        pass
+                    return "disconnected"
                 if message.get("bytes") is not None:
                     audio = message["bytes"]
                     if not audio:
@@ -167,11 +292,12 @@ async def live_translation(websocket: WebSocket):
                         continue
                     if control.get("type") == "stop":
                         await provider.send(json.dumps({"event": "end"}))
-                        return
+                        return "stopped"
                     if control.get("type") == "ping":
                         await provider.send(json.dumps({"event": "ping"}))
 
-        async def read_provider_events() -> None:
+        async def read_provider_events() -> str:
+            sequence_index = 0
             async for raw in provider:
                 try:
                     event = json.loads(raw)
@@ -188,24 +314,41 @@ async def live_translation(websocket: WebSocket):
                     if not text:
                         continue
                     language = _short_language(event.get("language"))
+                    start_s = _audio_time(event.get("start_s"))
+                    end_s = _audio_time(event.get("end_s"))
+                    segment_id = await _save_transcript_segment(
+                        session_id=transcript_session_id,
+                        user_id=user_id,
+                        sequence_index=sequence_index,
+                        source_language=language or "und",
+                        target_language=target_language,
+                        source_text=text,
+                        audio_start_s=start_s,
+                        audio_end_s=end_s,
+                    )
+                    sequence_index += 1
+
                     if not language:
                         await send_event({
                             "type": "translation.warning",
                             "source_text": text,
-                            "message": "The spoken language could not be identified reliably.",
+                            "segment_id": str(segment_id),
+                            "message": "The spoken language could not be identified reliably. The original transcript was saved without translation.",
                         })
                         continue
                     try:
                         translation_queue.put_nowait({
+                            "segment_id": segment_id,
                             "source_text": text,
                             "source_language": language,
-                            "start_s": event.get("start_s"),
-                            "end_s": event.get("end_s"),
+                            "start_s": start_s,
+                            "end_s": end_s,
                         })
                     except asyncio.QueueFull:
                         await send_event({
                             "type": "translation.warning",
-                            "message": "The speech queue is full. Pause the video briefly to let translation catch up.",
+                            "segment_id": str(segment_id),
+                            "message": "The speech queue is full. The original transcript was saved; pause the video briefly to let translation catch up.",
                         })
                 elif event_type == "error":
                     await send_event({
@@ -214,10 +357,11 @@ async def live_translation(websocket: WebSocket):
                         "fatal": bool(event.get("is_fatal")),
                     })
                     if event.get("is_fatal"):
-                        return
+                        return "fatal"
                 elif event_type == "session.end":
                     await send_event({"type": "session.ended"})
-                    return
+                    return "ended"
+            return "closed"
 
         async def translate_and_speak() -> None:
             while True:
@@ -236,9 +380,15 @@ async def live_translation(websocket: WebSocket):
                             target_language,
                         )
                     )
+                    await _save_translated_segment(
+                        item["segment_id"],
+                        user_id,
+                        translated_text,
+                    )
                     audio = await speaker_client.text_to_speech(translated_text, target_language)
                     await send_event({
                         "type": "translation.final",
+                        "segment_id": str(item["segment_id"]),
                         "source_text": source_text,
                         "translated_text": translated_text,
                         "source_language": source_language,
@@ -250,6 +400,7 @@ async def live_translation(websocket: WebSocket):
                 except (SarvamNotConfigured, SarvamProviderError) as exc:
                     await send_event({
                         "type": "translation.error",
+                        "segment_id": str(item["segment_id"]),
                         "message": str(exc)[:240],
                     })
                 except WebSocketDisconnect:
@@ -259,18 +410,30 @@ async def live_translation(websocket: WebSocket):
         provider_task = asyncio.create_task(read_provider_events())
         translation_task = asyncio.create_task(translate_and_speak())
         try:
-            done, pending = await asyncio.wait(
+            done, _ = await asyncio.wait(
                 {audio_task, provider_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
-            for task in done:
-                if not task.cancelled():
-                    error = task.exception()
-                    if error:
-                        raise error
+            if audio_task in done:
+                audio_reason = await audio_task
+                if audio_reason in {"stopped", "disconnected"}:
+                    try:
+                        provider_reason = await asyncio.wait_for(provider_task, timeout=20)
+                    except asyncio.TimeoutError:
+                        provider_reason = "timeout"
+                else:
+                    provider_reason = await provider_task
+            else:
+                provider_reason = await provider_task
+
+            if provider_reason == "ended":
+                session_status = "completed"
+            elif provider_reason == "fatal":
+                session_status = "failed"
+                session_error = "The speech-recognition provider ended the session after a fatal error."
+            else:
+                session_status = "interrupted"
+                session_error = "The live connection ended before the provider confirmed a complete transcript."
         finally:
             for task in (audio_task, provider_task):
                 if not task.done():
@@ -280,20 +443,38 @@ async def live_translation(websocket: WebSocket):
             await translation_task
 
     except WebSocketDisconnect:
-        pass
+        session_status = "interrupted"
+        session_error = "The browser tab or extension disconnected."
     except (SarvamNotConfigured, SarvamProviderError) as exc:
+        session_status = "failed"
+        session_error = str(exc)[:500]
         try:
-            await send_event({"type": "error", "message": str(exc)[:240]})
+            await send_event({"type": "error", "message": session_error[:240]})
         except Exception:
             pass
     except Exception:
+        session_status = "failed"
+        session_error = "The live translation session ended unexpectedly."
         try:
-            await send_event({"type": "error", "message": "The live translation session ended unexpectedly."})
+            await send_event({"type": "error", "message": session_error})
         except Exception:
             pass
     finally:
+        if transcript_session_id is not None:
+            try:
+                await _finish_transcript_session(
+                    transcript_session_id,
+                    user_id,
+                    session_status,
+                    session_error,
+                )
+            except Exception:
+                pass
         if provider is not None:
-            await provider.close()
+            try:
+                await provider.close()
+            except Exception:
+                pass
         try:
             await websocket.close()
         except Exception:
