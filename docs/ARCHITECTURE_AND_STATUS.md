@@ -172,7 +172,7 @@ This register supersedes older milestone wording above where implementation has 
 | Retrieval | Ranked BM25 baseline plus optional multilingual dense retrieval, reciprocal-rank fusion and cross-encoder reranking are implemented. Q&A source records expose stable chunk IDs, rank, final score and component scores. Dense/reranker paths are disabled by default. | Install the optional retrieval extra and provision model resources; run the human-labelled one-factor parameter evaluator and held-out per-language benchmark for Precision@5, Recall@5, MRR@5, NDCG@5 and latency. No retrieval quality gain is claimed until measured. |
 | Video learning | Uploaded-video dubbing and persistent transcript sessions/segments, summaries and transcript-grounded Q&A exist. | Captured-audio offsets are not exact video media timestamps. Implement media-clock mapping, pause/seek/rate-change handling and drift correction; add real-browser compatibility and transcript WER/latency/drift tests. |
 | External search | Not implemented/verified. | Add trusted-source search with source allowlists, date/source metadata, citations, clear separation from user-uploaded evidence and prompt-injection isolation. |
-| DOCX/PPTX | Not implemented/verified. | Add safe parsers, file validation, embedded-media policy and shared page/slide evidence units; benchmark extraction fidelity. |
+| DOCX/PPTX | Local OOXML text extraction is implemented for DOCX paragraphs/tables and PPTX slides in presentation order. Uploads are validated as ZIP packages and queued through the existing worker; local extraction does not require paid OCR consent. | Validate extraction on real-world documents. DOCX is flow-layout dependent and is not guaranteed to have exact rendered-page citations; embedded images, equations, charts, notes and complex layouts still need specialized extraction/evaluation. |
 | Production operation | Code includes async OCR queueing, PostgreSQL/Redis/ARQ readiness checks and private storage adapters. | Verify actual production env vars, provider credentials/quotas, S3 permissions, Redis, worker heartbeat, migration state, backups, retention/deletion, alerts and `/ready` in the deployed environment. This cannot be inferred from GitHub. |
 
 ### Confirmed pull-request state
@@ -183,7 +183,8 @@ This register supersedes older milestone wording above where implementation has 
 - PR #24 (structured study notes): merged.
 - PR #5 (RAG evaluation reporting): merged.
 - PR #36 (ranked hybrid retrieval and parameter evaluation): merged.
-- PR #37 (KaTeX equation rendering and formula read-aloud): implementation complete; CI passed, merge pending.
+- PR #37 (KaTeX equation rendering and formula read-aloud): merged.
+- PR #38 (local DOCX/PPTX ingestion): implementation and CI validation pending.
 - PR #4 (revert Vercel Web Analytics): remains open and is unrelated to the AI capability gaps. Do not merge it as part of the learning-platform release without a separate product decision.
 
 ### Release decision
