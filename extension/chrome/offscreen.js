@@ -152,7 +152,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage }) {
         const original = String(message.source_text || "").trim();
         const translated = String(message.translated_text || "").trim();
         reportTranscript(original
-          ? "Original: " + original + "\\nVoice-over: " + translated
+          ? "Original: " + original + "\nVoice-over: " + translated
           : translated);
         try {
           await playTranslatedWav(message.audio_wav);
