@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import "katex/dist/katex.min.css";
 import "./visual-refresh.css";
 import "./video-background-fix.css";
 import "./premium-pink.css";

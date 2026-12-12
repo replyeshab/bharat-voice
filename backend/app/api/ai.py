@@ -54,6 +54,7 @@ from app.services.education_summarizer import (
     summarize_educational_content,
 )
 from app.services.visual_understanding import analyze_document_visual_regions
+from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
@@ -154,6 +155,12 @@ class EducationSummaryRequest(BaseModel):
     document_id: UUID
     summary_style: Literal["quick", "detailed", "exam"] = "quick"
     response_language: str = Field(default="en", min_length=2, max_length=12)
+
+
+
+class MathToSpeechRequest(BaseModel):
+    latex: str = Field(min_length=1, max_length=5000)
+    language: str = Field(default="en", min_length=2, max_length=12)
 
 
 LEARNING_ABSTENTIONS = {
@@ -1242,4 +1249,30 @@ async def text_to_speech(
         content=audio,
         media_type="audio/wav",
         headers={"Cache-Control": "no-store", "X-Speech-Provider": provider},
+    )
+
+
+
+@router.post("/math-to-speech")
+async def math_to_speech(
+    payload: MathToSpeechRequest,
+    user: User = Depends(get_current_user),
+):
+    """Verbalize LaTeX notation before using the existing configured speech providers."""
+    spoken_text = verbalize_latex(payload.latex)
+    if not spoken_text.strip():
+        raise HTTPException(422, "The formula does not contain readable mathematical notation.")
+
+    response = await text_to_speech(
+        {"text": spoken_text, "language": payload.language},
+        user,
+    )
+    return Response(
+        content=response.body,
+        media_type=response.media_type or "audio/wav",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Speech-Provider": response.headers.get("X-Speech-Provider", "configured TTS provider"),
+            "X-Math-Speech": "notation-aware",
+        },
     )
