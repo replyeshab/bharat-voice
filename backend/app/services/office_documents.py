@@ -29,6 +29,8 @@ _NS = {
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
     "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
     "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
+    "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
 }
 
 
@@ -88,28 +90,115 @@ def _clean_text(value: str) -> str:
     return re.sub(r"[ \t]+", " ", value).strip()
 
 
+def _omml_render(node: ET.Element) -> str:
+    """Render common WordprocessingML math nodes into a readable linear candidate."""
+    local = node.tag.rsplit("}", 1)[-1]
+    if local == "t":
+        return node.text or ""
+    if local == "f":
+        numerator = node.find("m:num", _NS)
+        denominator = node.find("m:den", _NS)
+        return f"({_omml_render(numerator) if numerator is not None else ''})/({_omml_render(denominator) if denominator is not None else ''})"
+    if local in {"sSup", "sSub", "sSubSup"}:
+        base = node.find("m:e", _NS)
+        sub = node.find("m:sub", _NS)
+        sup = node.find("m:sup", _NS)
+        value = _omml_render(base) if base is not None else ""
+        if sub is not None:
+            value += f"_({_omml_render(sub)})"
+        if sup is not None:
+            value += f"^({_omml_render(sup)})"
+        return value
+    if local == "rad":
+        degree = node.find("m:deg", _NS)
+        expression = node.find("m:e", _NS)
+        degree_text = _omml_render(degree) if degree is not None else ""
+        body = _omml_render(expression) if expression is not None else ""
+        return f"root[{degree_text}]({body})" if degree_text else f"sqrt({body})"
+    if local == "nary":
+        properties = node.find("m:naryPr", _NS)
+        operator = "∑"
+        if properties is not None:
+            character = properties.find("m:chr", _NS)
+            if character is not None:
+                operator = character.attrib.get(f"{{{_NS['m']}}}val", operator)
+        sub = node.find("m:sub", _NS)
+        sup = node.find("m:sup", _NS)
+        expression = node.find("m:e", _NS)
+        suffix = ""
+        if sub is not None:
+            suffix += f"_({_omml_render(sub)})"
+        if sup is not None:
+            suffix += f"^({_omml_render(sup)})"
+        return f"{operator}{suffix}({_omml_render(expression) if expression is not None else ''})"
+    if local == "d":
+        properties = node.find("m:dPr", _NS)
+        begin, end = "(", ")"
+        if properties is not None:
+            beg = properties.find("m:begChr", _NS)
+            fin = properties.find("m:endChr", _NS)
+            if beg is not None:
+                begin = beg.attrib.get(f"{{{_NS['m']}}}val", begin)
+            if fin is not None:
+                end = fin.attrib.get(f"{{{_NS['m']}}}val", end)
+        body = "".join(
+            _omml_render(child)
+            for child in node
+            if child.tag.rsplit("}", 1)[-1] != "dPr"
+        )
+        return begin + body + end
+    return "".join(_omml_render(child) for child in node)
+
+
+def _docx_paragraph_text(paragraph: ET.Element) -> str:
+    parts: list[str] = []
+
+    def visit(node: ET.Element) -> None:
+        local = node.tag.rsplit("}", 1)[-1]
+        if local in {"del", "delText"}:
+            return
+        if node.tag in {f"{{{_NS['m']}}}oMath", f"{{{_NS['m']}}}oMathPara"}:
+            formula = _omml_render(node)
+            if formula:
+                parts.append(f" [Formula candidate: {formula}] ")
+            return
+        if local == "t" and node.text:
+            parts.append(node.text)
+            return
+        if local == "tab":
+            parts.append("    ")
+            return
+        if local == "br":
+            parts.append(" ")
+            return
+        if local == "docPr":
+            description = node.attrib.get("descr") or node.attrib.get("title")
+            parts.append(
+                f" [Image description: {description}]"
+                if description else " [Embedded image; visual content not extracted]"
+            )
+            return
+        for child in list(node):
+            visit(child)
+
+    visit(paragraph)
+    return _clean_text("".join(parts))
+
+
 def _docx_block_text(block: ET.Element) -> str:
     tag = block.tag.rsplit("}", 1)[-1]
     if tag == "p":
-        parts: list[str] = []
-        for node in block.iter():
-            local = node.tag.rsplit("}", 1)[-1]
-            if local == "t" and node.text:
-                parts.append(node.text)
-            elif local == "tab":
-                parts.append("\t")
-            elif local == "br":
-                parts.append("\n")
-        return _clean_text("".join(parts)).replace("\n", " ")
+        return _docx_paragraph_text(block)
     if tag == "tbl":
         rows: list[str] = []
         for row in block.findall("./w:tr", _NS):
             cells: list[str] = []
             for cell in row.findall("./w:tc", _NS):
-                cell_text = " ".join(
-                    _clean_text("".join(t.text or "" for t in para.findall(".//w:t", _NS)))
-                    for para in cell.findall(".//w:p", _NS)
-                ).strip()
+                paragraphs = [
+                    _docx_paragraph_text(paragraph)
+                    for paragraph in cell.findall(".//w:p", _NS)
+                ]
+                cell_text = " ".join(value for value in paragraphs if value).strip()
                 cells.append(cell_text)
             if any(cells):
                 rows.append(" | ".join(cells))
