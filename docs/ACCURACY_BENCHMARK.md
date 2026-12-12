@@ -68,6 +68,30 @@ percentage of pages avoided until it is measured on the actual document mix.
 
 Do not normalize away mathematical symbols, signs, brackets, superscripts, subscripts or ordering when calculating formula exact match. Matrix entry comparison must preserve row and column positions.
 
+## 2C. Video transcript and learning evaluation
+
+Evaluate realtime speech recognition and downstream learning separately. Build a
+consented, human-reviewed set of lectures across supported languages, speaker
+accents, speaking rates, classroom noise, technical vocabulary, code-switching and
+multiple speaker conditions. Split by source lecture, not by transcript segment.
+
+| Area | Metric | Measurement |
+|---|---|---|
+| Speech recognition | WER / CER | Compare source transcript segments against manually corrected reference transcripts, per language |
+| Segmentation | Boundary precision / recall | Compare provider utterance boundaries with manually reviewed sentence/utterance boundaries |
+| Audio offsets | Offset error | Compare captured-audio offsets with reference audio positions; do not call these video timestamps until media-clock synchronization exists |
+| Translation | Human adequacy and terminology preservation | Native-speaker review of technical terms, negation, names, units and formula words |
+| Video summaries | Key-concept coverage and unsupported-detail rate | Compare summaries against reviewed lecture outlines and transcript evidence |
+| Video Q&A | Citation precision and answer support | Review every cited segment, audio offset and factual claim |
+| Live reliability | Segment-loss rate and reconnect success | Exercise stop, disconnect, provider failure, browser close and long-running sessions |
+| Voice-over latency | p50/p95 speech-to-speech latency | Measure from source utterance finalization to first translated audio playback |
+| Synchronization | Drift after pause/seek/rate changes | Measure against the actual video media clock after synchronization is implemented |
+
+A captured-audio offset is not a video media timestamp. Until an explicit media-clock
+mapping is measured and maintained through pause, seek and playback-rate changes,
+the product must label citations as audio-relative and must not expose a seek action
+that implies exact synchronization.
+
 ## 3. Initial release gates
 
 These are minimum proposed gates for a candidate release. Establish a baseline first; report every language separately.
