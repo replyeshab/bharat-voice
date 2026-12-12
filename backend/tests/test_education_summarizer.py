@@ -158,7 +158,7 @@ async def test_summarizer_rejects_empty_and_oversized_material():
 
 def test_map_prompt_keeps_extraction_in_source_language_and_preserves_math_context():
     prompt = _map_prompt(
-        "--- Page 3 ---\\nEigenvalues satisfy Av = \\u03bbv.\\nA = [[1, 2], [3, 4]]",
+        "--- Page 3 ---\nEigenvalues satisfy Av = \u03bbv.\nA = [[1, 2], [3, 4]]",
         1,
         1,
         "Bengali",
@@ -195,7 +195,7 @@ def test_map_record_normalizes_matrix_and_formula_categories_and_page_refs():
         }
     )
 
-    result = _parse_map_record(raw, 1, "--- Page 2 ---\\nEigenvalue example")
+    result = _parse_map_record(raw, 1, "--- Page 2 ---\nEigenvalue example")
 
     assert result["formulas"][0]["source_pages"] == [2]
     assert result["matrices"][0]["entries_as_rows"] == [["1", "2"], ["3", "4"]]
