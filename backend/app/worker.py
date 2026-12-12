@@ -12,6 +12,7 @@ from app.core.database import SessionLocal
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
 from app.services.bodhan import BodhanClient
 from app.services.google_vision import GoogleVisionClient
+from app.services.office_documents import extract_office_document_text
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.sarvam_document_ai import SarvamDocumentAIClient
 from app.services.storage import StorageError, get_storage
@@ -46,7 +47,17 @@ async def run_ocr(ctx, document_id: str, user_id: str):
         await db.commit()
         try:
             content = await get_storage().get(document.storage_key)
-            if document.ocr_provider == "sarvam_vision":
+            if document.ocr_provider == "native_document":
+                text = extract_office_document_text(document.original_filename, content)
+                document.ocr_structured = json.dumps(
+                    {
+                        "format": document.original_filename.rsplit(".", 1)[-1].lower(),
+                        "extraction": "local_ooxml",
+                        "pagination": "slide-based" if document.original_filename.lower().endswith(".pptx") else "flow-layout",
+                    },
+                    ensure_ascii=False,
+                )
+            elif document.ocr_provider == "sarvam_vision":
                 parsed = await SarvamDocumentAIClient().parse_document(
                     content,
                     document.original_filename,
