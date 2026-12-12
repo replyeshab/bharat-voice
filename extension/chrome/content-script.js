@@ -78,6 +78,10 @@
     sendClock();
   }
 
+  function onRuntimeMessage(message) {
+    if (message?.type === "STOP_VIDEO_CLOCK") stop();
+  }
+
   function stop() {
     if (intervalId !== null) window.clearInterval(intervalId);
     intervalId = null;
@@ -91,11 +95,10 @@
     document.removeEventListener("timeupdate", sendClock, true);
     document.removeEventListener("waiting", sendClock, true);
     document.removeEventListener("ended", sendClock, true);
+    chrome.runtime.onMessage.removeListener(onRuntimeMessage);
   }
 
   window[KEY] = { stop };
-  chrome.runtime.onMessage.addListener((message) => {
-    if (message?.type === "STOP_VIDEO_CLOCK") stop();
-  });
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
   start();
 })();
