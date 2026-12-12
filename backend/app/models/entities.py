@@ -196,6 +196,9 @@ class VideoTranscriptSegment(Base):
     translated_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     audio_start_s: Mapped[float | None] = mapped_column(Float, nullable=True)
     audio_end_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    video_start_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    video_end_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    video_time_mapping: Mapped[str | None] = mapped_column(String(24), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True, nullable=False
     )
