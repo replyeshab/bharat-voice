@@ -119,7 +119,8 @@ async def list_languages():
         ]
         if configured_modes:
             ocr_quality = (
-                "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
+                "supported" if sarvam_vision_configured
+                else "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
                 else "experimental" if code in GOOGLE_VISION_EXPERIMENTAL_LANGUAGES
                 else "supported"
             )
@@ -136,10 +137,8 @@ async def list_languages():
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
                 "note": (
-                    "Sarvam Vision preserves page layout, reading order and bounding boxes; image-region descriptions are model interpretations and require review. Google Vision and Bodhan remain alternatives where listed."
-                    if sarvam_vision_configured and len(configured_providers) == 1
-                    else "Bodhan IndicOCR is an optional metered cloud API; Google Vision is also available where listed. Review names, numbers and reading order."
-                    if len(configured_providers) > 1
+                    "Sarvam Vision preserves page layout, reading order and bounding boxes. Formula and figure crops are selectively inspected; visual interpretations remain reviewable rather than silently replacing OCR."
+                    if sarvam_vision_configured
                     else "Bodhan IndicOCR is an optional metered hosted API. Review names, numbers and reading order."
                     if configured_providers == ["bodhan_indic_ocr"]
                     else "Google Vision document and scene text recognition are configured. Review names, numbers and low-resolution text."
@@ -157,7 +156,7 @@ async def list_languages():
                 "modes": [],
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
-                "note": "Add the API key for Google Vision or Bodhan to enable the corresponding OCR provider. Bodhan is metered after its starter credit.",
+                "note": "Add SARVAM_API_KEY for Sarvam Vision Document AI, GOOGLE_CLOUD_VISION_API_KEY for Google Vision or BODHAN_API_KEY for Bodhan IndicOCR. Provider usage may be metered.",
             }
         else:
             ocr_capability = {
