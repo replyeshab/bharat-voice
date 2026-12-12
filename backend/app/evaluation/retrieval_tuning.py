@@ -184,6 +184,9 @@ def evaluate_retrieval_parameters(
         }
 
     trials.append(run_trial("baseline", base))
+    if include_optional_model_paths:
+        optional_combo = replace(base, dense_enabled=True, reranker_enabled=True)
+        trials.append(run_trial("dense_and_reranker_enabled", optional_combo))
     for parameter_name, values in sweep.items():
         dense_parameters = {
             "dense_weight", "lexical_weight", "rrf_constant", "dense_min_similarity",
@@ -196,9 +199,9 @@ def evaluate_retrieval_parameters(
         for value in values:
             candidate_base = base
             if include_optional_model_paths and parameter_name in dense_parameters:
-                candidate_base = replace(candidate_base, dense_enabled=True)
+                candidate_base = replace(candidate_base, dense_enabled=True, reranker_enabled=True)
             if include_optional_model_paths and parameter_name == "reranker_weight":
-                candidate_base = replace(candidate_base, reranker_enabled=True)
+                candidate_base = replace(candidate_base, dense_enabled=True, reranker_enabled=True)
             candidate = replace(candidate_base, **{parameter_name: value})
             result = run_trial(f"{parameter_name}={value}", candidate)
             result["parameter"] = parameter_name
