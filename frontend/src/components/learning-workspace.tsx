@@ -1160,13 +1160,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </div>}
                 <div className="mt-4 max-h-[480px] space-y-3 overflow-y-auto border-t border-slate-100 pt-4">
                   {selectedVideoSession.segments.map((segment) => <article key={segment.id} className="border-b border-slate-100 pb-3 last:border-b-0">
-                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">Segment {segment.sequence_index + 1}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.video_start && segment.video_end ? `Video ~${segment.video_start} – ${segment.video_end}` : segment.audio_start ? `Audio ${segment.audio_start}${segment.audio_end ? ` – ${segment.audio_end}` : ""}` : "Time unavailable"}</time></div>
+                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">{segment.source_language === "visual" ? "Visual frame analysis · unverified" : `Segment ${segment.sequence_index + 1}`}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.video_start && segment.video_end ? `Video ~${segment.video_start} – ${segment.video_end}` : segment.audio_start ? `Audio ${segment.audio_start}${segment.audio_end ? ` – ${segment.audio_end}` : ""}` : "Time unavailable"}</time></div>
                     <p className="whitespace-pre-wrap text-xs leading-5 text-slate-800">{segment.source_text}</p>
                     {segment.translated_text && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-rose-800">{segment.translated_text}</p>}
                   </article>)}
                 </div>
                 <section className="mt-5 border-t border-slate-100 pt-4">
-                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers are checked against saved transcript segments and cite sampled video-time estimates when available, with captured-audio offsets as fallback.</p></div>
+                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers use saved speech transcripts and optional sampled-frame observations, citing approximate video-time references when available.</p></div>
                   {videoChatMessages.length > 0 && <div className="mt-3 max-h-[360px] space-y-3 overflow-y-auto">
                     {videoChatMessages.map((message, index) => <article key={index} className={message.role === "user" ? "ml-6 rounded-xl bg-slate-100 p-3" : "mr-2 rounded-xl border border-slate-200 bg-white p-3"}>
                       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "YOU" : "BHARATVOICE"}</p>
