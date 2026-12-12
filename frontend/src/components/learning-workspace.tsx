@@ -9,6 +9,7 @@ import { ConceptMapView, type ConceptMapData } from "@/components/concept-map";
 
 type ChatSource = {
   reference_id: number;
+  evidence_type?: "text" | "visual";
   document_id: string | null;
   document_name: string | null;
   page_number: number | null;
@@ -1050,7 +1051,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
-                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
             {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
