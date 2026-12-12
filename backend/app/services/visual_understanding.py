@@ -1,8 +1,10 @@
-"""Selective image understanding for formula, figure and diagram regions.
+"""Selective formula and figure analysis for document intelligence.
 
-Only page regions already flagged by layout metadata or math/visual heuristics are
-sent to the image-capable model. OCR text remains the source transcript; VLM
-outputs are attached as unverified observations and never silently overwrite it.
+Sarvam Document AI supplies multilingual text, reading order and generic page
+blocks. Optional Pix2Text adds DocLayout-YOLO layout detection and local MFD/MFR
+formula candidates. Only detected formula/figure/table crops are then sent to
+GLM-5.3 Flash. Model interpretations never overwrite source OCR or count as
+verified equations.
 """
 from __future__ import annotations
 
@@ -19,9 +21,19 @@ from PIL import Image
 from app.core.config import settings
 from app.services.sarvam import SarvamClient
 
-VISUAL_TAGS = ("formula", "equation", "math", "figure", "diagram", "chart", "graph", "image", "illustration", "picture", "photo", "photograph")
 MATH_SIGNAL = re.compile(
-    r"(?:\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|[A-Za-z0-9)]\s*[_^][{A-Za-z0-9(])"
+    r"(?:\\\\(?:frac|sqrt|sum|int|lim|begin)|[=<>≤≥≠≈∑∫√∞∂∇]|"
+    r"[A-Za-z0-9)]\\s*[_^][{A-Za-z0-9(])"
+)
+MATH_PAGE_WORDS = re.compile(
+    r"\\b(?:equation|formula|matrix|matrices|determinant|eigenvalue|"
+    r"derivative|integral|theorem|proof|calculus|probability|vector|"
+    r"gradient|summation|differential|algorithm|graph|diagram|figure)\\b",
+    re.IGNORECASE,
+)
+VISUAL_TAGS = (
+    "formula", "equation", "math", "figure", "diagram", "chart", "graph",
+    "image", "illustration", "picture", "photo", "photograph", "table",
 )
 
 _PIX2TEXT_LOCK = Lock()
@@ -30,12 +42,12 @@ _PIX2TEXT_INITIALIZED = False
 _PIX2TEXT_ERROR: str | None = None
 
 
-def _recognize_formula_with_pix2text(image_bytes: bytes, *, mixed: bool) -> tuple[str | None, str]:
-    """Run optional local Pix2Text MFR in a worker thread; never block the event loop."""
+def _load_pix2text_engine() -> Any:
+    """Lazily load the optional local Pix2Text layout + formula engine once."""
     global _PIX2TEXT_ENGINE, _PIX2TEXT_INITIALIZED, _PIX2TEXT_ERROR
-    if not settings.math_ocr_enabled:
-        return None, "disabled"
     with _PIX2TEXT_LOCK:
+        if not settings.math_ocr_enabled:
+            return None
         if not _PIX2TEXT_INITIALIZED:
             _PIX2TEXT_INITIALIZED = True
             try:
@@ -47,29 +59,176 @@ def _recognize_formula_with_pix2text(image_bytes: bytes, *, mixed: bool) -> tupl
                     device=settings.math_ocr_device,
                 )
             except ImportError:
-                _PIX2TEXT_ERROR = "Pix2Text is not installed. Install the optional backend math-ocr extra."
+                _PIX2TEXT_ERROR = (
+                    "Pix2Text is not installed. Install the optional backend math-ocr extra."
+                )
             except Exception as exc:
                 _PIX2TEXT_ERROR = str(exc)[:240]
-        if _PIX2TEXT_ENGINE is None:
-            return None, "unavailable"
+        return _PIX2TEXT_ENGINE
+
+
+def _position_to_box(position: Any) -> list[float] | None:
+    """Convert Pix2Text's 4x2 polygon into a plain axis-aligned box."""
+    try:
+        points = position.tolist() if hasattr(position, "tolist") else position
+        xs = [float(point[0]) for point in points]
+        ys = [float(point[1]) for point in points]
+        if not xs or not ys:
+            return None
+        return [min(xs), min(ys), max(xs), max(ys)]
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def _meta_formula_candidates(meta: Any, parent_box: list[float]) -> list[dict[str, Any]]:
+    """Extract inline math boxes from Pix2Text's mixed text/formula result."""
+    if not isinstance(meta, list):
+        return []
+    candidates: list[dict[str, Any]] = []
+    for index, item in enumerate(meta):
+        if not isinstance(item, dict) or str(item.get("type", "")).lower() not in {
+            "isolated", "embedding"
+        }:
+            continue
+        local_box = _position_to_box(item.get("position"))
+        if not local_box:
+            continue
+        # Pix2Text adds a 30px safety margin around a text block before MFD.
+        x0, y0, _, _ = parent_box
+        mapped = [
+            max(0.0, x0 + local_box[0] - 30.0),
+            max(0.0, y0 + local_box[1] - 30.0),
+            max(0.0, x0 + local_box[2] - 30.0),
+            max(0.0, y0 + local_box[3] - 30.0),
+        ]
+        latex = str(item.get("text") or "").strip()
+        if mapped[2] <= mapped[0] or mapped[3] <= mapped[1]:
+            continue
+        candidates.append({
+            "layout_tag": "Formula",
+            "bbox_pixels": mapped,
+            "pix2text_latex_candidate": latex or None,
+            "confidence": item.get("score"),
+            "block_id": f"inline-formula-{index}",
+        })
+    return candidates
+
+
+def _recognize_page_with_pix2text(image_bytes: bytes, page_number: int) -> list[dict[str, Any]]:
+    """Run DocLayout-YOLO + MFD/MFR on one selected page in a worker thread."""
+    engine = _load_pix2text_engine()
+    if engine is None:
+        return []
+    with Image.open(io.BytesIO(image_bytes)) as opened:
+        page_image = opened.convert("RGB")
+    image_width, image_height = page_image.size
+    with _PIX2TEXT_LOCK:
+        page_result = engine.recognize_page(
+            page_image,
+            page_number=max(0, page_number - 1),
+            resized_shape=1024,
+            text_contain_formula=True,
+            title_contain_formula=True,
+            table_as_image=True,
+        )
+
+    candidates: list[dict[str, Any]] = []
+    for index, element in enumerate(getattr(page_result, "elements", []) or []):
+        raw_type = getattr(element, "type", "")
+        type_name = str(getattr(raw_type, "name", raw_type)).upper()
+        box = getattr(element, "box", None)
         try:
-            with Image.open(io.BytesIO(image_bytes)) as opened:
-                crop = opened.convert("RGB")
+            x0, y0, x1, y1 = (float(value) for value in box)
+        except (TypeError, ValueError):
+            continue
+        if x1 <= x0 or y1 <= y0:
+            continue
+        normalized = [
+            max(0.0, min(1.0, x0 / image_width)),
+            max(0.0, min(1.0, y0 / image_height)),
+            max(0.0, min(1.0, x1 / image_width)),
+            max(0.0, min(1.0, y1 / image_height)),
+        ]
+        meta = getattr(element, "meta", None)
+        text = str(getattr(element, "text", "") or "").strip()
+        confidence = getattr(element, "score", None)
+
+        if "FORMULA" in type_name:
+            formula = meta.get("text") if isinstance(meta, dict) else text
+            candidates.append({
+                "layout_tag": "Formula",
+                "bbox_norm": normalized,
+                "text": text,
+                "pix2text_latex_candidate": str(formula).strip() if formula else None,
+                "confidence": confidence if confidence is not None else (
+                    meta.get("score") if isinstance(meta, dict) else None
+                ),
+                "block_id": f"p{page_number}-pix2text-formula-{index}",
+                "detection_source": "Pix2Text DocLayout-YOLO + MFD/MFR",
+            })
+        elif any(token in type_name for token in ("FIGURE", "PICTURE", "IMAGE", "DIAGRAM")):
+            candidates.append({
+                "layout_tag": "Figure",
+                "bbox_norm": normalized,
+                "text": text,
+                "confidence": confidence,
+                "block_id": f"p{page_number}-pix2text-figure-{index}",
+                "detection_source": "Pix2Text DocLayout-YOLO",
+            })
+        elif "TABLE" in type_name:
+            candidates.append({
+                "layout_tag": "Table",
+                "bbox_norm": normalized,
+                "text": text,
+                "confidence": confidence,
+                "block_id": f"p{page_number}-pix2text-table-{index}",
+                "detection_source": "Pix2Text DocLayout-YOLO",
+            })
+        elif "TEXT" in type_name:
+            # Mixed prose blocks can contain embedded or isolated formula detections.
+            for inline in _meta_formula_candidates(meta, [x0, y0, x1, y1]):
+                inline_box = inline.pop("bbox_pixels")
+                inline["bbox_norm"] = [
+                    max(0.0, min(1.0, inline_box[0] / image_width)),
+                    max(0.0, min(1.0, inline_box[1] / image_height)),
+                    max(0.0, min(1.0, inline_box[2] / image_width)),
+                    max(0.0, min(1.0, inline_box[3] / image_height)),
+                ]
+                inline["block_id"] = f"p{page_number}-{inline['block_id']}"
+                inline["detection_source"] = "Pix2Text MFD/MFR inline formula"
+                candidates.append(inline)
+    return candidates
+
+
+def _recognize_formula_with_pix2text(
+    image_bytes: bytes,
+    *,
+    mixed: bool,
+) -> tuple[str | None, str]:
+    """Fallback MFR for a crop found by Sarvam layout or OCR heuristics."""
+    engine = _load_pix2text_engine()
+    if engine is None:
+        return None, "disabled_or_unavailable"
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as opened:
+            crop = opened.convert("RGB")
+        with _PIX2TEXT_LOCK:
             result = (
-                _PIX2TEXT_ENGINE.recognize_text_formula(crop, return_text=True)
+                engine.recognize_text_formula(crop, return_text=True)
                 if mixed
-                else _PIX2TEXT_ENGINE.recognize_formula(crop, return_text=True)
+                else engine.recognize_formula(crop, return_text=True)
             )
-            if isinstance(result, str) and result.strip():
-                return result.strip(), "candidate_returned"
-            if isinstance(result, list):
-                rendered = "\n".join(str(item).strip() for item in result if str(item).strip())
-                if rendered:
-                    return rendered, "candidate_returned"
-            return None, "no_candidate"
-        except Exception as exc:
-            _PIX2TEXT_ERROR = str(exc)[:240]
-            return None, "failed"
+        if isinstance(result, str) and result.strip():
+            return result.strip(), "candidate_returned"
+        if isinstance(result, list):
+            rendered = "\\n".join(
+                str(item).strip() for item in result if str(item).strip()
+            )
+            if rendered:
+                return rendered, "candidate_returned"
+        return None, "no_candidate"
+    except Exception as exc:
+        return None, f"failed: {str(exc)[:180]}"
 
 
 def _candidate_kind(block: dict[str, Any]) -> str | None:
@@ -79,7 +238,7 @@ def _candidate_kind(block: dict[str, Any]) -> str | None:
         return "figure"
     if any(token in tag for token in ("formula", "equation", "math")):
         return "formula"
-    if "table" in tag and isinstance(block.get("confidence"), (int, float)) and block["confidence"] < 0.78:
+    if "table" in tag:
         return "table"
     if MATH_SIGNAL.search(text):
         return "formula"
@@ -133,7 +292,6 @@ def _region_crop(
     if clip.is_empty:
         return None
 
-    # Add a small margin so fraction bars, superscripts, labels and arrows are not clipped.
     padx = min(rect.width * 0.025, max(5.0, clip.width * 0.06))
     pady = min(rect.height * 0.025, max(5.0, clip.height * 0.08))
     clip = fitz.Rect(
@@ -152,11 +310,48 @@ def _region_crop(
 
 def _context_for_block(blocks: list[dict[str, Any]], index: int) -> str:
     nearby = blocks[max(0, index - 2): min(len(blocks), index + 3)]
-    return "\n".join(
+    return "\\n".join(
         str(item.get("text") or "").strip()
         for item in nearby
         if str(item.get("text") or "").strip()
     )[:1800]
+
+
+def _page_layout_score(
+    text: str,
+    page: fitz.Page,
+    blocks: list[dict[str, Any]],
+) -> int:
+    score = 0
+    if MATH_PAGE_WORDS.search(text):
+        score += 6
+    if MATH_SIGNAL.search(text):
+        score += 5
+    if any("table" in str(block.get("layout_tag") or "").lower() for block in blocks):
+        score += 2
+    try:
+        if page.get_images(full=True):
+            score += 3
+    except (RuntimeError, ValueError):
+        pass
+    try:
+        if len(page.get_drawings()) >= 12:
+            score += 2
+    except (RuntimeError, ValueError):
+        pass
+    return score
+
+
+def _boxes_overlap(left: list[float], right: list[float]) -> float:
+    x1 = max(left[0], right[0])
+    y1 = max(left[1], right[1])
+    x2 = min(left[2], right[2])
+    y2 = min(left[3], right[3])
+    intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    left_area = max(0.0, left[2] - left[0]) * max(0.0, left[3] - left[1])
+    right_area = max(0.0, right[2] - right[0]) * max(0.0, right[3] - right[1])
+    union = left_area + right_area - intersection
+    return intersection / union if union else 0.0
 
 
 def _parse_observation(raw: str) -> dict[str, Any]:
@@ -182,7 +377,7 @@ async def analyze_document_visual_regions(
     content_type: str,
     structured_ocr: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
-    """Inspect up to a small number of layout-selected crops with GLM-5.3 Flash."""
+    """Detect and inspect a bounded set of formula, table and visual regions."""
     if not structured_ocr or not isinstance(structured_ocr.get("pages"), list):
         return []
     if not settings.sarvam_ready:
@@ -202,39 +397,129 @@ async def analyze_document_visual_regions(
         return []
 
     try:
-        selected: list[tuple[int, dict[str, Any], dict[str, Any], str, str]] = []
         pages = structured_ocr["pages"]
-        for page_position, page in enumerate(pages):
-            if not isinstance(page, dict):
+        selected: list[tuple[int, dict[str, Any], dict[str, Any], str, str]] = []
+        for page_position, page_metadata in enumerate(pages):
+            if not isinstance(page_metadata, dict):
                 continue
-            page_number = int(page.get("page_num") or page_position + 1)
-            blocks = page.get("blocks") if isinstance(page.get("blocks"), list) else []
+            page_number = int(page_metadata.get("page_num") or page_position + 1)
+            blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
+            page_text = "\\n".join(
+                str(block.get("text") or "") for block in blocks if isinstance(block, dict)
+            )
             for index, block in enumerate(blocks):
                 if not isinstance(block, dict):
                     continue
                 kind = _candidate_kind(block)
-                if not kind:
-                    continue
-                selected.append((page_number, page, block, kind, _context_for_block(blocks, index)))
+                if kind:
+                    enriched = dict(block)
+                    enriched.setdefault("detection_source", "Sarvam Document AI layout/OCR")
+                    selected.append((page_number, page_metadata, enriched, kind, _context_for_block(blocks, index)))
 
-        # Layout order is deterministic. Limit paid image calls and avoid duplicate regions.
+        # Pix2Text's optional DocLayout-YOLO pass sees figures and equations even
+        # when generic Document AI blocks only say "paragraph".
+        local_pages_analyzed = 0
+        local_layout_warning = None
+        if settings.math_ocr_enabled:
+            page_candidates: list[tuple[int, int, dict[str, Any], str]] = []
+            for page_position, page_metadata in enumerate(pages):
+                if not isinstance(page_metadata, dict):
+                    continue
+                page_number = int(page_metadata.get("page_num") or page_position + 1)
+                if page_number < 1 or page_number > document.page_count:
+                    continue
+                page = document.load_page(page_number - 1)
+                blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
+                page_text = "\\n".join(
+                    str(block.get("text") or "") for block in blocks if isinstance(block, dict)
+                )
+                score = _page_layout_score(page_text, page, blocks)
+                if score:
+                    page_candidates.append((score, page_number, page_metadata, page_text))
+
+            page_candidates.sort(key=lambda item: (-item[0], item[1]))
+            max_pages = max(0, min(int(settings.math_ocr_max_pages), 20))
+            for _, page_number, page_metadata, page_text in page_candidates[:max_pages]:
+                try:
+                    source_page = document.load_page(page_number - 1)
+                    pixmap = source_page.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), alpha=False)
+                    image_bytes = pixmap.tobytes("png")
+                    local_blocks = await asyncio.to_thread(
+                        _recognize_page_with_pix2text,
+                        image_bytes,
+                        page_number,
+                    )
+                    local_pages_analyzed += 1
+                    for local_index, local_block in enumerate(local_blocks):
+                        kind = _candidate_kind(local_block)
+                        if not kind:
+                            continue
+                        context = page_text[:1800]
+                        candidate = (
+                            page_number,
+                            page_metadata,
+                            local_block,
+                            kind,
+                            context,
+                        )
+                        # Prefer the dedicated local box when it substantially overlaps
+                        # a generic provider/heuristic box of the same content type.
+                        local_bbox = local_block.get("bbox_norm")
+                        duplicate = False
+                        if isinstance(local_bbox, list) and len(local_bbox) == 4:
+                            for old_index, old in enumerate(selected):
+                                old_page, _, old_block, old_kind, _ = old
+                                old_bbox = old_block.get("bbox_norm")
+                                if (
+                                    old_page == page_number
+                                    and old_kind == kind
+                                    and isinstance(old_bbox, list)
+                                    and len(old_bbox) == 4
+                                    and _boxes_overlap(local_bbox, old_bbox) >= 0.45
+                                ):
+                                    if old_block.get("detection_source", "").startswith("Pix2Text"):
+                                        duplicate = True
+                                    else:
+                                        selected[old_index] = candidate
+                                    break
+                        if not duplicate:
+                            selected.append(candidate)
+                except Exception as exc:
+                    local_layout_warning = str(exc)[:240]
+
+        priority = {"formula": 0, "figure": 1, "table": 2, "low_confidence_region": 3}
+        selected.sort(
+            key=lambda item: (
+                priority.get(item[3], 4),
+                0 if str(item[2].get("detection_source", "")).startswith("Pix2Text") else 1,
+                -float(item[2].get("confidence") or 0),
+                item[0],
+            )
+        )
         max_regions = max(0, min(int(settings.sarvam_vision_max_regions), 12))
         selected = selected[:max_regions]
         if not selected:
-            return []
+            return [{
+                "status": "no_visual_regions_detected",
+                "local_layout_pages_analyzed": local_pages_analyzed,
+                "local_layout_enabled": bool(settings.math_ocr_enabled),
+                "warning": local_layout_warning,
+            }] if local_pages_analyzed or local_layout_warning else []
 
         client = SarvamClient()
         semaphore = asyncio.Semaphore(2)
 
-        async def inspect(item: tuple[int, dict[str, Any], dict[str, Any], str, str]) -> dict[str, Any]:
+        async def inspect(
+            item: tuple[int, dict[str, Any], dict[str, Any], str, str]
+        ) -> dict[str, Any]:
             page_number, page_metadata, block, kind, context = item
             try:
                 crop = _region_crop(document, page_number - 1, page_metadata, block)
                 if not crop:
-                    raise ValueError("The layout region did not have a usable bounding box.")
-                pix2text_candidate = None
-                pix2text_status = "not_applicable"
-                if kind == "formula":
+                    raise ValueError("The detected region did not have a usable bounding box.")
+                pix2text_candidate = block.get("pix2text_latex_candidate")
+                pix2text_status = "candidate_returned" if pix2text_candidate else "not_available"
+                if kind == "formula" and not pix2text_candidate and settings.math_ocr_enabled:
                     pix2text_candidate, pix2text_status = await asyncio.to_thread(
                         _recognize_formula_with_pix2text,
                         crop,
@@ -242,18 +527,20 @@ async def analyze_document_visual_regions(
                     )
                 prompt = (
                     "Inspect this cropped region from a student learning document. "
-                    "The nearby OCR text is context only, not proof of what is visible. "
+                    "The nearby OCR text and any local LaTeX candidate are context only, not ground truth. "
                     "Transcribe only what can be read from the image. For equations, return a LaTeX "
                     "candidate while preserving every operator, sign, exponent, subscript, bracket, "
                     "fraction and Greek symbol. Never fill an unclear symbol by guessing. For figures "
                     "and diagrams, describe visible labels, axes, nodes, arrows, connections and spatial "
-                    "relationships; do not infer facts not shown. Separate direct observations from "
+                    "relationships; do not infer facts not shown. For tables, preserve row and column "
+                    "order, labels, units and empty cells. Separate direct observations from "
                     "uncertainties. Return JSON only with keys: kind, transcription, latex_candidate, "
                     "structural_description, labels, relationships, uncertainties, needs_human_review. "
-                    "Always set needs_human_review to true for mathematical notation or ambiguous content.\n\n"
-                    f"Expected region class: {kind}\n"
-                    f"Page: {page_number}\n"
-                    f"Nearby OCR context:\n{context or '[no adjacent OCR text]'}"
+                    "Always set needs_human_review to true for mathematical notation or ambiguous content.\\n\\n"
+                    f"Expected region class: {kind}\\n"
+                    f"Page: {page_number}\\n"
+                    f"Nearby OCR context:\\n{context or '[no adjacent OCR text]'}\\n"
+                    f"Independent Pix2Text LaTeX candidate (may be wrong): {pix2text_candidate or '[not available]'}"
                 )
                 async with semaphore:
                     raw = await client.image_chat_completion(
@@ -268,6 +555,7 @@ async def analyze_document_visual_regions(
                     "region_id": block.get("block_id") or f"p{page_number}-visual",
                     "layout_tag": block.get("layout_tag"),
                     "detected_kind": kind,
+                    "detection_source": block.get("detection_source", "Sarvam Document AI"),
                     "ocr_text": block.get("text") or "",
                     "ocr_confidence": block.get("confidence"),
                     "context": context,
@@ -284,12 +572,21 @@ async def analyze_document_visual_regions(
                     "region_id": block.get("block_id") or f"p{page_number}-visual",
                     "layout_tag": block.get("layout_tag"),
                     "detected_kind": kind,
+                    "detection_source": block.get("detection_source", "Sarvam Document AI"),
                     "ocr_text": block.get("text") or "",
                     "status": "visual_analysis_failed",
                     "needs_human_review": True,
                     "error": str(exc)[:300],
                 }
 
-        return await asyncio.gather(*(inspect(item) for item in selected))
+        results = await asyncio.gather(*(inspect(item) for item in selected))
+        if local_pages_analyzed or local_layout_warning:
+            results.append({
+                "status": "local_layout_pass",
+                "local_layout_pages_analyzed": local_pages_analyzed,
+                "local_layout_enabled": bool(settings.math_ocr_enabled),
+                "warning": local_layout_warning,
+            })
+        return results
     finally:
         document.close()
