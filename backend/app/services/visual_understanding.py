@@ -416,6 +416,92 @@ async def analyze_document_visual_regions(
                     enriched.setdefault("detection_source", "Sarvam Document AI layout/OCR")
                     selected.append((page_number, page_metadata, enriched, kind, _context_for_block(blocks, index)))
 
+        # Native PDF geometry can find embedded figures and vector diagrams
+        # without loading any additional ML model.
+        for page_position, page_metadata in enumerate(pages):
+            if not isinstance(page_metadata, dict) or page_position >= document.page_count:
+                continue
+            page_number = int(page_metadata.get("page_num") or page_position + 1)
+            source_page = document.load_page(page_number - 1)
+            blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
+            page_text = "\n".join(
+                str(block.get("text") or "") for block in blocks if isinstance(block, dict)
+            )[:1800]
+            seen_xrefs: set[int] = set()
+            try:
+                for image_info in source_page.get_images(full=True):
+                    xref = int(image_info[0])
+                    if xref in seen_xrefs:
+                        continue
+                    seen_xrefs.add(xref)
+                    for image_rect in source_page.get_image_rects(xref):
+                        clipped = image_rect & source_page.rect
+                        area_ratio = (clipped.width * clipped.height) / max(
+                            1.0, source_page.rect.width * source_page.rect.height
+                        )
+                        # Ignore tiny logos/icons and full-page scans; the latter
+                        # are handled by the document OCR and optional page layout.
+                        if area_ratio < 0.025 or area_ratio > 0.88:
+                            continue
+                        selected.append((
+                            page_number,
+                            page_metadata,
+                            {
+                                "block_id": f"p{page_number}-embedded-image-{xref}",
+                                "layout_tag": "Figure",
+                                "bbox_norm": [
+                                    clipped.x0 / source_page.rect.width,
+                                    clipped.y0 / source_page.rect.height,
+                                    clipped.x1 / source_page.rect.width,
+                                    clipped.y1 / source_page.rect.height,
+                                ],
+                                "confidence": None,
+                                "detection_source": "PyMuPDF embedded image geometry",
+                            },
+                            "figure",
+                            page_text,
+                        ))
+            except (RuntimeError, ValueError):
+                pass
+
+            try:
+                drawings = source_page.get_drawings()
+                drawing_rects = [
+                    drawing.get("rect")
+                    for drawing in drawings
+                    if isinstance(drawing.get("rect"), fitz.Rect)
+                    and not drawing["rect"].is_empty
+                ]
+                if len(drawing_rects) >= 12:
+                    combined = drawing_rects[0]
+                    for drawing_rect in drawing_rects[1:]:
+                        combined |= drawing_rect
+                    combined &= source_page.rect
+                    area_ratio = (combined.width * combined.height) / max(
+                        1.0, source_page.rect.width * source_page.rect.height
+                    )
+                    if 0.015 <= area_ratio <= 0.88:
+                        selected.append((
+                            page_number,
+                            page_metadata,
+                            {
+                                "block_id": f"p{page_number}-vector-diagram",
+                                "layout_tag": "Diagram",
+                                "bbox_norm": [
+                                    combined.x0 / source_page.rect.width,
+                                    combined.y0 / source_page.rect.height,
+                                    combined.x1 / source_page.rect.width,
+                                    combined.y1 / source_page.rect.height,
+                                ],
+                                "confidence": None,
+                                "detection_source": "PyMuPDF vector drawing geometry",
+                            },
+                            "figure",
+                            page_text,
+                        ))
+            except (RuntimeError, ValueError):
+                pass
+
         # Pix2Text's optional DocLayout-YOLO pass sees figures and equations even
         # when generic Document AI blocks only say "paragraph".
         local_pages_analyzed = 0
@@ -486,6 +572,24 @@ async def analyze_document_visual_regions(
                             selected.append(candidate)
                 except Exception as exc:
                     local_layout_warning = str(exc)[:240]
+
+        if content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"} and not selected:
+            page_metadata = pages[0] if pages and isinstance(pages[0], dict) else {}
+            page_number = int(page_metadata.get("page_num") or 1)
+            page_blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
+            selected.append((
+                page_number,
+                page_metadata,
+                {
+                    "block_id": f"p{page_number}-whole-image",
+                    "layout_tag": "Image",
+                    "bbox_norm": [0.0, 0.0, 1.0, 1.0],
+                    "confidence": None,
+                    "detection_source": "Single-image visual fallback",
+                },
+                "figure",
+                _context_for_block(page_blocks, 0) if page_blocks else "",
+            ))
 
         priority = {"formula": 0, "figure": 1, "table": 2, "low_confidence_region": 3}
         selected.sort(
@@ -580,13 +684,13 @@ async def analyze_document_visual_regions(
                 }
 
         results = await asyncio.gather(*(inspect(item) for item in selected))
-        if local_pages_analyzed or local_layout_warning:
-            results.append({
-                "status": "local_layout_pass",
-                "local_layout_pages_analyzed": local_pages_analyzed,
-                "local_layout_enabled": bool(settings.math_ocr_enabled),
-                "warning": local_layout_warning,
-            })
+        results.append({
+            "status": "layout_analysis_status",
+            "local_layout_pages_analyzed": local_pages_analyzed,
+            "local_layout_enabled": bool(settings.math_ocr_enabled),
+            "regions_sent_to_vision": len(selected),
+            "warning": local_layout_warning,
+        })
         return results
     finally:
         document.close()
