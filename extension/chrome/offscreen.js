@@ -8,6 +8,11 @@ let captureActive = false;
 let streamReady = false;
 let pendingFrames = [];
 let audioSamplesSent = 0;
+let visualConsent = false;
+let frameTimer = null;
+let latestMediaClock = null;
+let visualFrameIndex = 0;
+let tabVideoElement = null;
 
 function report(message, state = "idle") {
   chrome.runtime.sendMessage({
@@ -42,6 +47,41 @@ function sendAudioFrame(frame) {
   return true;
 }
 
+async function captureVisualFrame() {
+  if (!visualConsent || !captureActive || !streamReady || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
+  if (!tabVideoElement || !tabVideoElement.videoWidth || !tabVideoElement.videoHeight || !latestMediaClock) return;
+  if (Date.now() - latestMediaClock.observed_at_ms > 2500) return;
+
+  try {
+    const scale = Math.min(1, 1024 / tabVideoElement.videoWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(tabVideoElement.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(tabVideoElement.videoHeight * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) return;
+    context.drawImage(tabVideoElement, 0, 0, canvas.width, canvas.height);
+    const encoded = canvas.toDataURL("image/jpeg", 0.66).split(",", 2)[1] || "";
+    if (!encoded || encoded.length > 350_000) {
+      report("A video frame was too large to analyse and was skipped.", "active");
+      return;
+    }
+    const ageSeconds = Math.max(0, Math.min(2.5, (Date.now() - latestMediaClock.observed_at_ms) / 1000));
+    const estimatedVideoTime = latestMediaClock.paused
+      ? latestMediaClock.video_time_s
+      : latestMediaClock.video_time_s + ageSeconds * latestMediaClock.playback_rate;
+    audioSocket.send(JSON.stringify({
+      type: "video_frame",
+      frame_index: visualFrameIndex++,
+      video_time_s: estimatedVideoTime,
+      timeline_epoch: latestMediaClock.timeline_epoch,
+      image_base64: encoded,
+    }));
+  } catch {
+    // Protected/tainted or unavailable capture surfaces must not stop audio translation.
+    report("This player did not allow a visual frame to be captured. Audio translation is continuing.", "active");
+  }
+}
+
 function sendMediaClock(clock) {
   if (!captureActive || !streamReady || !audioSocket || audioSocket.readyState !== WebSocket.OPEN) return;
   if (!clock || typeof clock !== "object") return;
@@ -56,6 +96,14 @@ function sendMediaClock(clock) {
     !Number.isInteger(epoch) || epoch < 0 ||
     typeof clock.paused !== "boolean"
   ) return;
+
+  latestMediaClock = {
+    video_time_s: videoTime,
+    playback_rate: playbackRate,
+    paused: clock.paused,
+    timeline_epoch: epoch,
+    observed_at_ms: observedAt,
+  };
 
   // Offset the asynchronously delivered player sample by its estimated age.
   const messageAgeSeconds = Math.max(0, Math.min(1.5, (Date.now() - observedAt) / 1000));
@@ -89,6 +137,13 @@ async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   captureActive = false;
   streamReady = false;
   pendingFrames = [];
+  if (frameTimer !== null) window.clearInterval(frameTimer);
+  frameTimer = null;
+  latestMediaClock = null;
+  if (tabVideoElement) {
+    try { tabVideoElement.pause(); tabVideoElement.srcObject = null; } catch {}
+    tabVideoElement = null;
+  }
   if (audioSocket && audioSocket.readyState === WebSocket.OPEN) {
     try { audioSocket.send(JSON.stringify({ type: "stop" })); } catch {}
   }
@@ -115,13 +170,16 @@ async function stopCapture(reason = "Translation stopped.", state = "stopped") {
   }
   nextPlaybackAt = 0;
   audioSamplesSent = 0;
+  visualConsent = false;
+  visualFrameIndex = 0;
   report(reason, state);
 }
 
-async function startCapture({ streamId, backendUrl, token, targetLanguage, sourceTitle, audioConsent }) {
+async function startCapture({ streamId, backendUrl, token, targetLanguage, sourceTitle, audioConsent, visualConsent: requestedVisualConsent }) {
   await stopCapture("Restarting the audio engine.", "idle");
   report("Connecting to the selected video tab…");
   try {
+    visualConsent = requestedVisualConsent === true;
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         mandatory: {
@@ -129,8 +187,23 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
           chromeMediaSourceId: streamId,
         },
       },
-      video: false,
+      video: visualConsent ? {
+        mandatory: {
+          chromeMediaSource: "tab",
+          chromeMediaSourceId: streamId,
+        },
+      } : false,
     });
+
+    if (visualConsent && stream.getVideoTracks().length) {
+      tabVideoElement = document.getElementById("tab-video");
+      if (tabVideoElement) {
+        tabVideoElement.srcObject = new MediaStream(stream.getVideoTracks());
+        await tabVideoElement.play().catch(() => {});
+      }
+    } else {
+      visualConsent = false;
+    }
 
     try {
       audioContext = new AudioContext({ sampleRate: 16000 });
@@ -175,6 +248,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
       target_language: targetLanguage,
       source_title: String(sourceTitle || "Video lesson").slice(0, 255),
       audio_consent: audioConsent === true,
+      visual_consent: visualConsent,
     }));
 
     audioSocket.addEventListener("message", async (event) => {
@@ -184,6 +258,9 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
         streamReady = true;
         while (pendingFrames.length && audioSocket && audioSocket.readyState === WebSocket.OPEN) {
           sendAudioFrame(pendingFrames.shift());
+        }
+        if (visualConsent && tabVideoElement && frameTimer === null) {
+          frameTimer = window.setInterval(() => void captureVisualFrame(), 15000);
         }
         report(message.message || "Live translation is active.", "active");
       } else if (message.type === "transcript.partial") {
