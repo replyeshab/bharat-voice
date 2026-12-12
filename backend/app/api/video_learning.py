@@ -1,6 +1,9 @@
 """Persistent learning APIs for live browser-video transcripts."""
 from __future__ import annotations
 
+import json
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -31,6 +34,17 @@ SUMMARY_LANGUAGES = {"en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or",
 class VideoSummaryRequest(BaseModel):
     summary_style: Literal["quick", "detailed", "exam"] = "detailed"
     response_language: str = Field(default="en", min_length=2, max_length=12)
+
+
+class VideoChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1600)
+
+
+class VideoChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1600)
+    response_language: str = Field(default="en", min_length=2, max_length=12)
+    history: list[VideoChatTurn] = Field(default_factory=list, max_length=6)
 
 
 def _timestamp(seconds: float | None) -> str | None:
