@@ -16,8 +16,8 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 | Concept explanation | Partial | The learning assistant can explain retrieved concepts and formula steps when the selected material supports them. |
 | Document translation | Implemented | Translate extracted text into a supported language and retain a link to the source document. |
 | Uploaded-video dubbing | Implemented asynchronous workflow | Submit a lecture video to the configured dubbing provider and retrieve a dubbed MP4; subtitle export is optional. |
-| YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, translate finalized segments and play synthesized speech while the video continues. |
-| Video summaries and timestamp-grounded Q&A | Planned | Persist timestamped source transcripts and reuse the same learning assistant. |
+| YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, save finalized transcript segments with audio-relative offsets after explicit consent, translate finalized segments and play synthesized speech while the video continues. |
+| Video summaries and transcript-grounded Q&A | Implemented prototype | Summarize saved live-video transcripts and answer questions with model-verified citations to captured-audio offsets. Offsets are not synchronized to the video media clock. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
 | Visual formula/diagram understanding | Implemented prototype · opt-in layout model | Preserve page layout, detect candidate formula/figure/table regions, inspect selected crops with a vision model, and keep unverified candidates separate from OCR text. Requires the optional Pix2Text extra for local DocLayout-YOLO/MFD/MFR detection. |
 
@@ -107,9 +107,9 @@ flowchart TD
 
 ### Existing service boundaries
 
-- **FastAPI:** authentication, upload, translation, educational summaries, learning Q&A, speech APIs, uploaded-video dubbing and the browser live-translation WebSocket.
+- **FastAPI:** authentication, upload, translation, educational summaries, document Q&A, transcript-backed video summaries/Q&A, speech APIs, uploaded-video dubbing and the browser live-translation WebSocket.
 - **PostgreSQL / SQLAlchemy / Alembic:** users, documents, processing jobs, translations and uploaded-video dubbing projects.
-- **Redis / ARQ:** background OCR and uploaded-video dubbing jobs, plus request rate limiting.
+- **Redis / ARQ:** background OCR for Google Vision, Bodhan and Sarvam Vision, uploaded-video dubbing jobs, worker heartbeat and request rate limiting.
 - **Private storage:** source uploads and generated video/audio exports, using the configured local or S3-compatible backend.
 - **OCR and document understanding:** Sarvam Vision Document AI Parse, Google Cloud Vision and optional Bodhan IndicOCR, subject to configured language/task capabilities. Optional Pix2Text adds local layout and formula detection; selected crops are inspected by GLM-5.3 Flash.
 - **Language providers:** Sarvam for translation, chat, speech and dubbing; configured Gemini/SraVaani speech integrations where applicable.
@@ -217,12 +217,12 @@ The extension uses a user-initiated tab-capture flow. It does not include provid
 
 ## Privacy, costs and limitations
 
-- Uploaded documents and generated exports are stored in the configured private storage backend.
+- Uploaded documents and generated exports are stored in the configured private storage backend. OCR uploads are queued; a running ARQ worker is required for processing.
 - Cloud OCR, translation, speech recognition, TTS and dubbing may incur provider charges. The UI requests consent for metered processing paths.
-- The Chrome extension sends captured tab audio to the configured BharatVoice backend and its speech/translation providers after the user starts a session.
+- The Chrome extension sends captured tab audio to the configured BharatVoice backend and its speech/translation providers after the user starts a session and accepts the explicit consent. With that consent, finalized transcript text and translated text are saved in the user's private Video Learning library; raw tab audio/video are not stored.
 - YouTube live voice-over uses Chrome tab capture, not a YouTube API or video download. Playback is **segment-based**, not word-synchronized; translation or TTS can lag behind the video, and media-clock synchronization and drift correction are not yet implemented.
 - Some sites, DRM-protected streams and browser policies may prevent tab audio capture. Real-browser/site compatibility must be tested.
-- Live extension transcripts are not yet persisted as timestamped study notes. Video summaries, transcript search and timestamp-grounded Q&A are planned integration work.
+- Live extension transcripts can be saved, summarized and queried with captured-audio offset citations. Cross-session transcript search and exact seek-to-citation remain planned; captured-audio offsets are not exact video media-clock positions.
 - The learning assistant can make mistakes. Check important formulas, numerical values, units, translations and explanations against the original source.
 
 ## Tests
@@ -239,10 +239,10 @@ The GitHub Actions backend job runs the backend test suite. The frontend workflo
 ## Development priorities
 
 1. Improve OCR structure and provenance for formulas, tables, matrices, images and diagrams.
-2. Evaluate educational summaries against verified, multi-language ground truth.
-3. Improve learning Q&A with held-out retrieval tests, reranking and transparent claim verification.
-4. Persist live video transcript segments with timestamps and feed them into the same summary and Q&A workflows.
-5. Reduce translated speech latency and introduce playback scheduling, buffering and drift correction.
+2. Evaluate educational summaries and formula extraction against verified, multi-language ground truth; add proper equation rendering and math-to-speech.
+3. Improve learning Q&A beyond the BM25 baseline with held-out retrieval tests, hybrid/dense retrieval, reranking and transparent claim verification.
+4. Improve live voice-over latency, provider reconnects and shutdown behavior, then align transcript offsets to the video media clock.
+5. Test production migrations, queue recovery, worker health, storage lifecycle, provider quotas and operational alerts.
 6. Add external search with explicit source separation and citations.
 
 The guiding rule is simple: **one student workspace, one shared learning assistant, and reusable document/video processing services.** New capabilities should extend these paths rather than create disconnected mini-products.
