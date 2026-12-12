@@ -298,7 +298,9 @@ async def live_translation(websocket: WebSocket):
     session_status = "interrupted"
     session_error: str | None = None
     translation_queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=12)
+    visual_queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=3)
     media_clock_samples: list[dict] = []
+    visual_consent = False
 
     try:
         config = await asyncio.wait_for(websocket.receive_json(), timeout=10)
@@ -312,6 +314,7 @@ async def live_translation(websocket: WebSocket):
             await websocket.close(code=4403)
             return
 
+        visual_consent = config.get("visual_consent") is True
         target_language = str(config.get("target_language") or "bn").lower().split("-", 1)[0]
         if target_language not in TARGET_LANGUAGES or target_language not in TTS_LANGUAGES:
             await send_event({"type": "error", "message": "Choose a supported Indian-language TTS target."})
@@ -340,10 +343,16 @@ async def live_translation(websocket: WebSocket):
             "type": "ready",
             "target_language": target_language,
             "transcript_session_id": str(transcript_session_id),
-            "message": "Live translation is connected. Transcript segments are saved; sampled video-time estimates appear when the player clock is available.",
+            "message": (
+                "Live translation and optional visual frame analysis are connected. "
+                "Transcript segments and text-only frame observations are saved."
+                if visual_consent
+                else "Live translation is connected. Transcript segments are saved; sampled video-time estimates appear when the player clock is available."
+            ),
         })
 
         async def send_audio_to_provider() -> str:
+            visual_frames_received = 0
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
@@ -379,6 +388,45 @@ async def live_translation(websocket: WebSocket):
                             media_clock_samples.append(sample)
                             if len(media_clock_samples) > MAX_MEDIA_CLOCK_SAMPLES:
                                 del media_clock_samples[: len(media_clock_samples) - MAX_MEDIA_CLOCK_SAMPLES]
+                        continue
+                    if control.get("type") == "video_frame":
+                        if not visual_consent:
+                            await send_event({
+                                "type": "translation.warning",
+                                "message": "A visual frame was ignored because visual-processing consent was not enabled.",
+                            })
+                            continue
+                        if visual_frames_received >= MAX_VIDEO_FRAME_COUNT:
+                            continue
+                        encoded = control.get("image_base64")
+                        video_time_s = _audio_time(control.get("video_time_s"))
+                        timeline_epoch = control.get("timeline_epoch")
+                        if (
+                            not isinstance(encoded, str)
+                            or not encoded
+                            or len(encoded) > MAX_VIDEO_FRAME_BASE64_CHARS
+                            or video_time_s is None
+                            or isinstance(timeline_epoch, bool)
+                            or not isinstance(timeline_epoch, int)
+                            or timeline_epoch < 0
+                        ):
+                            continue
+                        try:
+                            image_bytes = base64.b64decode(encoded, validate=True)
+                            if not image_bytes or len(image_bytes) > 260_000:
+                                continue
+                            visual_queue.put_nowait({
+                                "image": image_bytes,
+                                "video_time_s": video_time_s,
+                                "timeline_epoch": timeline_epoch,
+                            })
+                            visual_frames_received += 1
+                        except (binascii.Error, ValueError, asyncio.QueueFull):
+                            if visual_queue.full():
+                                await send_event({
+                                    "type": "translation.warning",
+                                    "message": "Visual analysis is busy; a sampled frame was skipped. Audio translation is unaffected.",
+                                })
                         continue
                     if control.get("type") == "stop":
                         await provider.send(json.dumps({"event": "end"}))
@@ -534,9 +582,70 @@ async def live_translation(websocket: WebSocket):
                         "message": "This segment could not be translated. Its original transcript was saved.",
                     })
 
+        async def analyze_visual_frames() -> None:
+            frame_sequence = 0
+            while True:
+                item = await visual_queue.get()
+                try:
+                    if item is None:
+                        return
+                    try:
+                        image = await asyncio.to_thread(_normalize_video_frame, item["image"])
+                        prompt = (
+                            "Analyse this sampled frame from an educational video. It is one frame, "
+                            "not the complete lecture. Report only content clearly visible in this image. "
+                            "Transcribe slide text and readable handwriting conservatively; preserve symbols, "
+                            "line order, signs, exponents and subscripts. Never guess missing words or formula "
+                            "symbols. For diagrams, describe visible blocks, arrows, labels and relationships "
+                            "without inferring hidden steps. Separate visible text from interpretation and list "
+                            "uncertainties. Return JSON only with keys: frame_summary, visible_text, equations, "
+                            "diagram_description, labels, relationships, uncertainties. Keep each field concise. "
+                            "Mark uncertain handwriting or mathematical notation explicitly.\\n"
+                            f"Approximate player time: {_format_video_time(item['video_time_s'])}"
+                        )
+                        raw = await speaker_client.image_chat_completion(
+                            image,
+                            prompt,
+                            model=settings.sarvam_vision_model,
+                            max_tokens=900,
+                        )
+                        visual_text = _visual_frame_text(raw, item["video_time_s"])
+                        await _save_transcript_segment(
+                            session_id=transcript_session_id,
+                            user_id=user_id,
+                            sequence_index=VIDEO_FRAME_SEQUENCE_BASE + frame_sequence,
+                            source_language="visual",
+                            target_language=target_language,
+                            source_text=visual_text,
+                            audio_start_s=None,
+                            audio_end_s=None,
+                            video_start_s=item["video_time_s"],
+                            video_end_s=item["video_time_s"],
+                            video_time_mapping="frame-observation",
+                        )
+                        frame_sequence += 1
+                        await send_event({
+                            "type": "visual.frame.saved",
+                            "video_time_s": item["video_time_s"],
+                            "message": f"Visual notes saved for approximately {_format_video_time(item['video_time_s'])}.",
+                        })
+                    except (SarvamNotConfigured, SarvamProviderError, ValueError) as exc:
+                        await send_event({
+                            "type": "translation.warning",
+                            "message": f"A sampled frame could not be analysed: {str(exc)[:180]}",
+                        })
+                    except Exception:
+                        await send_event({
+                            "type": "translation.warning",
+                            "message": "A sampled frame could not be analysed. Audio translation is continuing.",
+                        })
+                finally:
+                    visual_queue.task_done()
+
         audio_task = asyncio.create_task(send_audio_to_provider())
         provider_task = asyncio.create_task(read_provider_events())
         translation_task = asyncio.create_task(translate_and_speak())
+        visual_task = asyncio.create_task(analyze_visual_frames())
         try:
             done, _ = await asyncio.wait(
                 {audio_task, provider_task},
@@ -572,6 +681,8 @@ async def live_translation(websocket: WebSocket):
             await asyncio.gather(audio_task, provider_task, return_exceptions=True)
             await translation_queue.put(None)
             await translation_task
+            await visual_queue.put(None)
+            await visual_task
 
     except WebSocketDisconnect:
         session_status = "interrupted"
