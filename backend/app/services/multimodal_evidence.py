@@ -36,6 +36,8 @@ def _compact_observation(item: dict[str, Any]) -> dict[str, Any]:
         "ocr_text": str(item.get("ocr_text") or "")[:1800],
         "context": str(item.get("context") or "")[:1800],
         "ocr_confidence": item.get("ocr_confidence"),
+        "pix2text_latex_candidate": str(item.get("pix2text_latex_candidate") or "")[:1200] or None,
+        "pix2text_status": str(item.get("pix2text_status") or "not_available")[:48],
         "status": str(item.get("status") or "unknown")[:48],
         "needs_human_review": True,
         "observation": {
@@ -68,10 +70,7 @@ async def get_document_visual_observations(document: Any) -> list[dict[str, Any]
         and cached.get("version") == VISUAL_CACHE_VERSION
         and isinstance(cached.get("observations"), list)
     ):
-        return [
-            item for item in cached["observations"]
-            if isinstance(item, dict) and item.get("status") == "model_interpretation_unverified"
-        ]
+        return [item for item in cached["observations"] if isinstance(item, dict)]
 
     if not isinstance(structure.get("pages"), list) or not structure["pages"]:
         if document.content_type not in SUPPORTED_VISUAL_TYPES or not settings.sarvam_ready:
@@ -106,10 +105,7 @@ async def get_document_visual_observations(document: Any) -> list[dict[str, Any]
         "observations": observations[:12],
     }
     document.ocr_structured = json.dumps(structure, ensure_ascii=False)
-    return [
-        item for item in observations
-        if item.get("status") == "model_interpretation_unverified"
-    ]
+    return observations
 
 
 def visual_observations_to_evidence(observations: list[dict[str, Any]]) -> dict[int, str]:
