@@ -74,6 +74,7 @@ export type DocumentRecord = {
   size_bytes: number;
   page_count?: number;
   status: "queued" | "processing" | "completed" | "failed";
+  ocr_provider?: "google_vision" | "sarvam_vision" | "bodhan" | string;
   detected_language: string | null;
   language_confidence: number | null;
   error_message: string | null;
