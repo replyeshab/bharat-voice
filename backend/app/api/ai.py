@@ -415,6 +415,11 @@ async def education_summary(
     if payload.summary_style not in SUMMARY_STYLES:
         raise HTTPException(422, "Choose quick, detailed or exam summary mode.")
     source_text = document.ocr_text or ""
+    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
+        raise HTTPException(
+            413,
+            "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
+        )
     visual_regions: list[dict] = []
     visual_analysis_warning = None
     if document.ocr_structured:
@@ -429,11 +434,6 @@ async def education_summary(
         except Exception as exc:
             # A visual inspection failure must not discard the text summary.
             visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
-    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
-        raise HTTPException(
-            413,
-            "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
-        )
     if not settings.sarvam_ready:
         raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
 
