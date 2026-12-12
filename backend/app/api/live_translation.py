@@ -71,7 +71,7 @@ def _short_language(code: str | None) -> str | None:
 
 
 def _audio_time(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)) or value == "":
         return None
     try:
         number = float(value)
