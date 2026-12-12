@@ -66,6 +66,7 @@ def _session_summary(session: VideoTranscriptSession, segment_count: int) -> dic
         "source_language": session.source_language,
         "target_language": session.target_language,
         "status": session.status,
+        "visual_consent": bool(session.visual_consent),
         "started_at": session.started_at.isoformat(),
         "ended_at": session.ended_at.isoformat() if session.ended_at else None,
         "segment_count": segment_count,
