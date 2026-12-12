@@ -93,6 +93,54 @@ type DubbingProject = {
   subtitle_url: string | null;
 };
 
+type VideoTranscriptSessionSummary = {
+  id: string;
+  source_title: string;
+  source_language: string;
+  target_language: string;
+  status: "active" | "completed" | "interrupted" | "failed" | string;
+  started_at: string;
+  ended_at: string | null;
+  segment_count: number;
+};
+
+type VideoTranscriptSegment = {
+  id: string;
+  sequence_index: number;
+  source_language: string;
+  target_language: string;
+  source_text: string;
+  translated_text: string | null;
+  audio_start_s: number | null;
+  audio_end_s: number | null;
+  audio_start: string | null;
+  audio_end: string | null;
+};
+
+type VideoTranscriptDetail = VideoTranscriptSessionSummary & {
+  segments: VideoTranscriptSegment[];
+  timestamp_note: string;
+  limit: number;
+  offset: number;
+};
+
+type VideoSummaryResult = {
+  session_id: string;
+  source_title: string;
+  summary: string;
+  summary_style: SummaryStyle;
+  response_language: string;
+  segments_processed: number;
+  characters_processed: number;
+  reference_timestamps: Array<{
+    reference: number;
+    segment_id: string;
+    audio_start: string;
+    audio_end: string;
+  }>;
+  timestamp_note: string;
+};
+
 const dubbingLanguages = [
   { code: "en", label: "English" },
   { code: "as", label: "Assamese" },
@@ -253,6 +301,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [dubbingConsent, setDubbingConsent] = useState(false);
   const [dubbingBusy, setDubbingBusy] = useState(false);
   const [videoProject, setVideoProject] = useState<DubbingProject | null>(null);
+  const [videoSessions, setVideoSessions] = useState<VideoTranscriptSessionSummary[]>([]);
+  const [videoSessionsLoading, setVideoSessionsLoading] = useState(false);
+  const [selectedVideoSessionId, setSelectedVideoSessionId] = useState<string | null>(null);
+  const [selectedVideoSession, setSelectedVideoSession] = useState<VideoTranscriptDetail | null>(null);
+  const [videoSessionLoading, setVideoSessionLoading] = useState(false);
+  const [videoSummary, setVideoSummary] = useState<VideoSummaryResult | null>(null);
+  const [videoSummaryBusy, setVideoSummaryBusy] = useState<SummaryStyle | null>(null);
   const [responseLanguage, setResponseLanguage] = useState("bn");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -307,6 +362,71 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     const alternative = dubbingLanguages.find((language) => language.code !== videoSourceLanguage);
     if (alternative) setVideoTargetLanguage(alternative.code);
   }, [videoSourceLanguage, videoTargetLanguage]);
+
+  useEffect(() => {
+    if (initialSection !== "video") return;
+    let active = true;
+    let polling = false;
+    const refreshSessions = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const result = await api<{ items: VideoTranscriptSessionSummary[] }>("/video-sessions?limit=50");
+        if (!active) return;
+        setVideoSessions(result.items);
+        setSelectedVideoSessionId((current) => {
+          if (current && result.items.some((item) => item.id === current)) return current;
+          return result.items[0]?.id ?? null;
+        });
+      } catch (caught) {
+        if (active) setError(caught instanceof Error ? caught.message : "Could not load saved video transcripts.");
+      } finally {
+        polling = false;
+      }
+    };
+    setVideoSessionsLoading(true);
+    void refreshSessions().finally(() => {
+      if (active) setVideoSessionsLoading(false);
+    });
+    const timer = window.setInterval(() => void refreshSessions(), 10000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [initialSection]);
+
+  useEffect(() => {
+    if (!selectedVideoSessionId || initialSection !== "video") {
+      setSelectedVideoSession(null);
+      setVideoSummary(null);
+      return;
+    }
+    let active = true;
+    let polling = false;
+    const refreshDetail = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const detail = await api<VideoTranscriptDetail>("/video-sessions/" + selectedVideoSessionId + "?limit=1000");
+        if (active) setSelectedVideoSession(detail);
+      } catch (caught) {
+        if (active) setError(caught instanceof Error ? caught.message : "Could not load the selected transcript.");
+      } finally {
+        polling = false;
+      }
+    };
+    setVideoSessionLoading(true);
+    void refreshDetail().finally(() => {
+      if (active) setVideoSessionLoading(false);
+    });
+    const timer = window.setInterval(() => {
+      if (selectedVideoSession?.status === "active") void refreshDetail();
+    }, 8000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [initialSection, selectedVideoSessionId, selectedVideoSession?.status]);
 
   useEffect(() => {
     if (!videoProject || !["queued", "uploading", "processing"].includes(videoProject.status)) return;
@@ -380,6 +500,44 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       setError(caught instanceof Error ? caught.message : "Could not generate the study summary.");
     } finally {
       setSummaryBusy(null);
+    }
+  }
+
+  async function generateVideoSummary(style: SummaryStyle) {
+    if (!selectedVideoSessionId) return;
+    setVideoSummaryBusy(style);
+    setVideoSummary(null);
+    setError("");
+    setNotice("");
+    try {
+      const result = await api<VideoSummaryResult>("/video-sessions/" + selectedVideoSessionId + "/summary", {
+        method: "POST",
+        body: JSON.stringify({
+          summary_style: style,
+          response_language: responseLanguage,
+        }),
+      });
+      setVideoSummary(result);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not summarize this video transcript.");
+    } finally {
+      setVideoSummaryBusy(null);
+    }
+  }
+
+  async function deleteVideoTranscript(sessionId: string) {
+    if (!window.confirm("Delete this saved video transcript and its generated transcript data?")) return;
+    try {
+      await api<void>("/video-sessions/" + sessionId, { method: "DELETE" });
+      const remaining = videoSessions.filter((item) => item.id !== sessionId);
+      setVideoSessions(remaining);
+      setSelectedVideoSessionId(remaining[0]?.id ?? null);
+      setSelectedVideoSession(null);
+      setVideoSummary(null);
+      setNotice("Video transcript deleted.");
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not delete this video transcript.");
     }
   }
 
@@ -747,7 +905,52 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               </div>
               <p className="mt-4 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">The original tab speech is muted while voice-over is active and restored when you stop. Translation arrives in speech segments, so it may lag behind playback; exact lip-sync is not available yet. DRM-protected, restricted or unsupported playback modes may not expose audio.</p>
             </section>
-            <section className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">COMING NEXT</p><h3 className="mt-2 text-base font-semibold text-slate-900">Video notes and Q&A</h3><p className="mt-1 text-sm leading-6 text-slate-600">Timestamped transcripts, searchable lecture notes, video summaries and source-linked Q&A are planned as the next video-learning integration. They are not available yet.</p></section>
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">YOUR VIDEO LIBRARY</p>
+                  <h3 className="mt-1 text-base font-semibold text-slate-900">Saved live transcripts</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">Finalized speech segments are saved when you consent to live voice-over. No raw tab audio or video file is stored.</p>
+                </div>
+                <button type="button" onClick={() => setSelectedVideoSessionId(null)} className="text-xs font-semibold text-rose-700 hover:underline">Clear selection</button>
+              </div>
+              {videoSessionsLoading && <p className="mt-4 text-sm text-slate-500">Loading saved transcripts…</p>}
+              {!videoSessionsLoading && videoSessions.length === 0 && <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600">No live transcripts saved yet. Start a YouTube voice-over from the Chrome extension; its finalized transcript segments will appear here.</div>}
+              {videoSessions.length > 0 && <div className="mt-4 space-y-2">
+                {videoSessions.map((item) => <button key={item.id} type="button" onClick={() => { setSelectedVideoSessionId(item.id); setVideoSummary(null); }} className={`w-full rounded-xl border p-3 text-left transition ${selectedVideoSessionId === item.id ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+                  <div className="flex items-center justify-between gap-2"><strong className="truncate text-sm text-slate-900">{item.source_title}</strong><span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase text-slate-600">{item.status}</span></div>
+                  <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over</p>
+                </button>)}
+              </div>}
+              {videoSessionLoading && <p className="mt-4 text-sm text-slate-500">Loading transcript segments…</p>}
+              {selectedVideoSession && <div className="mt-5 border-t border-slate-100 pt-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div><h4 className="text-sm font-semibold text-slate-900">{selectedVideoSession.source_title}</h4><p className="mt-1 text-xs text-slate-500">{selectedVideoSession.segments.length} loaded of {selectedVideoSession.segment_count} segments · {selectedVideoSession.status}</p></div>
+                  <button type="button" onClick={() => void deleteVideoTranscript(selectedVideoSession.id)} className="text-xs font-semibold text-rose-700 hover:underline">Delete transcript</button>
+                </div>
+                <label className="mt-4 block text-xs font-medium text-slate-600">Summary language
+                  <select value={responseLanguage} onChange={(event) => { setResponseLanguage(event.target.value); setVideoSummary(null); }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+                    {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+                  </select>
+                </label>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {(["quick", "detailed", "exam"] as SummaryStyle[]).map((style) => <button key={style} type="button" onClick={() => void generateVideoSummary(style)} disabled={!selectedVideoSession.segment_count || videoSummaryBusy !== null} className="rounded-lg bg-slate-950 px-2 py-2 text-xs font-semibold capitalize text-white hover:bg-slate-800 disabled:opacity-50">{videoSummaryBusy === style ? "Working…" : style}</button>)}
+                </div>
+                {videoSummary && <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between gap-2"><strong className="text-sm text-slate-900">Video study summary</strong><span className="text-[10px] uppercase text-slate-500">{videoSummary.summary_style}</span></div>
+                  <div className="mt-3 space-y-3">{renderStudyNotes(videoSummary.summary)}</div>
+                  <p className="mt-3 border-t border-slate-200 pt-2 text-[11px] leading-5 text-slate-500">{videoSummary.segments_processed} segments summarized. {videoSummary.timestamp_note}</p>
+                </div>}
+                <div className="mt-4 max-h-[480px] space-y-3 overflow-y-auto border-t border-slate-100 pt-4">
+                  {selectedVideoSession.segments.map((segment) => <article key={segment.id} className="border-b border-slate-100 pb-3 last:border-b-0">
+                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">Segment {segment.sequence_index + 1}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.audio_start ?? "Time unavailable"}{segment.audio_end ? ` – ${segment.audio_end}` : ""}</time></div>
+                    <p className="whitespace-pre-wrap text-xs leading-5 text-slate-800">{segment.source_text}</p>
+                    {segment.translated_text && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-rose-800">{segment.translated_text}</p>}
+                  </article>)}
+                </div>
+                <p className="mt-3 text-[11px] leading-5 text-amber-700">{selectedVideoSession.timestamp_note}</p>
+              </div>}
+            </section>
           </aside>
         </div>
       )}
