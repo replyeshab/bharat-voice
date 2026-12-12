@@ -222,7 +222,7 @@ async def retry_document_ocr(
         raise HTTPException(404, "Document not found.")
     if document.status != ProcessingStatus.failed:
         raise HTTPException(409, "Only a failed document can be retried.")
-    if not paid_ocr_consent:
+    if document.ocr_provider != "native_document" and not paid_ocr_consent:
         raise HTTPException(
             400,
             "Confirm that the selected cloud OCR provider may process this file and consume API credits.",
@@ -234,7 +234,7 @@ async def retry_document_ocr(
         raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
     if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
         raise HTTPException(503, "Bodhan IndicOCR is not configured.")
-    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan"}:
+    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan", "native_document"}:
         raise HTTPException(422, "This document uses an unsupported OCR provider.")
 
     job = await db.scalar(
