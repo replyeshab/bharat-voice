@@ -276,7 +276,7 @@ def normalize_concept_map(raw: str, valid_pages: set[int] | None = None) -> dict
         pages: list[int] = []
         if isinstance(item.get("source_pages"), list):
             for value in item["source_pages"]:
-                if isinstance(value, int) and value > 0 and (not allowed_pages or value in allowed_pages):
+                if isinstance(value, int) and value > 0 and value in allowed_pages:
                     pages.append(value)
         seen_ids.add(node_id)
         nodes.append({
@@ -343,7 +343,8 @@ async def generate_concept_map(
         timeout=90.0,
         response_format={"type": "json_object"},
     )
-    return normalize_concept_map(raw, set(extract_page_numbers(summary)))
+    cited_pages = {int(match.group(1)) for match in PAGE_CITATION.finditer(summary)}
+    return normalize_concept_map(raw, cited_pages)
 
 
 async def summarize_educational_content(
