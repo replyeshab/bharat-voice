@@ -1,167 +1,168 @@
-# BharatVoice architecture and implementation status
+# Student learning architecture and implementation status
 
-**Status snapshot: 12 December 2026.** This document separates repository code paths from prototypes, deployment dependencies and planned capabilities. Code being present does not prove that the public deployment has its provider credentials, quotas, workers or storage configured.
+**Status snapshot: 12 December 2026.** This document distinguishes implemented code from experimental behavior and planned work. A feature in the repository is not proof that the production deployment has working provider credentials, quotas, workers, storage or browser compatibility.
 
-## System architecture
+## Product rule
+
+BharatVoice is a student-first multilingual learning workspace. Its core loop is:
+
+1. Upload notes, textbook pages, assignments or a PDF.
+2. Extract and preserve source content, page boundaries and uncertainty.
+3. Generate structured study notes in the student's language.
+4. Ask questions and request explanations grounded in selected evidence.
+5. Translate study material while keeping the original source available.
+6. Learn from videos through uploaded-video dubbing or the experimental Chrome live voice-over.
+
+Avoid separate products for newspapers, readers, voice chat and Q&A. Old URLs redirect to the Study Workspace or Settings so saved links remain useful.
+
+## Current architecture
 
 ~~~mermaid
 flowchart TB
-    USER[Reader / learner]
-    WEB[Next.js web app]
-    EXT[Experimental Chrome MV3 extension]
-    API[FastAPI API]
-    OCR[PDF and image extraction]
-    NEWS[News extraction and BM25]
-    EDU[Structured study summarizer]
-    QA[Document Q&A and citation checks]
-    LIVE[Live-translation WebSocket]
-    WORKER[ARQ background worker]
-    VISION[Google Vision / optional Bodhan]
-    SARVAM[Sarvam translation, chat and speech]
-    DB[(PostgreSQL)]
-    REDIS[(Redis)]
-    STORE[(Private object storage)]
-    USER --> WEB --> API
-    USER --> EXT
-    EXT <-->|Scoped WebSocket token| LIVE
-    API --> OCR --> VISION
-    API --> NEWS
-    API --> EDU --> SARVAM
-    API --> QA --> SARVAM
-    API --> LIVE --> SARVAM
-    API --> DB
-    API --> REDIS
-    API --> STORE
-    REDIS --> WORKER
-    WORKER --> STORE
-    WORKER --> SARVAM
+    subgraph Client["Student-facing clients"]
+        WEB[Next.js Study Workspace]
+        EXT[Chrome MV3 extension]
+    end
+
+    subgraph Intake["Source intake"]
+        PDF[PDF / image / notes]
+        VIDEO[Uploaded lecture]
+        TAB[Active browser video tab]
+    end
+
+    subgraph Backend["FastAPI backend"]
+        DOC[Document upload and OCR API]
+        EDU[Educational summary service]
+        QA[Learning Q&A and claim verification]
+        TRANS[Document translation]
+        DUB[Uploaded-video dubbing API]
+        LIVE[Live-translation WebSocket]
+    end
+
+    subgraph Infra["Shared infrastructure"]
+        DB[(PostgreSQL)]
+        REDIS[(Redis / ARQ)]
+        STORE[(Private object storage)]
+    end
+
+    subgraph Providers["Configured providers"]
+        OCR[Google Vision / optional Bodhan]
+        SARVAM[Sarvam translation, chat, speech and dubbing]
+        SPEECH[Configured Gemini / SraVaani speech fallback]
+    end
+
+    WEB --> PDF
+    PDF --> DOC --> OCR
+    DOC --> DB
+    DOC --> STORE
+    WEB --> EDU --> SARVAM
+    WEB --> QA --> DB
+    QA --> SARVAM
+    WEB --> TRANS --> SARVAM
+    WEB --> DUB --> REDIS
+    REDIS --> SARVAM
+    SARVAM --> STORE
+    EXT --> TAB --> LIVE
+    LIVE --> SARVAM
+    LIVE --> SPEECH
+    LIVE --> EXT
 ~~~
 
-This is a logical architecture view. Optional provider connections are used only when configured.
+### Existing data and service ownership
 
-## Document workflow: implemented foundation
-
-~~~mermaid
-flowchart TD
-    A[PDF / scan / image] --> B{Text source}
-    B -->|Searchable PDF| C[Embedded text layer]
-    B -->|Scanned page or image| D[OCR adapter]
-    D --> E[Google Vision or optional Bodhan]
-    C --> F[Ordered page text]
-    E --> F
-    F --> G{Workflow}
-    G --> H[Translation]
-    G --> I[News extraction]
-    G --> J[Learning extraction]
-    I --> K[News briefs and story Q&A]
-    J --> L[Structured study notes]
-    F --> M[BM25 document retrieval]
-    M --> N[Document-grounded Q&A]
-    L --> O[Page provenance]
-    N --> O
-~~~
-
-The current Learning Studio uses page-aware text chunking, structured extraction/synthesis, and lexical BM25 retrieval. Do not describe current Learning Q&A as dense-vector, hybrid or multimodal RAG.
-
-## Target multimodal document workflow (planned)
-
-~~~mermaid
-flowchart TD
-    A[Page image / native PDF content] --> B[Layout and region analysis]
-    B --> C[Text / heading / table / equation regions]
-    B --> D[Figure and diagram regions]
-    D --> E[Original crop plus page coordinates]
-    D --> F[OCR and visual description]
-    C --> G[Text index]
-    F --> H[Visual metadata index]
-    E --> I[Original figure store]
-    G --> J[Hybrid retrieval and reranking]
-    H --> J
-    J --> K[Text evidence plus original figure crops]
-    I --> K
-    K --> L[Vision-language grounded synthesis]
-    L --> M[Study notes with diagrams inline]
-    L --> N[Visual Q&A with page/figure citations]
-~~~
-
-The original figure crop and its page coordinates should remain available as evidence. OCR/captions can support retrieval, but visual interpretation should use the source crop, not a generated caption alone.
-
-## Live speech translation: current prototype
-
-~~~mermaid
-sequenceDiagram
-    participant U as User
-    participant E as Chrome extension
-    participant A as BharatVoice API
-    participant S as Speech recognition
-    participant T as Translation
-    participant V as Speech synthesis
-    U->>E: Start session and consent
-    E->>A: Selected-tab audio over authenticated WebSocket
-    A->>S: Stream audio
-    S-->>A: Partial and finalized transcript
-    A->>T: Translate finalized segment
-    T-->>A: Translated text
-    A->>V: Synthesize segment
-    V-->>A: Audio segment
-    A-->>E: Text and audio
-    E->>U: Sequential translated playback
-~~~
-
-This is segment-based near-real-time translation. It waits for finalized speech segments before translation and TTS. It does not currently guarantee word-level synchronization, timestamp alignment, lip-sync or zero delay.
-
-## Implementation status
-
-| Capability | Repository status | Main gap |
+| Component | Responsibility | Status |
 |---|---|---|
-| PDF/image ingestion | Implemented | More edge-case and layout coverage |
-| Google Vision OCR | Implemented | Per-language quality baselines and region/bounding-box persistence |
-| Bodhan IndicOCR | Optional integration | Provider-specific evaluation, quotas and operational validation |
-| Multilingual translation | Implemented integration | Native-speaker evaluation by language and content type |
-| News extraction/accessibility | Implemented workflow | Quality monitoring and broader OCR regression data |
-| Structured educational summaries | Prototype | Formula/matrix fidelity, concept coverage and citation evaluation |
-| Document Q&A | Implemented prototype; BM25 | Dense retrieval, rank fusion, reranking and multilingual held-out evaluation |
-| Uploaded-video dubbing | Implemented asynchronous workflow | Worker reliability, provider failures and quality monitoring |
-| Chrome live translation | Experimental segment-based prototype | Browser compatibility, latency instrumentation and playback reliability |
-| Diagram extraction and visual Q&A | Planned | Layout-aware regions, original crops, visual retrieval and VLM evidence |
-| PPTX/DOCX learning workflows | Planned | Native parsers, embedded media and shared evidence representation |
-| Timestamped lecture notes | Planned | Timestamped transcript segments and source-time citations |
-| Synchronized live dubbing | Planned | Incremental translation/TTS, media-clock scheduling and drift control |
-| Production readiness | Not established by repository inspection | Validate deployment configuration, secrets, quotas, monitoring, storage and end-to-end tests |
+| `Document` | User-owned PDF/image metadata, OCR text, source language, processing state and page content | Implemented |
+| `Job` | Queued document processing and retries | Implemented |
+| `Translation` | Saved source/target text linked to a document where applicable | Implemented |
+| `VideoDubbingProject` | Uploaded source video, provider job, dubbed output and optional subtitle object keys | Implemented |
+| Educational summarizer | Structured extraction/synthesis for quick, detailed and exam summaries | Implemented prototype |
+| Learning retrieval | Page-aware BM25 chunking/ranking across selected documents | Implemented |
+| Claim verification | A second model pass checks each answer sentence against cited evidence | Implemented prototype |
+| Chrome live translation | Realtime speech recognition, translation, TTS and tab playback | Experimental |
+| Timestamped video source model | Persistent transcript segments with time offsets | Not implemented |
 
-There is no honest single completion percentage for the whole platform: features have different maturity levels, and repository code is not deployment verification. The core document/news/learning workflows and video-dubbing code paths exist; multimodal diagrams, timestamped lecture intelligence and synchronized dubbing are not yet complete.
+The previous newspaper/editorial cache has been removed from the current model through an additive, reversible migration. Historical migrations remain unchanged so existing database upgrade paths are preserved.
 
-## Prioritized engineering plan
+## Current accuracy boundary
 
-### P0 — Accuracy and reliability
-1. Establish a manually labelled benchmark across searchable/scanned PDFs, languages, tables, formulas and matrices.
-2. Measure OCR CER/WER, formula exact match, matrix dimensions/entry accuracy, translation adequacy, citation correctness, retrieval quality, latency and cost.
-3. Preserve original text, page/region provenance and uncertainty; never silently infer unreadable symbols or entries.
-4. Test provider timeouts, malformed responses, retries, duplicate jobs, cancellation and storage failures.
+### Document pipeline
 
-### P1 — Layout-aware and multimodal documents
-1. Persist ordered page regions and provider bounding boxes.
-2. Store original figure crops and connect them to nearby text and captions.
-3. Add dense multilingual retrieval alongside BM25; compare fusion and reranking on the same held-out questions.
-4. Use retrieved original crops plus text evidence for visual Q&A and inline diagrams.
+PDF/image uploads are processed by the existing OCR service and worker. The educational summarizer receives extracted text and uses structure-preserving instructions for concepts, formulas, matrices, examples and source-page context.
 
-### P2 — Video learning and live synchronization
-1. Persist consented transcripts with source timestamps.
-2. Reuse the study-note pipeline for lecture notes, definitions, formulas and examples.
-3. Add timestamp-grounded Q&A and citations.
-4. Prototype incremental translation/TTS, sequence IDs, bounded buffers and media-clock-aware playback.
-5. Measure end-to-end latency, dropped segments and audio/video drift.
+The application does **not yet** persist a complete visual document model with bounding boxes, original figure crops, table-cell geometry or equation-image regions. Plain extracted text is insufficient for robust diagram or visually complex equation understanding.
 
-### P3 — Product maturity
-1. Validate API, worker, database, Redis and shared private storage in deployment.
-2. Add monitoring, quota controls, retention policy and provider failure reporting.
-3. Publish a supported-browser/site matrix and per-language quality report.
-4. Return to UI/UX improvements after accuracy and reliability gates pass.
+### Summary and learning assistant
 
-## Deployment and trust boundaries
+The Learning Studio supports three educational summary styles: quick, detailed and exam-oriented. Learning Q&A accepts up to five selected documents and optional page ranges. It uses a two-pass BM25 lexical retriever, generates an answer from retrieved evidence, and checks claim support in a second model call.
 
-- Provider API keys remain server-side.
-- OCR and speech workflows can send user-provided content to configured external providers after the relevant user action and consent.
-- Video dubbing requires a running ARQ worker and shared storage when API and worker run on separate instances.
-- Local container disk is not shared durable storage across services.
-- Provider availability depends on credentials, quotas, network access and provider status.
+The current retriever is **BM25 lexical search**, not dense retrieval, hybrid search, cross-encoder reranking or multimodal RAG. The claim-verification pass is a model-assisted check, not a formal proof of truth. Summary and answer quality still require held-out, human-reviewed evaluation.
+
+### Video workflows
+
+**Uploaded-video dubbing:** a provider job processes a user-uploaded video asynchronously. The application tracks status and exposes the dubbed MP4 and subtitle export when supplied by the provider.
+
+**Chrome live voice-over:** the learner starts capture from the extension on the active tab. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, translates finalized segments and synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted.
+
+The live extension is segment-based. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline or correct long-term audio/video drift. It does not persist a timestamped transcript to the student's library.
+
+## Target shared learning model
+
+PDFs and videos should eventually feed the same evidence and learning services rather than separate assistants.
+
+~~~mermaid
+flowchart TD
+    A[PDF / image / notes] --> B[Document extraction]
+    C[Video tab / uploaded lecture] --> D[Speech transcript with timestamps]
+    B --> E[Learning source]
+    D --> E
+    E --> F[Evidence units]
+    F --> G[Summary service]
+    F --> H[BM25 + dense retrieval]
+    H --> I[Grounded conceptual Q&A]
+    G --> J[Revision notes]
+    I --> K[Explanation with citations]
+    D --> L[Video time citations]
+    L --> I
+~~~
+
+A future evidence unit should carry at least:
+- source kind (document page/region or video segment),
+- source owner and source identifier,
+- extracted text,
+- page number or start/end timestamp,
+- original storage/region reference where available,
+- source language, extraction method and uncertainty.
+
+This is a target data contract, not a current database model.
+
+## Status and next milestones
+
+| Priority | Workstream | Current status | Acceptance work |
+|---|---|---|---|
+| P0 | Student-first information architecture | Refactor in progress | One Study Workspace; legacy route redirects; remove editorial-only modules and labels |
+| P0 | Document summaries and Q&A | Prototype exists | Ground-truth summary tests, citation precision, answer support and per-language evaluation |
+| P1 | OCR structure and mathematical fidelity | Partial | Formula exact match, matrix entry accuracy, table/layout/region preservation |
+| P1 | Better document retrieval | BM25 baseline | Dense + lexical fusion, reranking, Recall@5/MRR/NDCG evaluation |
+| P1 | Video transcripts as learning sources | Not implemented | Timestamped transcript persistence, summaries, Q&A and searchable notes |
+| P1 | Chrome voice-over latency | Experimental segment pipeline | Incremental TTS, queue tuning, media-clock scheduling and drift control |
+| P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
+| P2 | Diagram and figure understanding | Not implemented | Region-aware extraction, crop storage and visual evidence evaluation |
+| P2 | Rich document formats | Not implemented | PPTX/DOCX parsing and shared evidence units |
+
+There is no honest single completion percentage for the whole platform. Features have different maturity levels, and source code is not deployment verification.
+
+## Quality gates
+
+Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and proposed release thresholds. Every quality claim needs a dataset version, held-out sample count, model/provider version and measured result. Do not describe proposed thresholds as attained accuracy.
+
+The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
+
+## Operational dependencies
+
+- Document upload requires PostgreSQL, private storage and a configured OCR provider.
+- OCR jobs require a reachable Redis instance and a running ARQ worker.
+- Educational summaries, learning Q&A and translation require configured provider credentials.
+- Uploaded-video dubbing requires the configured dubbing provider, a running ARQ worker and working storage for source/output files.
+- Chrome live translation requires extension setup, an authenticated short-lived token, an enabled provider realtime speech path and a compatible browser tab.
+- Provider quotas, costs, timeouts and deployment topology must be verified in the environment where BharatVoice is hosted.
