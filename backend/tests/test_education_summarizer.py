@@ -267,7 +267,7 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
                     "tables": [],
                     "uncertainties": [],
                 })
-            return "## Detailed notes\\nThe derivative measures a rate of change [Page 1]."
+            return "## Detailed notes\nThe derivative measures a rate of change [Page 1]."
 
     visual_notes = [{
         "page": 1,
@@ -279,7 +279,7 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
     client = RetryClient()
 
     result = await summarize_educational_content(
-        "--- Page 1 ---\\nThe derivative measures a rate of change.",
+        "--- Page 1 ---\nThe derivative measures a rate of change.",
         style="detailed",
         response_language="en",
         client=client,
