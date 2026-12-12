@@ -62,7 +62,7 @@ The current browser extension already captures an active tab and plays translate
 - Replace whole-WAV response chunks with streaming or low-latency TTS where the provider supports it.
 - Add buffering and bounded queues with clear lag indicators.
 - Synchronize translated playback with the media clock, measure drift and recover gracefully after pause/seek/rate changes.
-- Test YouTube and coaching platforms in real browsers; document restricted/DRM cases and never promise universal site compatibility.
+- Test standard YouTube lecture/watch pages in real Chrome sessions, including pause, seek, playback-speed changes, ads and live streams; then validate coaching platforms. Record restricted/DRM failures and never promise universal site compatibility.
 
 **Done when:** a student can play a supported lecture tab, hear translated speech, save a transcript, generate notes and ask questions whose answers cite meaningful video timestamps.
 
