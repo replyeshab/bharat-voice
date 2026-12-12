@@ -84,70 +84,73 @@ async def upload_document(
     if ocr_mode not in {"document", "scene"}:
         raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
 
-    if ocr_provider == "bodhan_indic_ocr":
-        ocr_provider = "bodhan"
-    if ocr_provider not in {"google_vision", "bodhan", "sarvam_vision"}:
-        raise HTTPException(422, "Choose Sarvam Vision, Google Vision or Bodhan IndicOCR.")
-
-    if ocr_provider == "sarvam_vision":
-        if source_language not in LANGUAGE_CODES:
-            raise HTTPException(422, "Sarvam Vision does not list this source language.")
-        if not settings.sarvam_ready:
-            raise HTTPException(503, "Sarvam Vision Document AI requires SARVAM_API_KEY on the backend.")
-        if ocr_mode != "document":
-            raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
-    elif ocr_provider == "google_vision":
-        if source_language not in GOOGLE_VISION_LANGUAGES:
-            raise HTTPException(
-                422,
-                "Google Cloud Vision does not list this language in its OCR language support table.",
-            )
-        if not settings.google_vision_ready:
-            raise HTTPException(
-                503,
-                "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
-            )
-        if ocr_mode not in {"document", "scene"}:
-            raise HTTPException(422, "Choose document or scene OCR.")
-    else:
-        if source_language not in BODHAN_OCR_LANGUAGES:
-            raise HTTPException(
-                422,
-                "Bodhan IndicOCR does not list this source language in its published OCR coverage.",
-            )
-        if ocr_mode != "document":
-            raise HTTPException(
-                422,
-                "Bodhan IndicOCR is a document OCR service. Choose Document OCR; scene OCR remains on Google Vision.",
-            )
-        if not settings.bodhan_api_key:
-            raise HTTPException(
-                503,
-                "Bodhan IndicOCR is not configured. Add BODHAN_API_KEY to the backend environment.",
-            )
-
-    if file.content_type not in {
-        "application/pdf", "image/png", "image/jpeg", "image/webp"
-    }:
-        raise HTTPException(422, "Document OCR accepts PDF, PNG, JPEG or WEBP files.")
-    if not paid_ocr_consent:
-        raise HTTPException(
-            400,
-            "Confirm that the selected cloud OCR provider may process this file and consume its API credits.",
-        )
-
     data = await file.read(settings.max_upload_bytes + 1)
     suffix = inspect_file(filename, file.content_type, data)
-    if file.content_type == "application/pdf":
+    is_office_document = suffix in {".docx", ".pptx"}
+
+    if is_office_document:
+        if ocr_mode != "document":
+            raise HTTPException(422, "DOCX and PPTX uploads support document extraction only.")
+        # OOXML files are parsed locally; they do not consume cloud OCR credits.
+        ocr_provider = "native_document"
+    else:
+        if ocr_provider == "bodhan_indic_ocr":
+            ocr_provider = "bodhan"
+        if ocr_provider not in {"google_vision", "bodhan", "sarvam_vision"}:
+            raise HTTPException(422, "Choose Sarvam Vision, Google Vision or Bodhan IndicOCR.")
+
+        if ocr_provider == "sarvam_vision":
+            if source_language not in LANGUAGE_CODES:
+                raise HTTPException(422, "Sarvam Vision does not list this source language.")
+            if not settings.sarvam_ready:
+                raise HTTPException(503, "Sarvam Vision Document AI requires SARVAM_API_KEY on the backend.")
+            if ocr_mode != "document":
+                raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
+        elif ocr_provider == "google_vision":
+            if source_language not in GOOGLE_VISION_LANGUAGES:
+                raise HTTPException(
+                    422,
+                    "Google Cloud Vision does not list this language in its OCR language support table.",
+                )
+            if not settings.google_vision_ready:
+                raise HTTPException(
+                    503,
+                    "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
+                )
+        else:
+            if source_language not in BODHAN_OCR_LANGUAGES:
+                raise HTTPException(
+                    422,
+                    "Bodhan IndicOCR does not list this source language in its published OCR coverage.",
+                )
+            if ocr_mode != "document":
+                raise HTTPException(
+                    422,
+                    "Bodhan IndicOCR is a document OCR service. Choose Document OCR; scene OCR remains on Google Vision.",
+                )
+            if not settings.bodhan_api_key:
+                raise HTTPException(
+                    503,
+                    "Bodhan IndicOCR is not configured. Add BODHAN_API_KEY to the backend environment.",
+                )
+
+        if not paid_ocr_consent:
+            raise HTTPException(
+                400,
+                "Confirm that the selected cloud OCR provider may process this file and consume its API credits.",
+            )
+
+    if suffix == ".pdf":
         try:
             with fitz.open(stream=data, filetype="pdf") as pdf:
                 if pdf.page_count > 30:
                     raise HTTPException(
                         413,
-                        "Cloud document OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
+                        "PDF OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
                     )
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
+
     storage = get_storage()
     try:
         key = await storage.put(data, suffix)
@@ -219,7 +222,7 @@ async def retry_document_ocr(
         raise HTTPException(404, "Document not found.")
     if document.status != ProcessingStatus.failed:
         raise HTTPException(409, "Only a failed document can be retried.")
-    if not paid_ocr_consent:
+    if document.ocr_provider != "native_document" and not paid_ocr_consent:
         raise HTTPException(
             400,
             "Confirm that the selected cloud OCR provider may process this file and consume API credits.",
@@ -231,7 +234,7 @@ async def retry_document_ocr(
         raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
     if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
         raise HTTPException(503, "Bodhan IndicOCR is not configured.")
-    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan"}:
+    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan", "native_document"}:
         raise HTTPException(422, "This document uses an unsupported OCR provider.")
 
     job = await db.scalar(
