@@ -1,4 +1,4 @@
-# BharatVoice accuracy benchmark and test criteria
+# BharatVoice learning quality benchmark and test criteria
 
 This document defines how the team should decide whether an accuracy change is real. These are **acceptance targets**, not claimed measurements. No provider or model should be promoted based only on a demo or vendor benchmark.
 
@@ -6,7 +6,7 @@ This document defines how the team should decide whether an accuracy change is r
 
 Create a versioned, consented dataset with a stable document ID and source page/region IDs. Include:
 
-- Searchable PDFs and scanned PDFs at multiple resolutions.
+- Searchable PDFs and scanned lecture notes and PDFs at multiple resolutions.
 - Clean print, low contrast, skew, columns, tables, mixed scripts and noisy photographs.
 - English and each supported Indian language, reported separately.
 - Formula-heavy pages with fractions, roots, exponents, subscripts, Greek letters and operators.
@@ -41,7 +41,7 @@ Do not normalize away mathematical symbols, signs, brackets, superscripts, subsc
 These are minimum proposed gates for a candidate release. Establish a baseline first; report every language separately.
 
 1. **Structural invariants:** 100% of automated contract tests pass. Invalid page citations are removed; no citation may point to a page absent from the source; matrix row order and dimensions must survive parsing unchanged.
-2. **OCR regression:** no supported-language CER may regress by more than 2 absolute percentage points against the current provider baseline on the same held-out pages. Report CER/WER and sample counts per language.
+2. **learning-source OCR regression:** no supported-language CER may regress by more than 2 absolute percentage points against the current provider baseline on the same held-out pages. Report CER/WER and sample counts per language.
 3. **Math fidelity:** formula exact-match and matrix dimension/entry accuracy must improve over baseline on the targeted math set. No unresolved symbol may be silently replaced with a guessed value. Any release claim must include exact-match counts and denominators.
 4. **Citation quality:** target at least 98% citation precision on the reviewed Q&A set; every answer claim marked as source-grounded must be traceable to its cited page.
 5. **Retrieval:** report Recall@5, MRR@5 and NDCG@5 overall and per language. A new retriever must beat the BM25 baseline on the agreed held-out set without a material low-resource-language regression.
