@@ -80,7 +80,7 @@ flowchart TB
 | Learning retrieval | Page-aware BM25 chunking/ranking across selected documents | Implemented |
 | Claim verification | A second model pass checks each answer sentence against cited evidence | Implemented prototype |
 | Chrome live YouTube voice-over | Realtime speech recognition, translation, TTS and active-tab playback; YouTube host is identified in the popup | Experimental |
-| Timestamped video source model | Persistent transcript segments with time offsets | Not implemented |
+| Timestamped video source model | Persistent speech and visual transcript segments with audio offsets, approximate player-clock offsets and separate visual-consent state | Implemented prototype |
 
 The previous newspaper/editorial cache has been removed from the current model through an additive, reversible migration. Historical migrations remain unchanged so existing database upgrade paths are preserved.
 
@@ -164,9 +164,9 @@ The backend regression suite protects implementation contracts; it does not repl
 
 This register supersedes older milestone wording above where implementation has advanced. It distinguishes code presence from measured quality and deployed-provider verification.
 
-| Area | Verified status on `main` | Remaining work / release gate |
+| Area | Implementation in this branch | Remaining work / release gate |
 |---|---|---|
-| Mathematical OCR and equation presentation | Candidate formula/figure/table regions and optional Pix2Text + visual inspection exist. KaTeX rendering and candidate-specific read-aloud are implemented. Offline CER/WER, LaTeX, matrix and region metrics are now executable in `app/evaluation/document_quality.py`. | Run the scorer on held-out handwritten/printed math with human-reviewed formulas and boxes. Candidate status remains unverified; candidate agreement and rendering are not mathematical verification. |
+| Handwriting, math and document visuals | Candidate formula/figure/table regions, Pix2Text and visual inspection exist. A supplementary vision pass now targets explicit handwriting tags and low-confidence OCR regions; cached observations are available to summaries and document Q&A as unverified evidence. | Run handwritten CER/WER, formula, matrix, layout and region metrics on held-out human-reviewed pages. Candidate status remains unverified; VLM transcription is not a dedicated handwriting OCR guarantee. |
 | Equation workspace rendering | KaTeX rendering is implemented for inline/display expressions, with plain-text fallback for invalid or unsupported expressions and `trust=false`. | Add visual regression coverage for complex formulas, tables, mixed scripts and mobile overflow; verify accessibility and sanitization. |
 | Math-to-speech | A deterministic notation-aware verbalizer and formula read-aloud endpoint reuse the existing configured TTS providers. Common fractions, powers, roots, Greek symbols, operators, sums, integrals and matrices are handled. | Expand notation coverage and run language-specific technical pronunciation review; this is a supported subset, not complete LaTeX semantics. Provider credentials and actual voice output must be verified on the deployed host. |
 | Study summaries | Quick, detailed and exam-oriented structured extraction/synthesis exist. Formula/matrix fields and uncertainty handling are part of the extraction contract. Document and video summaries can return a bounded concept graph rendered as an SVG diagram. | Validate concept coverage, graph node/edge correctness, formula/number preservation, important omission and unsupported-claim rates on held-out STEM + multilingual material. No accuracy percentage is currently established. |
@@ -178,7 +178,7 @@ This register supersedes older milestone wording above where implementation has 
 
 ### Confirmed pull-request state
 
-- PR #34 (OCR reliability and transcript-backed video learning): merged.
+- Existing PRs #34 (OCR reliability and transcript-backed video learning) and the previously confirmed release PRs remain merged on main. The new multimodal-learning-quality branch is separate and has not yet been merged; its CI and browser validation are pending.
 - PR #33 (multimodal STEM document intelligence): merged.
 - PR #26 (accuracy-first foundation): merged.
 - PR #24 (structured study notes): merged.
