@@ -8,6 +8,7 @@ from app.services.education_summarizer import (
     _style_instructions,
     _map_prompt,
     extract_page_numbers,
+    normalize_concept_map,
     split_educational_text,
     summarize_educational_content,
 )
@@ -292,3 +293,30 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
     assert "visual_region_observations" in final_prompt
     assert "n x^{n-1}" in final_prompt
     assert "[Page 1]" in result
+
+
+def test_concept_map_validation_drops_invalid_edges_and_pages():
+    raw = json.dumps({
+        "nodes": [
+            {"id": "a", "label": "Input", "detail": "Source signal", "source_pages": [1, 9]},
+            {"id": "b", "label": "Output", "detail": "Produced result", "source_pages": [1]},
+            {"id": "bad id!", "label": "Ignored", "source_pages": [1]},
+        ],
+        "edges": [
+            {"from": "a", "to": "b", "label": "feeds"},
+            {"from": "a", "to": "missing", "label": "invalid"},
+            {"from": "b", "to": "b", "label": "self-loop"},
+        ],
+    })
+
+    result = normalize_concept_map(raw, {1})
+
+    assert result is not None
+    assert [node["id"] for node in result["nodes"]] == ["a", "b"]
+    assert result["nodes"][0]["source_pages"] == [1]
+    assert result["edges"] == [{"from": "a", "to": "b", "label": "feeds"}]
+
+
+@pytest.mark.parametrize("raw", ["not-json", "[]", '{"nodes": [], "edges": []}'])
+def test_concept_map_validation_rejects_unusable_graphs(raw):
+    assert normalize_concept_map(raw, {1}) is None
