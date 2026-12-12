@@ -181,14 +181,20 @@ async def get_video_session(
                 "audio_end_s": segment.audio_end_s,
                 "audio_start": _timestamp(segment.audio_start_s),
                 "audio_end": _timestamp(segment.audio_end_s),
+                "video_start_s": segment.video_start_s,
+                "video_end_s": segment.video_end_s,
+                "video_start": _timestamp(segment.video_start_s),
+                "video_end": _timestamp(segment.video_end_s),
+                "video_time_mapping": segment.video_time_mapping,
             }
             for segment in segments
         ],
         "limit": limit,
         "offset": offset,
         "timestamp_note": (
-            "Times are relative to the captured audio session. They are not guaranteed "
-            "to match the video's exact media clock because live voice-over is segment-based."
+            "Captured-audio offsets are always retained. Video times, when present, are "
+            "sampled estimates from the active player clock; seek boundaries and browser timing "
+            "can leave some segments unmapped. They are not frame-accurate guarantees."
         ),
     }
 
@@ -278,8 +284,8 @@ async def summarize_video_session(
         "characters_processed": len(source_text),
         "reference_timestamps": timestamp_map,
         "timestamp_note": (
-            "References use captured-audio offsets. They are useful transcript anchors, "
-            "not frame-accurate video seek positions."
+            "Video times are sampled player-clock estimates when available. Otherwise the "
+            "reference falls back to captured-audio offsets; neither is a frame-accurate seek guarantee."
         ),
     }
 
@@ -519,6 +525,11 @@ async def chat_with_video_session(
             "audio_end_s": segment.audio_end_s if segment else None,
             "audio_start": _timestamp(segment.audio_start_s) if segment else None,
             "audio_end": _timestamp(segment.audio_end_s) if segment else None,
+            "video_start_s": segment.video_start_s if segment else None,
+            "video_end_s": segment.video_end_s if segment else None,
+            "video_start": _timestamp(segment.video_start_s) if segment else None,
+            "video_end": _timestamp(segment.video_end_s) if segment else None,
+            "video_time_mapping": segment.video_time_mapping if segment else None,
             "excerpt": item.text[:650],
             "rank": item.reference_id,
             "chunk_id": item.chunk_id,
@@ -537,8 +548,8 @@ async def chat_with_video_session(
         "response_language": normalized_language,
         "model": settings.sarvam_conversation_model,
         "timestamp_note": (
-            "Citations use captured-audio offsets. They are transcript anchors, "
-            "not frame-accurate video seek positions."
+            "Video times are sampled player-clock estimates when available; otherwise citations "
+            "use captured-audio offsets. Mappings may be absent around seeks and are not frame-accurate guarantees."
         ),
     }
 
