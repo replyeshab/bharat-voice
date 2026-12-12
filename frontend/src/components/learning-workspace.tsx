@@ -36,6 +36,9 @@ type SummaryResult = {
   response_language: string;
   document_name: string;
   characters_processed: number;
+  visual_regions_analyzed?: number;
+  visual_regions_needing_review?: number;
+  visual_analysis_warning?: string | null;
 };
 
 type DocumentDetail = {
@@ -583,6 +586,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
                   <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
                 </div>
+                {Boolean(summary.visual_regions_analyzed || summary.visual_analysis_warning) && <div className="alert alert-info mt-4" role="status">{summary.visual_regions_analyzed ? `${summary.visual_regions_analyzed} visual regions inspected · ${summary.visual_regions_needing_review ?? summary.visual_regions_analyzed} flagged for human review. Mathematical transcriptions are candidates, not verified equations.` : summary.visual_analysis_warning || "Visual inspection was not available for this document."}</div>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
                 <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
               </article>
