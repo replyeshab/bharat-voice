@@ -73,7 +73,10 @@ def _short_language(code: str | None) -> str | None:
 def _audio_time(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
     if not math.isfinite(number) or number < 0 or number > 24 * 60 * 60:
         return None
     return number
@@ -313,6 +316,16 @@ async def live_translation(websocket: WebSocket):
                     text = str(event.get("text") or "").strip()
                     if not text:
                         continue
+                    if sequence_index >= MAX_TRANSCRIPT_SEGMENTS:
+                        await send_event({
+                            "type": "translation.warning",
+                            "message": "This live session reached its transcript segment limit. Stop and start a new session to continue saving notes.",
+                        })
+                        try:
+                            await provider.send(json.dumps({"event": "end"}))
+                        except Exception:
+                            pass
+                        return "segment_limit"
                     language = _short_language(event.get("language"))
                     start_s = _audio_time(event.get("start_s"))
                     end_s = _audio_time(event.get("end_s"))
@@ -405,6 +418,12 @@ async def live_translation(websocket: WebSocket):
                     })
                 except WebSocketDisconnect:
                     return
+                except Exception:
+                    await send_event({
+                        "type": "translation.error",
+                        "segment_id": str(item["segment_id"]),
+                        "message": "This segment could not be translated. Its original transcript was saved.",
+                    })
 
         audio_task = asyncio.create_task(send_audio_to_provider())
         provider_task = asyncio.create_task(read_provider_events())
@@ -431,6 +450,9 @@ async def live_translation(websocket: WebSocket):
             elif provider_reason == "fatal":
                 session_status = "failed"
                 session_error = "The speech-recognition provider ended the session after a fatal error."
+            elif provider_reason == "segment_limit":
+                session_status = "interrupted"
+                session_error = f"The session reached the {MAX_TRANSCRIPT_SEGMENTS}-segment safety limit."
             else:
                 session_status = "interrupted"
                 session_error = "The live connection ended before the provider confirmed a complete transcript."
