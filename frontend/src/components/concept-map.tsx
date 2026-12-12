@@ -61,7 +61,9 @@ function shorten(value: string, max: number) {
 
 export function ConceptMapView({ map }: { map: ConceptMapData }) {
   const nodes = map.nodes.slice(0, 8);
-  const byId = new Map(nodes.map((node, index) => [node.id, { node, index }]));
+  const byId = new Map<string, { node: ConceptMapNode; index: number }>(
+    nodes.map((node, index) => [node.id, { node, index }]),
+  );
   const edges = map.edges.filter((edge) => byId.has(edge.from) && byId.has(edge.to)).slice(0, 12);
   if (nodes.length < 2) return null;
 
@@ -117,8 +119,8 @@ export function ConceptMapView({ map }: { map: ConceptMapData }) {
             if (!from || !to || !edge.label) return null;
             const fromPos = nodePosition(from.index);
             const toPos = nodePosition(to.index);
-            const cx = fromPos.x + CARD_WIDTH / 2 + (toPos.x - fromPos.x) / 2 + CARD_WIDTH / 2;
-            const cy = fromPos.y + CARD_HEIGHT / 2 + (toPos.y - fromPos.y) / 2;
+            const cx = (fromPos.x + CARD_WIDTH / 2 + toPos.x + CARD_WIDTH / 2) / 2;
+            const cy = (fromPos.y + CARD_HEIGHT / 2 + toPos.y + CARD_HEIGHT / 2) / 2;
             return (
               <text
                 key={`label-${edge.from}-${edge.to}-${index}`}
@@ -165,7 +167,7 @@ export function ConceptMapView({ map }: { map: ConceptMapData }) {
                   {shorten(node.label, 34)}
                 </text>
                 <text x={position.x + 20} y={position.y + 65} fontSize="12" fill="#5d5056">
-                  {shorten(node.detail, 64)}
+                  {shorten(node.detail, 48)}
                 </text>
                 <text x={position.x + 20} y={position.y + 96} fontSize="10" fill="#a03c55">
                   {shorten(pageText, 40)}
