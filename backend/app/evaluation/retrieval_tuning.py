@@ -217,11 +217,31 @@ def evaluate_retrieval_parameters(
     }
 
 
+def select_dataset_split(
+    cases: list[dict[str, Any]],
+    split: str = "all",
+) -> list[dict[str, Any]]:
+    if split not in {"train", "dev", "test", "all"}:
+        raise ValueError("split must be train, dev, test or all")
+    labelled = any("split" in case for case in cases)
+    if split == "all":
+        if labelled:
+            return [case for case in cases if case.get("split") in {"train", "dev", "test"}]
+        return cases
+    if not labelled:
+        raise ValueError("Dataset rows do not define a split; add train/dev/test labels or use --split all")
+    selected = [case for case in cases if case.get("split") == split]
+    if not selected:
+        raise ValueError(f"Dataset contains no rows for split '{split}'")
+    return selected
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate BharatVoice retrieval ranking parameters.")
     parser.add_argument("--dataset", required=True, help="Human-labelled retrieval JSONL dataset")
     parser.add_argument("--output", default="retrieval-parameter-report.json", help="Output JSON report")
     parser.add_argument("--k", type=int, default=5, help="Ranking cutoff")
+    parser.add_argument("--split", choices=("train", "dev", "test", "all"), default="all")
     parser.add_argument(
         "--include-optional-model-paths",
         action="store_true",
@@ -229,7 +249,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    cases = load_jsonl_dataset(args.dataset)
+    cases = select_dataset_split(load_jsonl_dataset(args.dataset), args.split)
     report = evaluate_retrieval_parameters(
         cases,
         k=args.k,
