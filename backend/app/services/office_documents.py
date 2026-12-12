@@ -249,8 +249,81 @@ def _relationship_target(target: str) -> str:
     return resolved
 
 
+def _resolve_related_part(source_part: str, target: str) -> str:
+    raw = target.replace("\\\\", "/")
+    if raw.startswith("/"):
+        parts: list[str] = []
+    else:
+        parts = list(PurePosixPath(source_part).parent.parts)
+    for part in PurePosixPath(raw.lstrip("/")).parts:
+        if part in {"", "."}:
+            continue
+        if part == "..":
+            if not parts:
+                raise OfficeDocumentError("Presentation relationship escapes the package root.")
+            parts.pop()
+        else:
+            parts.append(part)
+    resolved = "/".join(parts)
+    if not resolved.startswith("ppt/") or ".." in PurePosixPath(resolved).parts:
+        raise OfficeDocumentError("Presentation relationship resolves outside the package.")
+    return resolved
+
+
+def _related_slide_content(archive: ZipFile, slide_path: str) -> list[str]:
+    """Extract chart values, SmartArt text and speaker notes related to one slide."""
+    slide_name = PurePosixPath(slide_path).name
+    rels_path = f"ppt/slides/_rels/{slide_name}.rels"
+    try:
+        relationships = _xml_root(archive, rels_path)
+    except OfficeDocumentError:
+        return []
+    output: list[str] = []
+    for relation in relationships.findall("rel:Relationship", _NS):
+        if relation.attrib.get("TargetMode") == "External":
+            continue
+        relation_type = relation.attrib.get("Type", "")
+        target = relation.attrib.get("Target", "")
+        if not target:
+            continue
+        part_path = _resolve_related_part(slide_path, target)
+        if not part_path.startswith("ppt/charts/") and not part_path.startswith("ppt/diagrams/") and not part_path.startswith("ppt/notesSlides/"):
+            continue
+        try:
+            root = _xml_root(archive, part_path)
+        except OfficeDocumentError:
+            continue
+        kind = relation_type.rsplit("/", 1)[-1].lower()
+        values: list[str] = []
+        if kind == "notesslide":
+            # Notes placeholders of type slide-image/header/footer are not lesson text.
+            for shape in root.findall(".//p:sp", _NS):
+                placeholder = shape.find(".//p:ph", _NS)
+                placeholder_type = placeholder.attrib.get("type", "") if placeholder is not None else ""
+                if placeholder_type in {"sldImg", "sldNum", "dt", "hdr", "ftr"}:
+                    continue
+                words = [
+                    _clean_text(node.text or "")
+                    for node in shape.findall(".//a:t", _NS)
+                    if _clean_text(node.text or "")
+                ]
+                if words:
+                    values.append(" ".join(words))
+        else:
+            for node in root.iter():
+                local = node.tag.rsplit("}", 1)[-1]
+                if local in {"t", "v"} and node.text and _clean_text(node.text):
+                    values.append(_clean_text(node.text))
+        if values:
+            label = "Speaker notes" if kind == "notesslide" else (
+                "Chart data" if kind == "chart" else "SmartArt text"
+            )
+            output.append(f"[{label}: {' | '.join(values)}]")
+    return output
+
+
 def extract_pptx_text(data: bytes) -> str:
-    """Extract slide text in presentation order, preserving one source page per slide."""
+    """Extract slide text, accessible descriptions, chart/SmartArt data and notes."""
     validate_office_container(data, ".pptx")
     with ZipFile(BytesIO(data)) as archive:
         presentation = _xml_root(archive, "ppt/presentation.xml")
@@ -280,6 +353,16 @@ def extract_pptx_text(data: bytes) -> str:
                 ]
                 if texts:
                     shape_texts.append(" ".join(texts))
+                properties = shape.find(".//p:cNvPr", _NS)
+                if properties is not None:
+                    description = properties.attrib.get("descr") or properties.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+                for node in shape.findall(".//p:pic/p:nvPicPr/p:cNvPr", _NS):
+                    description = node.attrib.get("descr") or node.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+
             # Graphic frames include slide tables; keep each row readable.
             for graphic in root.findall(".//p:graphicFrame", _NS):
                 for row in graphic.findall(".//a:tr", _NS):
@@ -293,6 +376,7 @@ def extract_pptx_text(data: bytes) -> str:
                         cells.append(cell_text)
                     if any(cells):
                         shape_texts.append(" | ".join(cells))
+            shape_texts.extend(_related_slide_content(archive, slide_path))
             if shape_texts:
                 pages.append(f"--- Page {slide_number} ---\n" + "\n".join(shape_texts))
             else:
