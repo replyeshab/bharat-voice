@@ -5,13 +5,14 @@ import "./visual-refresh.css";
 import "./video-background-fix.css";
 import "./premium-pink.css";
 import "./product-experience.css";
+import "./unified-design-system.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
-  title: { default: "Bharat Voice — News, in your language", template: "%s · Bharat Voice" },
-  description: "A more accessible way to scan, understand and listen to regional news across India's languages.",
-  applicationName: "Bharat Voice",
+  title: { default: "BharatVoice — Learn in your language", template: "%s · BharatVoice" },
+  description: "A multilingual student workspace for notes, PDFs, study summaries, grounded explanations and video lessons.",
+  applicationName: "BharatVoice",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
