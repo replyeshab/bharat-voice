@@ -101,6 +101,8 @@ class SarvamDocumentAIClient:
 
     @staticmethod
     def _pdf_batches(content: bytes) -> list[tuple[bytes, int]]:
+        if not content:
+            raise SarvamDocumentAIError("The PDF is empty.")
         try:
             with fitz.open(stream=content, filetype="pdf") as source:
                 if not source.page_count:
