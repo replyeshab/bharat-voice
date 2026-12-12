@@ -276,7 +276,7 @@ async function startCapture({ streamId, backendUrl, token, targetLanguage, sourc
           sendAudioFrame(pendingFrames.shift());
         }
         if (visualConsent && tabVideoElement && frameTimer === null) {
-          frameTimer = window.setInterval(() => void captureVisualFrame(), 15000);
+          frameTimer = window.setInterval(() => void captureVisualFrame(), 30000);
         }
         report(message.message || "Live translation is active.", "active");
       } else if (message.type === "transcript.partial") {
