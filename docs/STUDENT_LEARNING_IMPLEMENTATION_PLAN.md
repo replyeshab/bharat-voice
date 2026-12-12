@@ -95,4 +95,4 @@ For each milestone:
 5. Record real quality results separately from unit-test results.
 6. Keep experimental features explicitly labelled until their quality and reliability gates pass.
 
-See [Architecture and current status](ARCHITECTURE_AND_STATUS.md), [learning accuracy benchmark](ACCURACY_BENCHMARK.md) and [browser live-translation architecture](BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
+See [Architecture and current status](ARCHITECTURE_AND_STATUS.md), [learning accuracy benchmark](ACCURACY_BENCHMARK.md), [browser live-translation architecture](BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md) and [production-readiness runbook](PRODUCTION_READINESS.md).
