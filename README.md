@@ -53,7 +53,7 @@ flowchart TD
 - **Next.js:** the student dashboard, upload intake, Study Workspace, material history, language settings and extension-token management.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback.
 
-See [Architecture and current implementation status](docs/ARCHITECTURE_AND_STATUS.md) and [Browser live-translation architecture](docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
+See [Architecture and current implementation status](docs/ARCHITECTURE_AND_STATUS.md), [Student learning implementation plan](docs/STUDENT_LEARNING_IMPLEMENTATION_PLAN.md) and [Browser live-translation architecture](docs/BROWSER_LIVE_TRANSLATION_ARCHITECTURE.md).
 
 ## Repository structure
 
