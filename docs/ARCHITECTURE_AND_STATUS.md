@@ -96,34 +96,35 @@ For Sarvam Vision documents, the application stores structured page blocks, read
 
 The Learning Studio supports three educational summary styles: quick, detailed and exam-oriented. Learning Q&A accepts up to five selected documents and optional page ranges. It uses a two-pass BM25 lexical retriever, generates an answer from retrieved evidence, and checks claim support in a second model call.
 
-The current retriever is **BM25 lexical search**, not dense retrieval, hybrid search, cross-encoder reranking or multimodal RAG. The claim-verification pass is a model-assisted check, not a formal proof of truth. Summary and answer quality still require held-out, human-reviewed evaluation.
+The current default retriever is **BM25 lexical search**; optional dense retrieval and reranking remain disabled until benchmarked. A new cached visual-evidence path supplements document OCR with selected figure, table, formula, handwriting and low-confidence-region observations. Those observations are included as explicitly unverified, page-addressable evidence in document Q&A, so the assistant can answer some diagram/handwriting questions instead of relying only on OCR text. Visual interpretations are not ground truth. Document and video summaries can now return a validated concept graph rendered as a connected SVG diagram. The claim-verification pass is model-assisted, not a formal proof of truth. All summary, visual and answer quality still require held-out human-reviewed evaluation.
 
 ### Video workflows
 
 **Uploaded-video dubbing:** a provider job processes a user-uploaded video asynchronously. The application tracks status and exposes the dubbed MP4 and subtitle export when supplied by the provider.
 
-**Chrome live YouTube voice-over:** the learner opens a YouTube lecture and starts capture from the extension popup. The popup recognizes YouTube hostnames for clearer guidance, while audio capture uses Chrome's generic active-tab capture API. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, persists each finalized source transcript segment with its translated text and audio-relative offsets, then synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted. A video upload is not required. Raw tab audio and video are not stored.
+**Chrome live video voice-over and optional frame analysis:** the learner starts capture from the extension popup. The offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend for realtime speech recognition, translation and target-language TTS. The extension plays translated speech while the original tab speech is muted. With a separate, unchecked visual-processing consent, the extension also requests the tab's video track and sends up to 60 reduced JPEG samples at roughly 30-second intervals. The backend validates and rate-limits frames, runs the configured vision model, and saves only bounded text observations and approximate player times as visual transcript segments; sampled image bytes are not persisted. Video capture may be unavailable on restricted/DRM players and falls back to audio-only translation.
 
-The live extension remains segment-based: translation and TTS can lag behind the video and are not scheduled against its playback clock. The extension samples the visible HTML video element's currentTime, playback rate, pause state and seek epoch. The backend maps finalized speech-recognition audio offsets to sampled player-clock estimates, persists optional video start/end offsets and the mapping method, and exposes them in transcript, summary and Q&A citations. It refuses interpolation across seeks and leaves timestamps absent when samples are too sparse or ambiguous. These are approximate player-clock references, not frame-accurate timestamps or guaranteed seek links. Automatic pause/seek, synchronized voice scheduling and long-term drift correction are still not implemented. YouTube hostname detection is not a compatibility guarantee; DRM-protected, restricted and site-specific playback modes still need real-browser testing. With explicit transcript-storage consent, finalized transcript segments and translated text are persisted to the student's private Video Learning library. Raw tab audio/video are not persisted.
+The live extension remains segment-based: translation and TTS can lag behind the video and are not scheduled against its playback clock. The extension samples the visible HTML video element's currentTime, playback rate, pause state and seek epoch; sampled player-clock estimates are persisted with speech transcript segments when interpolation is safe. If the learner separately consents to visual analysis, periodic frame observations are stored as text-only visual segments with approximate video times. The session records whether visual consent was granted. These observations may describe slide text, formulas, diagrams and visible handwriting, but remain model-generated and unverified. The current cap is 60 frames per session. Raw tab audio, video and sampled image bytes are not persisted. Frame-accurate subtitles, automatic pause/seek, synchronized voice scheduling and long-term drift correction are not implemented. YouTube hostname detection is not a compatibility guarantee; actual Chrome, DRM and site-specific behavior still need testing.
 
 ## Target shared learning model
 
-PDFs and videos feed the same study-summary and learning-assistant patterns. Video transcript segments are currently retrieved with the BM25 lexical baseline and include audio-relative provenance.
+PDFs and videos feed the same study-summary and learning-assistant patterns. Document evidence can include cached visual-region observations alongside OCR text; video sessions can include sampled-frame observations alongside speech transcript segments. Both remain explicitly qualified and source-addressable. The default retriever remains BM25 until optional dense/reranker paths are evaluated.
 
 ~~~mermaid
 flowchart TD
-    A[PDF / image / notes] --> B[Document extraction]
-    C[Video tab / uploaded lecture] --> D[Speech transcript with timestamps]
-    B --> E[Learning source]
-    D --> E
-    E --> F[Evidence units]
-    F --> G[Summary service]
-    F --> H[BM25 + dense retrieval]
-    H --> I[Grounded conceptual Q&A]
-    G --> J[Revision notes]
-    I --> K[Explanation with citations]
-    D --> L[Video time citations]
-    L --> I
+    A[PDF / image / handwritten notes] --> B[OCR + layout extraction]
+    B --> C[Selected visual crops and handwriting candidates]
+    D[Video tab] --> E[Speech transcript]
+    D --> F[Separately consented sampled frames]
+    C --> G[Unverified visual evidence]
+    E --> H[Transcript evidence]
+    F --> G
+    G --> I[Shared learning evidence]
+    H --> I
+    I --> J[Summary and concept-map generation]
+    I --> K[BM25 grounded Q&A]
+    J --> L[Study notes + SVG concept map]
+    K --> M[Answers with text/visual source citations]
 ~~~
 
 A future evidence unit should carry at least:
@@ -142,12 +143,12 @@ This is a target data contract, not a current database model.
 |---|---|---|---|
 | P0 | Student-first information architecture | Implemented | One Study Workspace; legacy route redirects; remove editorial-only modules and labels |
 | P0 | Document summaries and Q&A | Prototype exists | Ground-truth summary tests, citation precision, answer support and per-language evaluation |
-| P1 | OCR structure and mathematical fidelity | Partial | Formula exact match, matrix entry accuracy, table/layout/region preservation |
+| P1 | OCR structure and mathematical fidelity | Partial | Formula exact match, matrix entry accuracy, handwriting CER/WER and table/layout/region preservation |
 | P1 | Better document retrieval | BM25 baseline | Dense + lexical fusion, reranking, Recall@5/MRR/NDCG evaluation |
 | P1 | Video transcripts as learning sources | Implemented prototype with optional sampled player-clock provenance | Validate transcript accuracy, timestamp error, browser/site compatibility, cross-session search and long-session behavior |
 | P1 | Chrome voice-over latency | Experimental segment pipeline with best-effort media-clock provenance | Validate pause/seek/rate changes in real Chrome; add reconnect/recovery, synchronized TTS scheduling and drift control |
 | P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
-| P2 | Diagram and figure understanding | Implemented prototype | Improve region recall, source-region viewing, description faithfulness and held-out visual evaluation |
+| P2 | Diagram and figure understanding | Partial prototype | Improve region recall, source-region viewing, graph layout and description faithfulness; measure labels, relationship accuracy and unsupported details |
 | P2 | Rich document formats | Not implemented | PPTX/DOCX parsing and shared evidence units |
 
 There is no honest single completion percentage for the whole platform. Features have different maturity levels, and source code is not deployment verification.
@@ -159,7 +160,7 @@ Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and propo
 The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
 
 
-## Release gap register (verified against `main`, 13 December 2026)
+## Release gap register (branch changes pending CI and external validation, 13 December 2026)
 
 This register supersedes older milestone wording above where implementation has advanced. It distinguishes code presence from measured quality and deployed-provider verification.
 
@@ -168,9 +169,9 @@ This register supersedes older milestone wording above where implementation has 
 | Mathematical OCR and equation presentation | Candidate formula/figure/table regions and optional Pix2Text + visual inspection exist. KaTeX rendering and candidate-specific read-aloud are implemented. Offline CER/WER, LaTeX, matrix and region metrics are now executable in `app/evaluation/document_quality.py`. | Run the scorer on held-out handwritten/printed math with human-reviewed formulas and boxes. Candidate status remains unverified; candidate agreement and rendering are not mathematical verification. |
 | Equation workspace rendering | KaTeX rendering is implemented for inline/display expressions, with plain-text fallback for invalid or unsupported expressions and `trust=false`. | Add visual regression coverage for complex formulas, tables, mixed scripts and mobile overflow; verify accessibility and sanitization. |
 | Math-to-speech | A deterministic notation-aware verbalizer and formula read-aloud endpoint reuse the existing configured TTS providers. Common fractions, powers, roots, Greek symbols, operators, sums, integrals and matrices are handled. | Expand notation coverage and run language-specific technical pronunciation review; this is a supported subset, not complete LaTeX semantics. Provider credentials and actual voice output must be verified on the deployed host. |
-| Study summaries | Quick, detailed and exam-oriented structured extraction/synthesis exist. Formula/matrix fields and uncertainty handling are part of the extraction contract. | Add section-level output anchors and a held-out human-reviewed STEM + multilingual dataset. Measure concept coverage, formula/number preservation, important omission and unsupported-claim rates. No accuracy percentage is currently established. |
+| Study summaries | Quick, detailed and exam-oriented structured extraction/synthesis exist. Formula/matrix fields and uncertainty handling are part of the extraction contract. Document and video summaries can return a bounded concept graph rendered as an SVG diagram. | Validate concept coverage, graph node/edge correctness, formula/number preservation, important omission and unsupported-claim rates on held-out STEM + multilingual material. No accuracy percentage is currently established. |
 | Retrieval | Ranked BM25 baseline plus optional multilingual dense retrieval, reciprocal-rank fusion and cross-encoder reranking are implemented. The sweep runner now supports per-language results and explicit train/dev/test splits. | Run on human-labelled chunks; select on train/dev and report on source-disjoint test. Optional model paths remain disabled until evaluated on provisioned hardware. No retrieval gain is claimed until measured. |
-| Video learning | Uploaded-video dubbing and transcript-backed learning exist. Live Chrome transcript segments can carry optional seek-epoch-aware player-clock estimates into transcript, summary and Q&A provenance. An offline timing scorer and real-Chrome test protocol are now included. | Run on a real Chrome profile across pause/seek/rate/source-replacement scenarios and report coverage/error. Estimates are not frame-accurate; synchronized speech scheduling, drift correction, click-to-seek and cross-session search remain open. |
+| Video learning | Uploaded-video dubbing and transcript-backed learning exist. The extension branch adds separately consented, capped frame sampling; text-only visual observations can join speech transcript segments in summary and Q&A. | Validate tab video capture on real Chrome/sites, sample coverage, visual OCR/diagram accuracy and Q&A citation quality. Player-clock values are approximate; synchronized speech scheduling, drift correction, click-to-seek and cross-session search remain open. |
 | External search | Not implemented/verified. | Add trusted-source search with source allowlists, date/source metadata, citations, clear separation from user-uploaded evidence and prompt-injection isolation. |
 | DOCX/PPTX | Local OOXML extraction now covers paragraphs/tables/slides, common Word OMML formula candidates, accessible image descriptions and related PPTX chart/SmartArt text and speaker notes where present. A human-reference CER/WER scorer is included. | Validate on real-world documents. DOCX flow pagination is not exact; image OCR, OLE equations, diagram relationships and complex layout are not guaranteed. |
 | Production operation | API readiness endpoint remains available; a production preflight CLI now checks static configuration, PostgreSQL, migration head, Redis, ARQ heartbeat and optional S3 round-trip. | Run the CLI with real production configuration; separately verify bucket privacy, backups, lifecycle, DNS/TLS, provider quotas, retention/deletion and alerting. This cannot be inferred from GitHub. |
