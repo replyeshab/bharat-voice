@@ -507,6 +507,34 @@ async def education_summary(
         "visual_regions_sent_to_vision": int(layout_status.get("regions_sent_to_vision") or 0),
         "local_layout_enabled": bool(layout_status.get("local_layout_enabled", settings.math_ocr_enabled)),
         "formula_candidates": formula_candidates,
+        "visual_observations": [
+            {
+                "page": item.get("page"),
+                "region_id": item.get("region_id"),
+                "detected_kind": item.get("detected_kind"),
+                "detection_source": item.get("detection_source"),
+                "structural_description": (
+                    item.get("observation", {}).get("structural_description")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "labels": (
+                    item.get("observation", {}).get("labels")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "relationships": (
+                    item.get("observation", {}).get("relationships")
+                    if isinstance(item.get("observation"), dict) else None
+                ),
+                "uncertainties": (
+                    item.get("observation", {}).get("uncertainties")
+                    if isinstance(item.get("observation"), dict) else []
+                ),
+                "review_status": "unverified",
+            }
+            for item in visual_notes
+            if item.get("status") == "model_interpretation_unverified"
+            and item.get("detected_kind") in {"figure", "table"}
+        ],
         "visual_analysis_warning": visual_analysis_warning,
     }
 
