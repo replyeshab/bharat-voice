@@ -141,6 +141,32 @@ type VideoSummaryResult = {
   timestamp_note: string;
 };
 
+type VideoChatSource = {
+  reference_id: number;
+  segment_id: string | null;
+  audio_start_s: number | null;
+  audio_end_s: number | null;
+  audio_start: string | null;
+  audio_end: string | null;
+  excerpt: string;
+};
+
+type VideoChatResult = {
+  answer: string;
+  sources: VideoChatSource[];
+  grounded: boolean;
+  claims_verified: boolean;
+  response_language: string;
+  model: string;
+  timestamp_note?: string;
+};
+
+type VideoChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  sources?: VideoChatSource[];
+};
+
 const dubbingLanguages = [
   { code: "en", label: "English" },
   { code: "as", label: "Assamese" },
@@ -309,6 +335,9 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [videoSessionLoading, setVideoSessionLoading] = useState(false);
   const [videoSummary, setVideoSummary] = useState<VideoSummaryResult | null>(null);
   const [videoSummaryBusy, setVideoSummaryBusy] = useState<SummaryStyle | null>(null);
+  const [videoQuestion, setVideoQuestion] = useState("");
+  const [videoChatMessages, setVideoChatMessages] = useState<VideoChatMessage[]>([]);
+  const [videoChatBusy, setVideoChatBusy] = useState(false);
   const [responseLanguage, setResponseLanguage] = useState("bn");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -580,6 +609,33 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     }
   }
 
+  async function askVideoQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const prompt = videoQuestion.trim();
+    if (!prompt || !selectedVideoSessionId || videoChatBusy) return;
+    setVideoChatBusy(true);
+    setError("");
+    try {
+      const result = await api<VideoChatResult>("/video-sessions/" + selectedVideoSessionId + "/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          question: prompt,
+          response_language: responseLanguage,
+        }),
+      });
+      setVideoChatMessages((current) => [
+        ...current,
+        { role: "user", content: prompt },
+        { role: "assistant", content: result.answer, sources: result.sources },
+      ]);
+      setVideoQuestion("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not answer from this video transcript.");
+    } finally {
+      setVideoChatBusy(false);
+    }
+  }
+
   async function deleteVideoTranscript(sessionId: string) {
     if (!window.confirm("Delete this saved video transcript and its generated transcript data?")) return;
     try {
@@ -589,6 +645,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       setSelectedVideoSessionId(remaining[0]?.id ?? null);
       setSelectedVideoSession(null);
       setVideoSummary(null);
+      setVideoChatMessages([]);
+      setVideoQuestion("");
       setNotice("Video transcript deleted.");
       setError("");
     } catch (caught) {
@@ -991,7 +1049,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               {videoSessionsLoading && <p className="mt-4 text-sm text-slate-500">Loading saved transcripts…</p>}
               {!videoSessionsLoading && videoSessions.length === 0 && <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600">No live transcripts saved yet. Start a YouTube voice-over from the Chrome extension; its finalized transcript segments will appear here.</div>}
               {videoSessions.length > 0 && <div className="mt-4 space-y-2">
-                {videoSessions.map((item) => <button key={item.id} type="button" onClick={() => { setSelectedVideoSessionId(item.id); setVideoSummary(null); }} className={`w-full rounded-xl border p-3 text-left transition ${selectedVideoSessionId === item.id ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+                {videoSessions.map((item) => <button key={item.id} type="button" onClick={() => { setSelectedVideoSessionId(item.id); setVideoSummary(null); setVideoChatMessages([]); setVideoQuestion(""); }} className={`w-full rounded-xl border p-3 text-left transition ${selectedVideoSessionId === item.id ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
                   <div className="flex items-center justify-between gap-2"><strong className="truncate text-sm text-slate-900">{item.source_title}</strong><span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase text-slate-600">{item.status}</span></div>
                   <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over</p>
                 </button>)}
@@ -1022,6 +1080,21 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     {segment.translated_text && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-rose-800">{segment.translated_text}</p>}
                   </article>)}
                 </div>
+                <section className="mt-5 border-t border-slate-100 pt-4">
+                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers are checked against saved transcript segments and include captured-audio time references.</p></div>
+                  {videoChatMessages.length > 0 && <div className="mt-3 max-h-[360px] space-y-3 overflow-y-auto">
+                    {videoChatMessages.map((message, index) => <article key={index} className={message.role === "user" ? "ml-6 rounded-xl bg-slate-100 p-3" : "mr-2 rounded-xl border border-slate-200 bg-white p-3"}>
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "YOU" : "BHARATVOICE"}</p>
+                      <p className="whitespace-pre-wrap text-sm leading-6 text-slate-800">{message.content}</p>
+                      {message.sources && message.sources.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{message.sources.map((source) => <span key={source.reference_id} className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] font-medium text-rose-800">[S{source.reference_id}] {source.audio_start ?? "Time unavailable"}{source.audio_end ? `–${source.audio_end}` : ""}</span>)}</div>}
+                    </article>)}
+                  </div>}
+                  <form onSubmit={(event) => void askVideoQuestion(event)} className="mt-3 space-y-2">
+                    <textarea value={videoQuestion} onChange={(event) => setVideoQuestion(event.target.value)} rows={3} maxLength={1600} placeholder="Ask about a concept, formula or explanation from the lesson…" className="w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-800 placeholder:text-slate-400" />
+                    <button type="submit" disabled={!videoQuestion.trim() || videoChatBusy || !selectedVideoSession.segment_count} className="w-full rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{videoChatBusy ? "Checking transcript evidence…" : "Ask from this transcript"}</button>
+                  </form>
+                  {videoChatMessages.some((message) => message.role === "assistant") && <p className="mt-2 text-[10px] leading-5 text-slate-500">Model-assisted claim verification is not a formal proof. Review important claims against the transcript and original video.</p>}
+                </section>
                 <p className="mt-3 text-[11px] leading-5 text-amber-700">{selectedVideoSession.timestamp_note}</p>
               </div>}
             </section>
