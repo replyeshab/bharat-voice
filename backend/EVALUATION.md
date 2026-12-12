@@ -50,3 +50,8 @@ support labels. Rates include only cases with an actual boolean review label.
 
 OCR character accuracy, translation quality, and speech quality are separate tasks and
 are not measured by this RAG harness.
+
+
+## More quality evaluators
+
+See [the quality evaluation runbook](../docs/QUALITY_EVALUATION_RUNBOOK.md) for retrieval parameter sweeps, OCR/math/layout, Office extraction and video-clock evaluation commands. Each needs real source material and human-reviewed references before reporting quality results.
