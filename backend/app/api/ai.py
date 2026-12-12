@@ -426,9 +426,9 @@ async def education_summary(
                 document.content_type,
                 structured_ocr if isinstance(structured_ocr, dict) else None,
             )
-        except (StorageError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        except Exception as exc:
             # A visual inspection failure must not discard the text summary.
-            visual_analysis_warning = str(exc)[:240]
+            visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
     if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
         raise HTTPException(
             413,
