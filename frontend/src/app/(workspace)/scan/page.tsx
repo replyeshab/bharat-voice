@@ -95,7 +95,7 @@ export default function ScanPage() {
     if (!paidOcrConsent) { setError("Authorize the selected cloud OCR provider before uploading. API credits or billing may apply."); return; }
     setBusy(true); setError("");
     const form = new FormData(); form.append("file", file); form.append("source_language", language); form.append("paid_ocr_consent", String(paidOcrConsent)); form.append("ocr_mode", ocrMode); form.append("ocr_provider", ocrProvider);
-    try { const result = await api<DocumentRecord>("/documents", { method: "POST", headers: uploadKey ? { "Idempotency-Key": uploadKey } : undefined, body: form }); if (result.status === "failed") { setError((ocrProvider==="sarvam_vision"?"Sarvam Vision":ocrProvider==="bodhan_indic_ocr"?"Bodhan IndicOCR":"Google Vision")+" could not read this file: " + (result.error_message || "Try a sharper scan or select the correct source language.")); return; } router.push(`/learn?document=${result.id}`); }
+    try { const result = await api<DocumentRecord>("/documents", { method: "POST", headers: uploadKey ? { "Idempotency-Key": uploadKey } : undefined, body: form }); if (result.status === "failed") { router.push(`/learn?document=${result.id}`); return; } router.push(`/learn?document=${result.id}`); }
     catch (e) { setError(e instanceof Error ? e.message : "Upload failed. Please try again."); }
     finally { setBusy(false); }
   }
