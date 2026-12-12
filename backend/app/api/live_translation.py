@@ -159,6 +159,7 @@ async def _create_transcript_session(
     user_id: UUID,
     target_language: str,
     source_title: str | None,
+    visual_consent: bool = False,
 ) -> UUID:
     async with SessionLocal() as db:
         row = VideoTranscriptSession(
@@ -168,6 +169,7 @@ async def _create_transcript_session(
             target_language=target_language,
             status="active",
             consent_version=TRANSCRIPT_CONSENT_VERSION,
+            visual_consent=visual_consent,
         )
         db.add(row)
         await db.commit()
@@ -328,6 +330,7 @@ async def live_translation(websocket: WebSocket):
             user_id,
             target_language,
             source_title,
+            visual_consent=visual_consent,
         )
 
         speaker_client = SarvamClient()
