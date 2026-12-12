@@ -6,6 +6,7 @@ from app.services.education_summarizer import (
     _parse_map_record,
     _remove_invalid_page_citations,
     _style_instructions,
+    _map_prompt,
     extract_page_numbers,
     split_educational_text,
     summarize_educational_content,
@@ -152,3 +153,83 @@ async def test_summarizer_rejects_empty_and_oversized_material():
         await summarize_educational_content(
             "x" * 72_001, style="quick", response_language="en", client=NeverCalledClient()
         )
+
+
+
+def test_map_prompt_preserves_source_language_and_requests_contextual_math_records():
+    prompt = _map_prompt(
+        "--- Page 3 ---\\nEigenvalues satisfy Av = λv.\\nA = [[1, 2], [3, 4]]",
+        1,
+        1,
+        "Bengali",
+    )
+
+    assert "NOT a translation stage" in prompt
+    assert "preserve source-language wording" in prompt
+    assert "topic_context" in prompt
+    assert "entries_as_rows" in prompt
+    assert "row/column order" in prompt
+    assert "Bengali" in prompt
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "topic_outline",
+        "concepts",
+        "definitions",
+        "formulas",
+        "matrices",
+        "processes",
+        "worked_examples",
+        "tables",
+        "uncertainties",
+    ],
+)
+@pytest.mark.parametrize("malformed_value", [None, "not-a-list", {}, 17])
+def test_map_record_normalizes_malformed_categories(category, malformed_value):
+    raw = json.dumps({category: malformed_value})
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nA source passage.")
+
+    assert result[category] == []
+    assert result["segment_pages"] == [1]
+
+
+def test_map_record_preserves_matrix_row_order_and_filters_page_provenance():
+    raw = json.dumps(
+        {
+            "formulas": [
+                {
+                    "name": "Eigenvalue relation",
+                    "exact_expression": "Av = λv",
+                    "topic_context": "Eigenvalues",
+                    "source_pages": [2, 88],
+                }
+            ],
+            "matrices": [
+                {
+                    "name": "A",
+                    "dimensions": "2x2",
+                    "entries_as_rows": [["1", "2"], ["3", "4"]],
+                    "topic_context": "Worked example",
+                    "source_pages": [2],
+                }
+            ],
+        }
+    )
+
+    result = _parse_map_record(raw, 1, "--- Page 2 ---\\nEigenvalue example")
+
+    assert result["formulas"][0]["source_pages"] == [2]
+    assert result["matrices"][0]["entries_as_rows"] == [["1", "2"], ["3", "4"]]
+    assert result["matrices"][0]["source_pages"] == [2]
+    assert result["segment_pages"] == [2]
+
+
+@pytest.mark.parametrize("raw", ["not-json", "[]", "null", "17"])
+def test_map_record_handles_invalid_or_non_object_model_responses(raw):
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nSource text")
+
+    assert result["matrices"] == []
+    assert result["formulas"] == []
+    assert result["segment_pages"] == [1]
