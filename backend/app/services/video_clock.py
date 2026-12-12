@@ -93,11 +93,12 @@ def _map_audio_point(samples: Sequence[Mapping], audio_time: float) -> tuple[flo
             break
 
     if before and after:
+        # A seek creates a hard boundary. Do not "rescue" a point inside that
+        # gap with a nearby sample from either side of the discontinuity.
+        if before["timeline_epoch"] != after["timeline_epoch"]:
+            return None
         gap = after["audio_offset_s"] - before["audio_offset_s"]
-        if (
-            before["timeline_epoch"] == after["timeline_epoch"]
-            and 0 < gap <= MAX_SAMPLE_GAP_SECONDS
-        ):
+        if 0 < gap <= MAX_SAMPLE_GAP_SECONDS:
             ratio = (audio_time - before["audio_offset_s"]) / gap
             video_time = before["video_time_s"] + (
                 after["video_time_s"] - before["video_time_s"]
