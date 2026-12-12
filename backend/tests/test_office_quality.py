@@ -29,8 +29,9 @@ def test_office_quality_scores_against_human_reference(tmp_path):
         root=tmp_path,
     )
     assert report["document_count"] == 1
-    assert report["by_format"]["docx"]["mean_cer"] > 0
-    assert report["by_format"]["docx"]["mean_wer"] > 0
+    assert report["by_format"]["docx"]["mean_cer"] == 0.0
+    assert report["by_format"]["docx"]["mean_wer"] == 0.0
+    assert report["by_format"]["docx"]["mean_page_or_slide_markers"] == 1.0
 
 
 def test_office_quality_rejects_path_outside_dataset_root(tmp_path):
