@@ -82,3 +82,18 @@ Every reported quality result must include dataset version, held-out sample coun
 - No real-world OCR, summary, translation or video-Q&A benchmark has yet been measured.
 
 **Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
+
+
+## 7. Verified implementation status (13 December 2026)
+
+Use this section as the release gate, not an aspirational feature list.
+
+- **Implemented in code:** async OCR queue/worker, provider dispatch, persisted video transcript sessions and segments, transcript summaries and grounded transcript Q&A, BM25 retrieval, structured quick/detailed/exam study summaries, optional Pix2Text candidate extraction.
+- **Partial / experimental:** mathematical OCR candidates and visual inspection; uploaded-video dubbing; Chrome live voice-over; summary and claim-verification model passes. These require held-out quality tests and/or real-host provider validation.
+- **Not implemented or not verified:** KaTeX equation rendering in the study workspace, formula-to-speech, dense/hybrid retrieval and cross-encoder reranking, measured ground-truth OCR/summary/retrieval scores, media-clock synchronization/drift correction, external web search, and PPTX/DOCX ingestion.
+
+Do not call candidate LaTeX exact, verified mathematics. Do not call audio-relative offsets video timestamps. Do not publish quality percentages until the benchmark record contains dataset version, held-out counts, model/provider version, run date and denominators.
+
+### Pull requests
+
+PRs #34, #33, #26, #24 and #5 are confirmed merged. PR #4 is an unrelated Vercel Analytics revert and remains open; it is not a blocker for the AI capability work and should be handled separately.
