@@ -161,5 +161,5 @@ def test_retrieval_split_selection_prevents_accidental_train_test_mixing():
     assert [row["query"] for row in select_dataset_split(cases, "train")] == ["train"]
     assert [row["query"] for row in select_dataset_split(cases, "test")] == ["test"]
     assert len(select_dataset_split(cases, "all")) == 3
-    with pytest.raises(ValueError, match="no rows"):
+    with pytest.raises(ValueError, match="split must"):
         select_dataset_split(cases, "other")
