@@ -1,2 +1,5 @@
-import { NewsChatWorkspace } from "@/components/news-chat-workspace";
-export default function QAPage() { return <NewsChatWorkspace mode="qa" />; }
+import { redirect } from "next/navigation";
+
+export default function QAPage() {
+  redirect("/learn");
+}
