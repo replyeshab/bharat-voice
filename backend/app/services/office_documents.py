@@ -363,6 +363,15 @@ def extract_pptx_text(data: bytes) -> str:
                     if description:
                         shape_texts.append(f"[Image description: {_clean_text(description)}]")
 
+            # Picture alt text is often the only text accompanying a slide image.
+            for picture in root.findall(".//p:pic", _NS):
+                properties = picture.find(".//p:cNvPr", _NS)
+                if properties is not None:
+                    description = properties.attrib.get("descr") or properties.attrib.get("title")
+                    if description:
+                        shape_texts.append(f"[Image description: {_clean_text(description)}]")
+                    else:
+                        shape_texts.append("[Slide image; visual content not extracted]")
             # Graphic frames include slide tables; keep each row readable.
             for graphic in root.findall(".//p:graphicFrame", _NS):
                 for row in graphic.findall(".//a:tr", _NS):
