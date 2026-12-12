@@ -215,7 +215,7 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
         status=ProcessingStatus.completed,
         original_filename="bangla-class-notes.pdf",
         source_language="bn",
-        ocr_text="কলকাতায় নতুন জল প্রকল্পের অনুমোদন দিয়েছে পুরসভা। প্রকল্পটি ৪২টি এলাকায় জল সরবরাহ করবে।",
+        ocr_text="জলচক্রে সূর্যের তাপে নদী, হ্রদ ও সমুদ্রের জল বাষ্পীভূত হয়। জলীয় বাষ্প উপরে উঠে ঠান্ডা হয়ে ঘনীভূত হয়.",
     )
 
     class FakeDatabase:
@@ -227,13 +227,13 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
 
     async def fake_translate(self, text, source_language, target_language):
         captured["translation"] = (text, source_language, target_language)
-        return "কলকাতা জল প্রকল্প"
+        return "জলচক্রে বাষ্পীভবনের কারণ কী?"
 
     async def fake_chat(self, messages, **kwargs):
         if kwargs.get("response_format"):
             return _verified_claims(1)
         captured["chat"] = messages[-1]["content"]
-        return "The lecture notes explain the water-cycle process [S1]."
+        return "The lecture notes explain that solar heat causes evaporation [S1]."
 
     monkeypatch.setattr(SarvamClient, "translate", fake_translate)
     monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
@@ -241,16 +241,16 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
     result = await ai.learning_chat(
         LearningChatRequest(
             document_id=document_id,
-            question="What did the city approve?",
+            question="What causes evaporation in the water cycle?",
             response_language="en",
         ),
         SimpleNamespace(id=user_id),
         FakeDatabase(),
     )
 
-    assert captured["translation"] == ("What did the city approve?", "en", "bn")
+    assert captured["translation"] == ("What causes evaporation in the water cycle?", "en", "bn")
     assert result.sources
-    assert "approved a new water project" in result.answer
+    assert "solar heat causes evaporation" in result.answer
 
 
 @pytest.mark.asyncio
