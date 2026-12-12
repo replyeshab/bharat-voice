@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -78,6 +78,22 @@ async def list_video_sessions(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    stale_before = datetime.now(timezone.utc) - timedelta(hours=12)
+    await db.execute(
+        update(VideoTranscriptSession)
+        .where(
+            VideoTranscriptSession.user_id == user.id,
+            VideoTranscriptSession.status == "active",
+            VideoTranscriptSession.started_at < stale_before,
+        )
+        .values(
+            status="interrupted",
+            ended_at=datetime.now(timezone.utc),
+            error_message="The live session expired after its connection was lost.",
+        )
+    )
+    await db.commit()
+
     counts = (
         select(
             VideoTranscriptSegment.session_id.label("session_id"),
@@ -363,10 +379,15 @@ async def chat_with_video_session(
         f"{evidence_block}\n\n"
         "Answer only from these transcript passages. Cite important factual statements."
     )
+    history = [
+        {"role": turn.role, "content": turn.content}
+        for turn in payload.history[-6:]
+    ]
     try:
         answer = await SarvamClient().chat_completion(
             [
                 {"role": "system", "content": system_prompt},
+                *history,
                 {"role": "user", "content": answer_prompt},
             ],
             model=settings.sarvam_conversation_model,
