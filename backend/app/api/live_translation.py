@@ -168,7 +168,9 @@ async def _create_transcript_session(
             source_language="auto",
             target_language=target_language,
             status="active",
-            consent_version=TRANSCRIPT_CONSENT_VERSION,
+            consent_version=(
+                "live-audio-visual-v1" if visual_consent else TRANSCRIPT_CONSENT_VERSION
+            ),
             visual_consent=visual_consent,
         )
         db.add(row)
