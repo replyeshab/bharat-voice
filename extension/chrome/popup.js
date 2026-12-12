@@ -121,9 +121,7 @@ startButton.addEventListener("click", async () => {
     await chrome.storage.session.set({ liveActive: true });
     stopButton.disabled = false;
     setStatus(
-      visualConsentInput?.checked
-        ? "Live voice-over and sampled visual analysis are active. Frames are analysed periodically; you can close this popup."
-        : "Live voice-over is active. Keep the video playing; translated speech will play as segments arrive. You can close this popup.",
+      "Live voice-over is connecting. The server will report whether optional visual-frame capture is available.",
       "active",
     );
   } catch (error) {
