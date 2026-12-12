@@ -72,7 +72,7 @@ flowchart TB
 
 | Component | Responsibility | Status |
 |---|---|---|
-| `Document` | User-owned PDF/image metadata, OCR text, source language, processing state and page content | Implemented |
+| `Document` | User-owned PDF/image metadata, OCR provider, extracted text, optional structured page layout, source language and processing state | Implemented |
 | `Job` | Queued document processing and retries | Implemented |
 | `Translation` | Saved source/target text linked to a document where applicable | Implemented |
 | `VideoDubbingProject` | Uploaded source video, provider job, dubbed output and optional subtitle object keys | Implemented |
@@ -88,9 +88,9 @@ The previous newspaper/editorial cache has been removed from the current model t
 
 ### Document pipeline
 
-PDF/image uploads are processed by the existing OCR service and worker. The educational summarizer receives extracted text and uses structure-preserving instructions for concepts, formulas, matrices, examples and source-page context.
+PDF/image uploads are stored privately and queued through Redis/ARQ; the upload request no longer waits for a paid OCR provider call. The worker dispatches the saved provider selection to Google Vision, Bodhan or Sarvam Vision Document AI. The readiness endpoint reports database, Redis and ARQ worker heartbeat separately. A failed OCR job can be explicitly retried after fresh cost consent.
 
-The application does **not yet** persist a complete visual document model with bounding boxes, original figure crops, table-cell geometry or equation-image regions. Plain extracted text is insufficient for robust diagram or visually complex equation understanding.
+For Sarvam Vision documents, the application stores structured page blocks, reading order, bounding boxes and confidence in addition to OCR text. The optional Pix2Text route detects formula/figure/table candidates, and selected crops are inspected by GLM-5.3 Flash. Candidate formulas and descriptions remain unverified and require human review. The application still does not have exact formula verification, table-cell extraction guarantees or measured diagram accuracy; local Pix2Text remains opt-in.
 
 ### Summary and learning assistant
 
@@ -102,7 +102,7 @@ The current retriever is **BM25 lexical search**, not dense retrieval, hybrid se
 
 **Uploaded-video dubbing:** a provider job processes a user-uploaded video asynchronously. The application tracks status and exposes the dubbed MP4 and subtitle export when supplied by the provider.
 
-**Chrome live YouTube voice-over:** the learner opens a YouTube lecture and starts capture from the extension popup. The popup recognizes YouTube hostnames for clearer guidance, while audio capture uses Chrome's generic active-tab capture API. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, translates finalized segments and synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted. A video upload is not required.
+**Chrome live YouTube voice-over:** the learner opens a YouTube lecture and starts capture from the extension popup. The popup recognizes YouTube hostnames for clearer guidance, while audio capture uses Chrome's generic active-tab capture API. A Chrome offscreen document captures tab audio, converts it to mono 16 kHz PCM frames and streams them to the backend. The backend relays realtime speech recognition, persists each finalized source transcript segment with its translated text and audio-relative offsets, then synthesizes target-language audio. The extension plays translated audio while the captured original tab speech is muted. A video upload is not required. Raw tab audio and video are not stored.
 
 The live extension is segment-based. Translation and TTS can lag behind the video. It does not yet schedule translated speech against the actual video media clock, preserve a synchronized speaker timeline, automatically pause/seek the media element or correct long-term audio/video drift. YouTube hostname detection is not a compatibility guarantee; DRM-protected, restricted and site-specific playback modes still need real-browser testing. The extension does not persist a timestamped transcript to the student's library.
 
@@ -144,8 +144,8 @@ This is a target data contract, not a current database model.
 | P0 | Document summaries and Q&A | Prototype exists | Ground-truth summary tests, citation precision, answer support and per-language evaluation |
 | P1 | OCR structure and mathematical fidelity | Partial | Formula exact match, matrix entry accuracy, table/layout/region preservation |
 | P1 | Better document retrieval | BM25 baseline | Dense + lexical fusion, reranking, Recall@5/MRR/NDCG evaluation |
-| P1 | Video transcripts as learning sources | Not implemented | Timestamped transcript persistence, summaries, Q&A and searchable notes |
-| P1 | Chrome voice-over latency | Experimental segment pipeline | Incremental TTS, queue tuning, media-clock scheduling and drift control |
+| P1 | Video transcripts as learning sources | Implemented prototype | Validate transcript accuracy, media-clock alignment, cross-session search and long-session behavior |
+| P1 | Chrome voice-over latency | Experimental segment pipeline | Incremental TTS, reconnect/recovery, media-clock scheduling and drift control |
 | P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
 | P2 | Diagram and figure understanding | Not implemented | Region-aware extraction, crop storage and visual evidence evaluation |
 | P2 | Rich document formats | Not implemented | PPTX/DOCX parsing and shared evidence units |
@@ -161,7 +161,7 @@ The backend regression suite protects implementation contracts; it does not repl
 ## Operational dependencies
 
 - Document upload requires PostgreSQL, private storage and a configured OCR provider.
-- OCR jobs require a reachable Redis instance and a running ARQ worker.
+- OCR jobs require a reachable Redis instance and a running ARQ worker. `/ready` now returns 503 when the worker heartbeat is absent; `/health` remains the process liveness endpoint.
 - Educational summaries, learning Q&A and translation require configured provider credentials.
 - Uploaded-video dubbing requires the configured dubbing provider, a running ARQ worker and working storage for source/output files.
 - Chrome live translation requires extension setup, an authenticated short-lived token, an enabled provider realtime speech path and a compatible browser tab.
