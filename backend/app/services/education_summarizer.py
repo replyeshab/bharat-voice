@@ -215,6 +215,10 @@ def _final_prompt(notes: str, style: str, language: str, valid_pages: list[int])
         "in the requested language.\n\n"
         "Grounding and notation rules: use only the supplied structured notes; do not add "
         "outside facts, invented definitions, formulas, examples, exam predictions or citations. "
+        "The visual_region_observations section contains image-model interpretations, not ground truth. "
+        "Never present an unverified visual transcription as an exact source formula. Preserve the "
+        "original OCR text and any LaTeX candidate separately, and explicitly flag disagreement, "
+        "unreadable symbols or missing labels for human review. Do not silently repair notation. "
         "Preserve operators, signs, superscripts, subscripts, variables, units and formula "
         "conditions. Never silently simplify an expression. When notes identify unclear OCR or "
         "missing source information, flag it explicitly. Keep a source page citation beside "
@@ -242,6 +246,7 @@ async def summarize_educational_content(
     style: str,
     response_language: str,
     client: SarvamClient | None = None,
+    visual_notes: list[dict[str, Any]] | None = None,
 ) -> str:
     """Map every source chunk into structured notes, then synthesize the requested study format."""
     if style not in SUMMARY_STYLES:
@@ -287,6 +292,7 @@ async def summarize_educational_content(
         {
             "source_pages": valid_pages,
             "segments": extracted_records,
+            "visual_region_observations": visual_notes or [],
         },
         ensure_ascii=False,
         separators=(",", ":"),
