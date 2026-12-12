@@ -250,7 +250,7 @@ def _relationship_target(target: str) -> str:
 
 
 def _resolve_related_part(source_part: str, target: str) -> str:
-    raw = target.replace("\\\\", "/")
+    raw = target.replace("\\", "/")
     if raw.startswith("/"):
         parts: list[str] = []
     else:
