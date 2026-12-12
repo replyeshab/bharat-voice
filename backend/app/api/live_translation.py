@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
+import io
 import json
 import math
 from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -12,6 +14,7 @@ import jwt
 import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
+from PIL import Image
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -37,6 +40,9 @@ MAX_AUDIO_FRAME_BYTES = 16_000
 MAX_TRANSCRIPT_SEGMENTS = 4000
 MAX_TRANSCRIPT_CHARACTERS = 1_500_000
 MAX_MEDIA_CLOCK_SAMPLES = 2400
+MAX_VIDEO_FRAME_BASE64_CHARS = 350_000
+MAX_VIDEO_FRAME_COUNT = 60
+VIDEO_FRAME_SEQUENCE_BASE = 100_000
 TRANSCRIPT_CONSENT_VERSION = "live-audio-v1"
 
 
@@ -83,6 +89,70 @@ def _audio_time(value: object) -> float | None:
     if not math.isfinite(number) or number < 0 or number > 24 * 60 * 60:
         return None
     return number
+
+
+def _normalize_video_frame(raw: bytes) -> bytes:
+    """Validate and downscale one user-consented video frame before vision processing."""
+    if not raw or len(raw) > 260_000:
+        raise ValueError("The sampled video frame is empty or exceeds the size limit.")
+    try:
+        with Image.open(io.BytesIO(raw)) as opened:
+            image = opened.convert("RGB")
+            image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format="JPEG", quality=78, optimize=True)
+            image.close()
+            normalized = output.getvalue()
+            if not normalized or len(normalized) > 400_000:
+                raise ValueError("The normalized video frame exceeds the processing limit.")
+            return normalized
+    except (OSError, ValueError) as exc:
+        raise ValueError("The sampled video frame is not a valid image.") from exc
+
+
+def _format_video_time(seconds: float) -> str:
+    value = max(0, int(seconds))
+    hours, remainder = divmod(value, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def _visual_frame_text(raw: str, video_time_s: float) -> str:
+    """Build a bounded, clearly qualified text record from a vision-model JSON response."""
+    try:
+        observation = json.loads(raw)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("The vision model returned malformed frame analysis.") from exc
+    if not isinstance(observation, dict):
+        raise ValueError("The vision model returned an invalid frame analysis.")
+    parts = [
+        "[VISUAL FRAME OBSERVATION — MODEL-GENERATED AND UNVERIFIED]",
+        f"Video time estimate: {_format_video_time(video_time_s)}",
+    ]
+    for key, label in (
+        ("frame_summary", "What is visible"),
+        ("visible_text", "Visible text transcription candidate"),
+        ("equations", "Equation candidates"),
+        ("diagram_description", "Diagram or slide structure"),
+        ("labels", "Labels"),
+        ("relationships", "Relationships"),
+        ("uncertainties", "Uncertainties"),
+    ):
+        value = observation.get(key)
+        if isinstance(value, str):
+            rendered = value.strip()
+        elif isinstance(value, list):
+            rendered = "; ".join(str(item).strip() for item in value if str(item).strip())
+        elif isinstance(value, dict):
+            rendered = json.dumps(value, ensure_ascii=False)
+        else:
+            rendered = ""
+        if rendered:
+            parts.append(f"{label}: {rendered[:1800]}")
+    if len(parts) <= 2:
+        raise ValueError("The vision model could not identify useful learning content in this frame.")
+    parts.append("Review the original video frame before relying on handwriting, equations or labels.")
+    return "\\n".join(parts)[:9000]
 
 
 async def _create_transcript_session(
