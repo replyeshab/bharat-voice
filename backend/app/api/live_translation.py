@@ -28,6 +28,7 @@ from app.services.sarvam import (
     SarvamNotConfigured,
     SarvamProviderError,
 )
+from app.services.video_clock import map_audio_range_to_video_time, normalize_media_clock_sample
 
 router = APIRouter(prefix="/ai", tags=["live translation"])
 
@@ -35,6 +36,7 @@ TARGET_LANGUAGES = {"en", "bn", "hi", "ta", "te", "mr", "gu", "kn", "ml", "or", 
 MAX_AUDIO_FRAME_BYTES = 16_000
 MAX_TRANSCRIPT_SEGMENTS = 4000
 MAX_TRANSCRIPT_CHARACTERS = 1_500_000
+MAX_MEDIA_CLOCK_SAMPLES = 2400
 TRANSCRIPT_CONSENT_VERSION = "live-audio-v1"
 
 
@@ -113,6 +115,9 @@ async def _save_transcript_segment(
     source_text: str,
     audio_start_s: float | None,
     audio_end_s: float | None,
+    video_start_s: float | None = None,
+    video_end_s: float | None = None,
+    video_time_mapping: str | None = None,
 ) -> UUID:
     async with SessionLocal() as db:
         row = VideoTranscriptSegment(
@@ -124,6 +129,9 @@ async def _save_transcript_segment(
             source_text=source_text[:12000],
             audio_start_s=audio_start_s,
             audio_end_s=audio_end_s if audio_end_s is None or audio_start_s is None or audio_end_s >= audio_start_s else None,
+            video_start_s=video_start_s,
+            video_end_s=video_end_s if video_end_s is None or video_start_s is None or video_end_s >= video_start_s else None,
+            video_time_mapping=video_time_mapping if video_start_s is not None and video_end_s is not None else None,
         )
         db.add(row)
         await db.commit()
@@ -220,6 +228,7 @@ async def live_translation(websocket: WebSocket):
     session_status = "interrupted"
     session_error: str | None = None
     translation_queue: asyncio.Queue[dict | None] = asyncio.Queue(maxsize=12)
+    media_clock_samples: list[dict] = []
 
     try:
         config = await asyncio.wait_for(websocket.receive_json(), timeout=10)
@@ -261,7 +270,7 @@ async def live_translation(websocket: WebSocket):
             "type": "ready",
             "target_language": target_language,
             "transcript_session_id": str(transcript_session_id),
-            "message": "Live translation is connected. Finalized transcript segments are saved to your Video Learning library.",
+            "message": "Live translation is connected. Transcript audio offsets are saved; sampled video-time estimates appear when the player clock is available.",
         })
 
         async def send_audio_to_provider() -> str:
@@ -293,6 +302,13 @@ async def live_translation(websocket: WebSocket):
                     try:
                         control = json.loads(raw_text)
                     except json.JSONDecodeError:
+                        continue
+                    if control.get("type") == "media_clock":
+                        sample = normalize_media_clock_sample(control)
+                        if sample is not None:
+                            media_clock_samples.append(sample)
+                            if len(media_clock_samples) > MAX_MEDIA_CLOCK_SAMPLES:
+                                del media_clock_samples[: len(media_clock_samples) - MAX_MEDIA_CLOCK_SAMPLES]
                         continue
                     if control.get("type") == "stop":
                         await provider.send(json.dumps({"event": "end"}))
@@ -334,6 +350,14 @@ async def live_translation(websocket: WebSocket):
                     language = _short_language(event.get("language"))
                     start_s = _audio_time(event.get("start_s"))
                     end_s = _audio_time(event.get("end_s"))
+                    mapped_video_range = map_audio_range_to_video_time(
+                        media_clock_samples,
+                        start_s,
+                        end_s,
+                    )
+                    video_start_s = mapped_video_range[0] if mapped_video_range else None
+                    video_end_s = mapped_video_range[1] if mapped_video_range else None
+                    video_time_mapping = mapped_video_range[2] if mapped_video_range else None
                     segment_id = await _save_transcript_segment(
                         session_id=transcript_session_id,
                         user_id=user_id,
@@ -343,6 +367,9 @@ async def live_translation(websocket: WebSocket):
                         source_text=text,
                         audio_start_s=start_s,
                         audio_end_s=end_s,
+                        video_start_s=video_start_s,
+                        video_end_s=video_end_s,
+                        video_time_mapping=video_time_mapping,
                     )
                     sequence_index += 1
                     transcript_characters += len(text)
@@ -362,6 +389,9 @@ async def live_translation(websocket: WebSocket):
                             "source_language": language,
                             "start_s": start_s,
                             "end_s": end_s,
+                            "video_start_s": video_start_s,
+                            "video_end_s": video_end_s,
+                            "video_time_mapping": video_time_mapping,
                         })
                     except asyncio.QueueFull:
                         await send_event({
@@ -414,6 +444,9 @@ async def live_translation(websocket: WebSocket):
                         "target_language": target_language,
                         "start_s": item.get("start_s"),
                         "end_s": item.get("end_s"),
+                        "video_start_s": item.get("video_start_s"),
+                        "video_end_s": item.get("video_end_s"),
+                        "video_time_mapping": item.get("video_time_mapping"),
                         "audio_wav": base64.b64encode(audio).decode("ascii"),
                     })
                 except (SarvamNotConfigured, SarvamProviderError) as exc:
