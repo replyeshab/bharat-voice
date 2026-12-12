@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { api, ApiError, type DocumentRecord } from "@/lib/api";
 
 type ChatSource = {
@@ -207,9 +206,8 @@ function renderStudyNotes(markdown: string): ReactNode[] {
   return rendered;
 }
 
-export function LearningWorkspace() {
-  const searchParams = useSearchParams();
-  const requestedDocumentId = searchParams.get("document");
+export function LearningWorkspace({ initialDocumentId }: { initialDocumentId?: string }) {
+  const requestedDocumentId = initialDocumentId ?? null;
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
