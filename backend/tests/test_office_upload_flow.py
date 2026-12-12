@@ -154,5 +154,5 @@ async def test_docx_upload_uses_local_parser_without_paid_ocr_consent(monkeypatc
 
     assert result.status == "queued"
     assert result.ocr_provider == "native_document"
-    assert queued["document_id"] == result.id
+    assert str(queued["document_id"]) == result.id
     assert queued["user_id"] == user.id
