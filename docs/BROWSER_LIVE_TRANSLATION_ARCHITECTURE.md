@@ -85,8 +85,8 @@ The backend forwards PCM frames to the Saaras v4 realtime WebSocket with automat
 
 - No exact audio/video synchronization or offset correction yet; the YouTube workflow remains segment-based and may trail playback.
 - One finalized utterance is translated and synthesized at a time, so latency is dependent on VAD, translation and TTS request time.
-- The live transcript is only shown temporarily in the extension popup; it is not persisted or exported as a study note.
-- No timestamp-linked study notes, video summaries, transcript search or timestamp-grounded Q&A yet.
+- Finalized transcript segments, translations and provider audio offsets are persisted in the user's private Video Learning library when the user accepts the explicit transcript-storage consent. Raw tab audio and video are not persisted.
+- Video summaries and transcript-grounded Q&A are available from saved sessions with captured-audio offset citations. Transcript search across sessions and frame-accurate video seeking remain unimplemented.
 - Site-specific media restrictions and DRM compatibility need real-browser testing.
 - A WebSocket TTS implementation is a potential latency improvement where supported by the provider.
 - The extension requires an explicit start action and a short-lived token copied from BharatVoice Settings; a seamless account hand-off is not implemented.
@@ -94,4 +94,4 @@ The backend forwards PCM frames to the Saaras v4 realtime WebSocket with automat
 
 ## Planned connection to the Study Workspace
 
-The next video-learning milestone is to persist each finalized source transcript segment with a source-video/session ID, start and end timestamps, source language and provider metadata. The translated segment should remain linked to its source segment rather than replacing it. Those source transcript segments can then be passed into the same summary and grounded Q&A services used for PDF notes. Answers should cite a meaningful timestamp and provide a seek action. This transcript store and integration are planned; they are not part of the current live WebSocket flow.
+The next video-learning milestone is to persist each finalized source transcript segment with a source-video/session ID, start and end timestamps, source language and provider metadata. The translated segment should remain linked to its source segment rather than replacing it. Those source transcript segments are passed into the same summary service and a transcript-grounded Q&A endpoint. Answers include captured-audio offsets. A direct seek action remains pending because offsets are not yet synchronized to the video's media clock.
