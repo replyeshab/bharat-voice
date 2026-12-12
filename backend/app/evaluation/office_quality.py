@@ -35,7 +35,10 @@ def evaluate_office_documents(rows: list[dict[str, Any]], *, root: str | Path = 
             "\n\n[DOCX note: page numbers are flow-layout dependent and are not exact page citations.]",
             "",
         )
-        extracted = re.sub(r"--- Page \\d+ ---\\s*", "", extracted)
+        extracted = "\\n".join(
+            line for line in extracted.splitlines()
+            if not line.strip().startswith("--- Page ")
+        )
         kind = Path(filename).suffix.lower()[1:]
         groups[kind].append({
             "cer": character_error_rate(reference, extracted),
