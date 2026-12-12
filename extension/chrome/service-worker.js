@@ -71,6 +71,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         targetLanguage: message.targetLanguage,
         sourceTitle: message.sourceTitle,
         audioConsent: message.audioConsent === true,
+        visualConsent: message.visualConsent === true,
       });
       sendResponse(result || { ok: true });
     })().catch((error) => sendResponse({
