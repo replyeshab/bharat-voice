@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { api, ApiError, type DocumentRecord } from "@/lib/api";
 
 type ChatSource = {
@@ -207,6 +208,8 @@ function renderStudyNotes(markdown: string): ReactNode[] {
 }
 
 export function LearningWorkspace() {
+  const searchParams = useSearchParams();
+  const requestedDocumentId = searchParams.get("document");
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -261,6 +264,14 @@ export function LearningWorkspace() {
   useEffect(() => {
     void loadDocuments();
   }, [loadDocuments]);
+
+  useEffect(() => {
+    if (loading || !requestedDocumentId || !documents.some((document) => document.id === requestedDocumentId && document.status === "completed")) return;
+    setSelectedIds([requestedDocumentId]);
+    setSummary(null);
+    setTranslatedDocument(null);
+    setMessages([]);
+  }, [documents, loading, requestedDocumentId]);
 
   useEffect(() => {
     if (videoTargetLanguage !== videoSourceLanguage) return;
@@ -507,7 +518,7 @@ export function LearningWorkspace() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">BharatVoice Live · Video dubbing</p>
             <h2 className="mt-1 text-xl font-semibold text-slate-900">Translate an educational video</h2>
-            <p className="mt-1 max-w-3xl text-sm text-slate-600">Upload a lecture video and receive a dubbed MP4 with the original visuals and translated speech. Processing runs in the background.</p>
+            <p className="mt-1 max-w-3xl text-sm text-slate-600">Upload a lecture video and receive a dubbed MP4 with the original visuals and translated speech. For YouTube and supported coaching websites, connect the Chrome extension in <a className="font-semibold text-indigo-700 underline underline-offset-2" href="/settings">Settings</a> to hear translated speech while the tab plays.</p>
           </div>
           <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Paid provider processing</span>
         </div>
@@ -767,7 +778,7 @@ export function LearningWorkspace() {
       </div>
 
       <p className="text-xs leading-5 text-slate-500">
-        Prototype limitation: this learning workflow currently uses OCR-extracted documents. Video transcription, translated dubbing, and live playback translation are planned extensions. AI summaries and explanations can contain errors; compare technical notation and important facts with the source.
+        PDF and image notes use the document OCR pipeline. Uploaded-video dubbing and Chrome tab voice-over are available as separate video workflows; the live extension currently translates speech in segments and does not yet save a timestamped transcript into this study library. Video summaries, timestamp-grounded Q&A and transcript search are the next integration milestone. Always verify important technical notation and facts against the source.
       </p>
     </div>
   );
