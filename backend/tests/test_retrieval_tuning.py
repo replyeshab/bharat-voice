@@ -67,7 +67,7 @@ def test_cross_encoder_reranks_the_fused_candidate_list(monkeypatch):
     monkeypatch.setattr(
         learning_retrieval,
         "_reranker_scores",
-        lambda question, texts, model_name: [0.05, 0.98],
+        lambda question, texts, model_name: [0.98 if text.startswith("An iterative method") else 0.05 for text in texts],
     )
     parameters = RetrievalParameters(
         reranker_enabled=True,
