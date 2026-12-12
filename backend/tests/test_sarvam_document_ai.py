@@ -60,6 +60,7 @@ async def test_parse_document_preserves_page_offsets_and_reading_order():
         pdf = fitz.open(stream=content, filetype="pdf")
         page_count = pdf.page_count
         pdf.close()
+        page_offset = 20 if "-pages-21" in filename else 0
         pages = []
         for index in range(page_count):
             pages.append({
@@ -69,7 +70,7 @@ async def test_parse_document_preserves_page_offsets_and_reading_order():
                 "blocks": [
                     {
                         "block_id": "later",
-                        "text": f"Later block {index + 1}",
+                        "text": f"Later block {index + 1 + page_offset}",
                         "layout_tag": "paragraph",
                         "reading_order": 2,
                         "bbox_norm": [0.1, 0.2, 0.8, 0.3],
@@ -77,7 +78,7 @@ async def test_parse_document_preserves_page_offsets_and_reading_order():
                     },
                     {
                         "block_id": "earlier",
-                        "text": f"Earlier block {index + 1}",
+                        "text": f"Earlier block {index + 1 + page_offset}",
                         "layout_tag": "paragraph",
                         "reading_order": 1,
                         "bbox_norm": [0.1, 0.1, 0.8, 0.2],
