@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     sarvam_vision_max_regions: int = 6
     math_ocr_enabled: bool = False
     math_ocr_device: str = "cpu"
+    math_ocr_max_pages: int = 8
     tesseract_cmd: str = "/usr/bin/tesseract"
     resend_api_key: str | None = None
     reset_email_from: str | None = None
