@@ -190,7 +190,8 @@ async def upload_document(
         job.status = ProcessingStatus.failed
         job.error_message = document.error_message
         await db.commit()
-        raise HTTPException(503, document.error_message) from exc
+        # Keep the retained source discoverable so the learner can retry from the library.
+        return _document_response(document)
 
     return _document_response(document)
 
