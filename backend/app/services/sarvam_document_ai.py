@@ -135,7 +135,6 @@ class SarvamDocumentAIClient:
             data={
                 "language": language,
                 "output_format": "json",
-                "content_type": "mixed",
             },
             files={"file": (filename, content, content_type)},
         )
@@ -259,8 +258,8 @@ class SarvamDocumentAIClient:
                     )
                     all_pages.append({
                         "page_num": int(page_num) + page_offset,
-                        "image_width": page.get("image_width"),
-                        "image_height": page.get("image_height"),
+                        "image_width": page.get("image_width") or page.get("width"),
+                        "image_height": page.get("image_height") or page.get("height"),
                         "blocks": blocks,
                         "partial": bool(page.get("partial", False)),
                     })
