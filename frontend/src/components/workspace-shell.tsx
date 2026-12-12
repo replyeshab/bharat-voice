@@ -73,7 +73,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
         <Link href="/dashboard" className="brand-lockup">
           <span className="brand-symbol"><AudioLines size={21} strokeWidth={2.3} /></span>
-          <span><strong>bharat voice</strong><small>STUDY IN YOUR LANGUAGE</small></span>
+          <span><strong>BharatVoice</strong><small>STUDY IN YOUR LANGUAGE</small></span>
         </Link>
         <NavigationGroup label="WORKSPACE" links={workspaceLinks} pathname={pathname} />
         <NavigationGroup label="LEARNING TOOLS" links={learningLinks} pathname={pathname} />
