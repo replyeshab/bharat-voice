@@ -158,7 +158,7 @@ async def test_summarizer_rejects_empty_and_oversized_material():
 
 def test_map_prompt_preserves_source_language_and_requests_contextual_math_records():
     prompt = _map_prompt(
-        "--- Page 3 ---\\nEigenvalues satisfy Av = λv.\\nA = [[1, 2], [3, 4]]",
+        "--- Page 3 ---\nEigenvalues satisfy Av = λv.\nA = [[1, 2], [3, 4]]",
         1,
         1,
         "Bengali",
@@ -189,7 +189,7 @@ def test_map_prompt_preserves_source_language_and_requests_contextual_math_recor
 @pytest.mark.parametrize("malformed_value", [None, "not-a-list", {}, 17])
 def test_map_record_normalizes_malformed_categories(category, malformed_value):
     raw = json.dumps({category: malformed_value})
-    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nA source passage.")
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\nA source passage.")
 
     assert result[category] == []
     assert result["segment_pages"] == [1]
@@ -218,7 +218,7 @@ def test_map_record_preserves_matrix_row_order_and_filters_page_provenance():
         }
     )
 
-    result = _parse_map_record(raw, 1, "--- Page 2 ---\\nEigenvalue example")
+    result = _parse_map_record(raw, 1, "--- Page 2 ---\nEigenvalue example")
 
     assert result["formulas"][0]["source_pages"] == [2]
     assert result["matrices"][0]["entries_as_rows"] == [["1", "2"], ["3", "4"]]
@@ -228,7 +228,7 @@ def test_map_record_preserves_matrix_row_order_and_filters_page_provenance():
 
 @pytest.mark.parametrize("raw", ["not-json", "[]", "null", "17"])
 def test_map_record_handles_invalid_or_non_object_model_responses(raw):
-    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nSource text")
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\nSource text")
 
     assert result["matrices"] == []
     assert result["formulas"] == []
