@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, PlayCircle, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type DocumentRecord } from "@/lib/api";
 
@@ -206,7 +208,9 @@ function renderStudyNotes(markdown: string): ReactNode[] {
   return rendered;
 }
 
-export function LearningWorkspace({ initialDocumentId }: { initialDocumentId?: string }) {
+export type LearningSection = "summaries" | "ask" | "translate" | "video";
+
+export function LearningWorkspace({ initialDocumentId, initialSection = "summaries" }: { initialDocumentId?: string; initialSection?: LearningSection }) {
   const requestedDocumentId = initialDocumentId ?? null;
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -645,138 +649,221 @@ export function LearningWorkspace({ initialDocumentId }: { initialDocumentId?: s
               <div className="space-y-2">
                 {readyDocuments.map((document) => {
                   const selected = selectedIds.includes(document.id);
-                  return (
-                    <label key={document.id} className={"flex cursor-pointer items-start gap-3 rounded-xl border p-3 " + (selected ? "border-indigo-300 bg-indigo-50" : "border-slate-200 hover:bg-slate-50")}>
-                      <input type="checkbox" checked={selected} onChange={(event) => toggleDocument(document.id, event.target.checked)} disabled={!selected && selectedIds.length >= 5} className="mt-1" />
-                      <span className="min-w-0 flex-1">
-                        <strong className="block break-words text-sm text-slate-900">{document.original_filename}</strong>
-                        <span className="mt-1 block text-xs text-slate-500">{document.page_count ?? 1} page(s) · {(document.size_bytes / 1024 / 1024).toFixed(1)} MB</span>
-                      </span>
-                      <span className="text-xs font-medium text-emerald-700">Ready</span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-            <p className="mt-3 text-xs text-slate-500">Select up to five sources for Q&A. Summaries are generated from the first selected document.</p>
-          </div>
+                  const sectionCopy = {
+    summaries: {
+      eyebrow: "STUDY SUMMARIES",
+      title: "Turn your notes into clear study material.",
+      description: "Choose a source, set your language, and generate quick revision notes, detailed explanations, or exam-focused summaries.",
+    },
+    ask: {
+      eyebrow: "ASK YOUR MATERIALS",
+      title: "Understand the parts that confuse you.",
+      description: "Ask questions against your selected notes and PDFs. Answers include source references so you can check the original material.",
+    },
+    translate: {
+      eyebrow: "TRANSLATE",
+      title: "Learn without the language barrier.",
+      description: "Translate extracted text from a selected document into the language you are most comfortable studying in.",
+    },
+    video: {
+      eyebrow: "VIDEO LEARNING",
+      title: "Bring video lessons into your language.",
+      description: "Create a dubbed copy of an educational video, or configure experimental live voice-over for a supported browser tab.",
+    },
+  }[initialSection];
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">03 · Multilingual access</p>
-            <h2 className="mt-1 text-xl font-semibold text-slate-900">Translate the learning material</h2>
-            <p className="mt-1 text-sm text-slate-600">Translate the extracted document text into the same language selected for your summaries and explanations.</p>
-            <button type="button" onClick={() => void translateSelectedDocument()} disabled={!selectedIds.length || translationBusy} className="mt-4 w-full rounded-lg border border-indigo-200 px-4 py-2.5 text-sm font-semibold text-indigo-800 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50">
-              {translationBusy ? "Translating document…" : "Translate full document"}
-            </button>
-            {translatedDocument && <div className="mt-4 max-h-[420px] overflow-y-auto rounded-xl bg-slate-50 p-4">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Translated document · {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</div>
-              <div className="whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div>
-            </div>}
-            <p className="mt-3 text-xs text-slate-500">Translation uses the configured Sarvam Translate service and may consume provider credits. Always check important technical terms and formula notation against the source.</p>
-          </div>
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-5 pb-10">
+      <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
+        <div className="max-w-3xl">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-rose-600">{sectionCopy.eyebrow}</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">{sectionCopy.title}</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-600">{sectionCopy.description}</p>
+        </div>
+        <Link href="/scan" className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">
+          <FileText size={16} /> Upload notes <ArrowRight size={14} />
+        </Link>
+      </header>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">04 · Study summaries</p>
-            <h2 className="mt-1 text-xl font-semibold text-slate-900">Choose how you want to revise</h2>
-            <label className="mt-4 block text-sm font-medium text-slate-700">
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
+      {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
+
+      {initialSection !== "video" && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">SOURCE MATERIAL</p>
+              <h2 className="mt-1 text-lg font-semibold text-slate-900">Choose what you want to study</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {initialSection === "ask" ? "Select up to five processed documents for one conversation." : "Select one processed document for this feature."}
+              </p>
+            </div>
+            <Link href="/history" className="text-sm font-semibold text-rose-700 hover:text-rose-800">View all materials <ArrowRight className="ml-1 inline" size={13} /></Link>
+          </div>
+          {loading ? (
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Loading your study library…</p>
+          ) : readyDocuments.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-7 text-center">
+              <FileText className="mx-auto text-slate-400" size={25} />
+              <p className="mt-3 text-sm font-semibold text-slate-800">No processed notes yet</p>
+              <p className="mt-1 text-sm text-slate-500">Upload a PDF or scanned page. It will appear here once text extraction is complete.</p>
+              <Link href="/scan" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Upload your first file <ArrowRight size={14} /></Link>
+            </div>
+          ) : (
+            <div className="grid gap-2 md:grid-cols-2">
+              {readyDocuments.map((document) => {
+                const selected = selectedIds.includes(document.id);
+                return (
+                  <label key={document.id} className={"flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition " + (selected ? "border-rose-300 bg-rose-50/70" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50")}>
+                    <input
+                      type={initialSection === "ask" ? "checkbox" : "radio"}
+                      name="learning-source"
+                      checked={selected}
+                      onChange={(event) => toggleDocument(document.id, event.target.checked)}
+                      disabled={initialSection === "ask" && !selected && selectedIds.length >= 5}
+                      className="h-4 w-4 accent-rose-600"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block truncate text-sm text-slate-900">{document.original_filename}</strong>
+                      <span className="mt-1 block text-xs text-slate-500">{document.page_count ?? 1} page(s) · {(document.size_bytes / 1024 / 1024).toFixed(1)} MB</span>
+                    </span>
+                    {selected && <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-semibold text-rose-700">Selected</span>}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          {!loading && selectedIds.length === 0 && readyDocuments.length > 0 && <p className="mt-3 text-xs text-amber-700">Choose a source to enable this feature.</p>}
+        </section>
+      )}
+
+      {initialSection === "summaries" && (
+        <div className="grid gap-5 xl:grid-cols-[0.78fr_1.22fr]">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><BookOpenText size={19} /></span>
+              <div><h2 className="text-lg font-semibold text-slate-900">Choose your study format</h2><p className="mt-1 text-sm leading-5 text-slate-600">Generate notes for the way you want to learn or revise.</p></div>
+            </div>
+            <label className="mt-5 block text-sm font-medium text-slate-700">
               Output language
               <select value={responseLanguage} onChange={(event) => {
                 setResponseLanguage(event.target.value);
                 setSummary(null);
                 setTranslatedDocument(null);
                 setMessages([]);
-              }} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5">
+              }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">
                 {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
               </select>
             </label>
-            <div className="mt-4 grid gap-2">
+            <div className="mt-4 space-y-2">
               {(["quick", "detailed", "exam"] as const).map((style) => (
-                <button
-                  key={style}
-                  type="button"
-                  onClick={() => void generateSummary(style)}
-                  disabled={!selectedIds.length || summaryBusy !== null}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-left text-sm font-medium text-slate-800 hover:border-indigo-300 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span>{styleLabel(style)}</span>
-                  <span className="text-xs text-indigo-700">{summaryBusy === style ? "Generating…" : "Generate"}</span>
+                <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
+                  <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Key ideas for a fast review" : style === "detailed" ? "Concepts explained in more depth" : "Prioritize exam-ready concepts and revision"}</span></span>
+                  <span className="ml-3 shrink-0 text-xs font-semibold text-rose-700">{summaryBusy === style ? "Generating…" : "Generate →"}</span>
                 </button>
               ))}
             </div>
-            {!selectedIds.length && <p className="mt-2 text-xs text-slate-500">Select a processed document to enable summaries.</p>}
+            {!selectedIds.length && <p className="mt-3 text-xs text-slate-500">Select one processed document above to get started.</p>}
+          </section>
+          <section className="min-h-[420px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            {summary ? (
+              <article>
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
+                  <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
+                </div>
+                <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
+                <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
+              </article>
+            ) : (
+              <div className="grid min-h-[360px] place-content-center text-center">
+                <Sparkles className="mx-auto text-rose-500" size={28} />
+                <h3 className="mt-3 text-base font-semibold text-slate-900">Your study notes will appear here</h3>
+                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Choose a processed document and a summary format. The generated notes will stay connected to the selected source.</p>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {initialSection === "ask" && (
+        <section className="flex min-h-[590px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 p-5 sm:p-6">
+            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><MessageCircleQuestion size={19} /></span><div><h2 className="text-lg font-semibold text-slate-900">Ask your study assistant</h2><p className="mt-1 text-sm text-slate-600">Answers are grounded in your selected material and include page references where available.</p></div></div>
           </div>
+          <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+            {messages.length === 0 ? (
+              <div className="mx-auto max-w-2xl rounded-xl bg-slate-50 p-5">
+                <p className="text-sm font-semibold text-slate-900">What are you trying to understand?</p>
+                <p className="mt-1 text-sm text-slate-600">Choose one of these prompts or write your own question below.</p>
+                <div className="mt-4 grid gap-2">
+                  {suggestedQuestions.map((prompt) => <button key={prompt} type="button" disabled={!selectedIds.length} onClick={() => void askQuestion(prompt)} className="rounded-lg border border-slate-200 bg-white px-3 py-3 text-left text-sm text-slate-700 transition hover:border-rose-300 hover:bg-rose-50/50 disabled:opacity-50">{prompt}</button>)}
+                </div>
+              </div>
+            ) : messages.map((message, index) => (
+              <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+              </article>
+            ))}
+            {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
+            {messages.length > 0 && !chatBusy && <div className="flex flex-wrap gap-2">{followUps.map((prompt) => <button key={prompt} type="button" onClick={() => void askQuestion(prompt)} className="rounded-full border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">{prompt}</button>)}</div>}
+          </div>
+          <form onSubmit={(event) => { event.preventDefault(); void askQuestion(question); }} className="border-t border-slate-200 p-4 sm:p-5">
+            <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask about a concept, formula, definition, or example…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
+            <div className="mt-3 flex items-center justify-between gap-3"><span className="text-xs text-slate-500">{selectedDocuments.length} source(s) · Reply in {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</span><button type="submit" disabled={!question.trim() || !selectedIds.length || chatBusy} className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{chatBusy ? "Working…" : "Ask question"}</button></div>
+          </form>
         </section>
+      )}
 
-        <section className="space-y-6">
-          {summary && (
-            <article className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700">{styleLabel(summary.summary_style)}</p>
-                  <h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2>
-                </div>
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-indigo-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
-              </div>
-              <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
-              <p className="mt-4 border-t border-indigo-100 pt-3 text-xs text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations against the original material.</p>
-            </article>
-          )}
+      {initialSection === "translate" && (
+        <div className="grid gap-5 xl:grid-cols-[0.72fr_1.28fr]">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><Languages size={19} /></span><div><h2 className="text-lg font-semibold text-slate-900">Translation settings</h2><p className="mt-1 text-sm text-slate-600">Choose the language for the translated text.</p></div></div>
+            <label className="mt-5 block text-sm font-medium text-slate-700">Translate into
+              <select value={responseLanguage} onChange={(event) => { setResponseLanguage(event.target.value); setTranslatedDocument(null); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">
+                {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => void translateSelectedDocument()} disabled={!selectedIds.length || translationBusy} className="mt-4 w-full rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{translationBusy ? "Translating document…" : "Translate selected document"}</button>
+            <p className="mt-3 text-xs leading-5 text-slate-500">Translation uses the configured language provider and may consume provider credits. Check technical terms, equations and names against the original.</p>
+          </section>
+          <section className="min-h-[360px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            {translatedDocument ? <><div className="border-b border-slate-100 pb-3"><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">TRANSLATED MATERIAL</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</h2></div><div className="mt-4 max-h-[600px] overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div></> : <div className="grid min-h-[320px] place-content-center text-center"><Languages className="mx-auto text-rose-500" size={28} /><h3 className="mt-3 text-base font-semibold text-slate-900">Your translation will appear here</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Select a source document and destination language, then start the translation.</p></div>}
+          </section>
+        </div>
+      )}
 
-          <div className="flex min-h-[540px] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-200 p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">05 · Interactive learning assistant</p>
-              <h2 className="mt-1 text-xl font-semibold text-slate-900">Ask about what you are learning</h2>
-              <p className="mt-1 text-sm text-slate-600">Ask a question, request a simpler explanation, and continue with follow-ups. Answers cite the source pages they use.</p>
+      {initialSection === "video" && (
+        <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><PlayCircle size={20} /></span><div><h2 className="text-lg font-semibold text-slate-900">Dub an educational video</h2><p className="mt-1 text-sm leading-6 text-slate-600">Upload a lecture and receive a dubbed video with the original visuals and translated speech.</p></div></div>
+              <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">Paid provider processing</span>
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              {messages.length === 0 ? (
-                <div className="rounded-xl bg-slate-50 p-5">
-                  <div className="text-sm font-semibold text-slate-900">Start with a question</div>
-                  <p className="mt-1 text-sm text-slate-600">The assistant will use only the selected material as its evidence.</p>
-                  <div className="mt-4 flex flex-col gap-2">
-                    {suggestedQuestions.map((prompt) => (
-                      <button key={prompt} type="button" disabled={!selectedIds.length} onClick={() => void askQuestion(prompt)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 hover:border-indigo-300 disabled:opacity-50">{prompt}</button>
-                    ))}
-                  </div>
-                </div>
-              ) : messages.map((message, index) => (
-                <article key={index} className={"rounded-xl p-4 " + (message.role === "user" ? "ml-8 bg-slate-100" : "mr-4 border border-slate-200 bg-white")}>
-                  <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</div>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
-                  {message.sources && message.sources.length > 0 && (
-                    <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>
-                      {message.sources.map((source) => (
-                        <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                          <strong className="text-slate-800">[S{source.reference_id}] {source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong>
-                          <p className="mt-1 leading-5">{source.excerpt}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </article>
-              ))}
-              {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
-              {messages.length > 0 && !chatBusy && (
-                <div className="flex flex-wrap gap-2">
-                  {followUps.map((prompt) => <button key={prompt} type="button" onClick={() => void askQuestion(prompt)} className="rounded-full border border-indigo-200 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50">{prompt}</button>)}
-                </div>
-              )}
-            </div>
-            <form onSubmit={(event) => { event.preventDefault(); void askQuestion(question); }} className="border-t border-slate-200 p-4">
-              <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask about a concept, formula, definition, or example…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:bg-slate-50" />
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">{selectedDocuments.length} source(s) · Reply in {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</span>
-                <button type="submit" disabled={!question.trim() || !selectedIds.length || chatBusy} className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50">{chatBusy ? "Working…" : "Ask question"}</button>
+            <form onSubmit={submitVideoDubbing} className="mt-5 space-y-4">
+              <label className="block text-sm font-medium text-slate-700">Choose a video
+                <input type="file" accept=".mp4,.mov,.mkv,.webm,.avi,.flv,.wmv,video/*" onChange={(event) => setVideoFile(event.target.files?.[0] ?? null)} className="mt-2 block w-full rounded-xl border border-slate-300 p-2.5 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium" />
+              </label>
+              {videoFile && <p className="text-xs text-slate-500">{videoFile.name} · {(videoFile.size / 1024 / 1024).toFixed(1)} MB</p>}
+              <p className="text-xs leading-5 text-slate-500">MP4, MOV, MKV, WebM, AVI, FLV and WMV are accepted. Prototype upload limit: 100 MB. The source must contain audible speech.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium text-slate-700">Source language<select value={videoSourceLanguage} onChange={(event) => setVideoSourceLanguage(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">{dubbingLanguages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>
+                <label className="block text-sm font-medium text-slate-700">Dub into<select value={videoTargetLanguage} onChange={(event) => setVideoTargetLanguage(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">{dubbingLanguages.filter((language) => language.code !== videoSourceLanguage).map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}</select></label>
               </div>
+              <label className="flex items-start gap-2 text-xs leading-5 text-slate-600"><input type="checkbox" checked={dubbingConsent} onChange={(event) => setDubbingConsent(event.target.checked)} className="mt-1 accent-rose-600" /><span>I understand that the third-party dubbing provider is paid and charges may apply based on video duration and target language.</span></label>
+              <button type="submit" disabled={!videoFile || !dubbingConsent || dubbingBusy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{dubbingBusy ? "Submitting video…" : "Submit video for dubbing"} <ArrowRight size={14} /></button>
             </form>
-          </div>
-        </section>
-      </div>
-
-      <p className="text-xs leading-5 text-slate-500">
-        PDF and image notes use the document OCR pipeline. Uploaded-video dubbing and Chrome tab voice-over are available as separate video workflows; the live extension currently translates speech in segments and does not yet save a timestamped transcript into this study library. Video summaries, timestamp-grounded Q&A and transcript search are the next integration milestone. Always verify important technical notation and facts against the source.
-      </p>
+            {videoProject && <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="block text-sm text-slate-900">{videoProject.original_filename}</strong><span className="text-xs text-slate-500">{dubbingLanguages.find((language) => language.code === videoProject.target_language.split("-", 1)[0])?.label ?? videoProject.target_language} dub · {videoProject.status.replace("_", " ")}</span></div><span className="text-sm font-semibold tabular-nums text-slate-800">{videoProject.progress}%</span></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-rose-500 transition-all" style={{ width: videoProject.progress + "%" }} /></div><p className="mt-2 text-xs text-slate-600">{videoProject.current_step || "Waiting for status"}{["queued", "uploading", "processing"].includes(videoProject.status) ? " · Status refreshes automatically" : ""}</p>{videoProject.status === "failed" && videoProject.error_message && <p role="alert" className="mt-2 text-sm text-rose-700">{videoProject.error_message}</p>}{videoProject.status === "completed" && videoProject.preview_url && <div className="mt-4 space-y-3"><video controls preload="metadata" src={videoProject.preview_url} className="max-h-[420px] w-full rounded-xl bg-black" /><div className="flex flex-wrap gap-3 text-sm font-semibold">{videoProject.download_url && <a href={videoProject.download_url} download className="text-rose-700 underline underline-offset-4">Download dubbed video</a>}{videoProject.subtitle_url && <a href={videoProject.subtitle_url} className="text-rose-700 underline underline-offset-4">Download subtitles</a>}</div></div>}</div>}
+          </section>
+          <aside className="space-y-4">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">BROWSER EXTENSION</p><div className="mt-3 flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><PlayCircle size={19} /></span><h2 className="text-lg font-semibold text-slate-900">Live video voice-over</h2></div><p className="mt-3 text-sm leading-6 text-slate-600">The Chrome extension can translate speech from a supported browser tab in segments. This is experimental; timing and synchronization can vary, and DRM-protected or unsupported sites may not work.</p><Link href="/settings" className="mt-4 inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Set up browser extension <ArrowRight size={14} /></Link></section>
+            <section className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-5"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">COMING NEXT</p><h3 className="mt-2 text-base font-semibold text-slate-900">Video notes and Q&A</h3><p className="mt-1 text-sm leading-6 text-slate-600">Timestamped transcripts, searchable lecture notes, video summaries and source-linked Q&A are planned as the next video-learning integration. They are not available yet.</p></section>
+          </aside>
+        </div>
+      )}
     </div>
   );
+}
 }
