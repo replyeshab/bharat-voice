@@ -34,7 +34,7 @@ def test_ranked_retrieval_exposes_scores_and_stable_chunk_ids():
 
 def test_dense_retrieval_can_retrieve_semantic_passage_without_keyword_overlap(monkeypatch):
     source = (
-        "--- Page 1 ---\\nGradient descent is an optimization algorithm.\\n\\n"
+        "--- Page 1 ---\\nGradient descent updates parameters in an optimization algorithm.\\n\\n"
         "An iterative method adjusts parameters to minimize a loss function."
     )
     monkeypatch.setattr(
