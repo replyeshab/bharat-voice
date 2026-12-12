@@ -48,8 +48,8 @@ GET /health is a process liveness probe. GET /ready is the readiness probe and i
 
 ## 4. Operational safeguards
 
-- Keep cloud OCR and video dubbing behind explicit user consent; retrying failed OCR asks for fresh consent because it can consume provider credits again.
-- Keep raw video/tab audio out of transcript persistence. The live transcript store saves finalized text, translated text and captured-audio offsets, plus optional sampled video-clock offsets and their mapping method.
+- Keep cloud OCR and video dubbing behind explicit user consent; sampled video-frame analysis has its own separate, persisted consent flag. Retry operations that may consume provider credits require fresh consent where applicable.
+- Keep raw video/tab audio and sampled frame image bytes out of transcript persistence. The live transcript store saves finalized speech text, translated text, audio offsets, optional player-clock estimates and text-only vision observations. Record the separate visual-consent flag on the session.
 - Preserve document/session ownership checks on every read, summary, Q&A, export and delete API.
 - Keep worker retries conservative for billable provider calls. Do not automatically resubmit a provider job when its billable status is unknown.
 - Alert on /ready failures, queue growth, OCR failure rate, provider 401/403/429/5xx responses, storage errors, worker restarts and video-dubbing jobs that remain active beyond expected service limits.
@@ -64,21 +64,21 @@ The repository includes a benchmark protocol, but no production OCR or learning-
 
 - OCR: CER/WER for each supported language, scan quality, columns, handwriting, tables and multi-page PDFs. The executable scorer is `backend/app/evaluation/document_quality.py`.
 - Mathematics: symbol-sensitive formula exact match, normalized edit distance, matrix dimension/entry accuracy and region IoU. These metrics are implemented in the document-quality evaluator, but still require source-reviewed labels.
-- Visual understanding: label recall, relationship accuracy, unsupported-detail rate and human-review recall.
+- Visual understanding: label recall, relationship accuracy, unsupported-detail rate and human-review recall. Evaluate frame sampling coverage separately from VLM interpretation accuracy.
 - Summaries: key-concept coverage, factual consistency, formula/number preservation, important omission rate and unsupported-claim rate.
-- Document/video Q&A: Recall@5, MRR@5, NDCG@5, citation precision and unsupported-claim rate.
+- Document/video Q&A: Recall@5, MRR@5, NDCG@5, citation precision and unsupported-claim rate. Include separate slices for OCR text, unverified visual observations and mixed evidence.
 - Translation and speech: native-speaker adequacy/pronunciation reviews by language, technical terminology preservation and noise/accent evaluation.
-- Live video: real-Chrome site compatibility, pause/seek/rate-change behavior, reconnects, segment loss, audio latency and drift. Optional sampled video-time estimates are now implemented, but are not frame-accurate and need real-browser timestamp-error validation.
+- Live video: real-Chrome audio and video-track compatibility, pause/seek/rate-change behavior, reconnects, sample cadence/caps, frame coverage, segment loss, audio latency and drift. Optional sampled video-time estimates and separately consented frame observations are implemented on the feature branch, but are not frame-accurate and need real-browser validation.
 
 Every reported quality result must include dataset version, held-out sample count, language, provider/model version, configuration, prompt version, run date and denominators.
 
 ## 6. Known product gaps — do not label as production-ready yet
 
 - Ranked retrieval now includes BM25 plus optional dense embeddings, reciprocal-rank fusion and cross-encoder reranking. Model paths are disabled by default and must be benchmarked against BM25 on human-labelled per-language data before enablement.
-- Formula and figure interpretations remain candidates with explicit review status. KaTeX equation rendering and notation-aware formula read-aloud are implemented; broader LaTeX coverage, accessibility/visual QA and native-speaker technical pronunciation review remain.
+- Formula, handwriting and figure interpretations remain candidates with explicit review status. Cached visual observations can now participate in document Q&A and study summaries can emit a source-bounded concept map. These model outputs are not verified source truth. KaTeX equation rendering and notation-aware formula read-aloud are implemented; handwriting accuracy, broader LaTeX coverage, accessibility/visual QA and native-speaker technical pronunciation review remain unmeasured.
 - Pix2Text is optional and disabled by default; provider credentials, host resources and local model installation must be validated.
 - Live voice-over remains segment-based. Seek-epoch-aware player-clock estimates flow into transcript, summary and Q&A provenance, but they are not frame-accurate; synchronized voice scheduling, drift correction and click-to-seek citations are not implemented.
-- Cross-session video transcript search and external web search are not implemented. DOCX/PPTX extraction now also recovers common Word OMML formula candidates, accessible image descriptions, related PPTX chart/SmartArt text and speaker notes where present. Image OCR, OLE equations, diagram relationships and complex layout still need specialized extraction/evaluation.
+- Cross-session video transcript search and external web search are not implemented. The live extension feature branch can optionally analyse up to 60 sampled frames per session, saving bounded text observations and approximate video times only; this is not full-video visual understanding, frame-accurate captioning or exact handwriting OCR. DOCX/PPTX extraction recovers common Word OMML formula candidates, accessible image descriptions, related PPTX chart/SmartArt text and speaker notes where present. Embedded Office image OCR, OLE equations, diagram relationships and complex layout still need specialized extraction/evaluation.
 - Executable offline scorers now cover document OCR/math/layout, Office text extraction, retrieval parameters and video-clock timing. No real-world OCR, summary, translation, retrieval, Office or video-Q&A benchmark has yet been measured because no human-reviewed corpus is present in the repository.
 
 **Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
