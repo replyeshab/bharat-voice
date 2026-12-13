@@ -387,7 +387,7 @@ async def detect_language(payload: TextDetectionRequest, user: User = Depends(ge
             "language": None,
             "confidence": None,
             "needs_review": True,
-            "note": "SARVAM_API_KEY is not configured",
+            "note": "Automatic language detection is temporarily unavailable.",
         }
     try:
         prediction = await SarvamClient().detect_language(payload.text)
@@ -590,7 +590,7 @@ async def create_video_dubbing(
     if not cost_consent:
         raise HTTPException(400, "Confirm that you understand third-party dubbing charges may apply.")
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for video dubbing.")
+        raise HTTPException(503, "Video dubbing is not available on this deployment right now.")
 
     filename = (file.filename or "learning-video").strip()
     suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -907,7 +907,7 @@ async def learning_chat(
             response_language=response_language,
         )
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for the BharatVoice learning assistant.")
+        raise HTTPException(503, "The learning assistant is not available on this deployment right now.")
 
     evidence_parts: list[str] = []
     for item in evidence:
