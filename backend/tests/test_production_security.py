@@ -7,7 +7,7 @@ from app.main import api_documentation_options, readiness_payload, resolve_clien
 
 
 def test_production_disables_every_interactive_api_documentation_route():
-    options = api_documentation_options("production")
+    options = api_documentation_options("production", enabled=True)
 
     assert options == {
         "docs_url": None,
@@ -18,16 +18,21 @@ def test_production_disables_every_interactive_api_documentation_route():
 
 @pytest.mark.parametrize("app_env", ["test", "staging", "production"])
 def test_non_development_environments_disable_api_documentation(app_env):
-    options = api_documentation_options(app_env)
+    options = api_documentation_options(app_env, enabled=True)
 
     assert options == {"docs_url": None, "redoc_url": None, "openapi_url": None}
 
 
 def test_development_keeps_local_api_documentation():
-    assert api_documentation_options("development") == {
+    assert api_documentation_options("development", enabled=True) == {
         "docs_url": "/docs",
         "redoc_url": "/redoc",
         "openapi_url": "/openapi.json",
+    }
+    assert api_documentation_options("development", enabled=False) == {
+        "docs_url": None,
+        "redoc_url": None,
+        "openapi_url": None,
     }
 
 
@@ -156,3 +161,18 @@ def test_database_url_normalizes_common_postgres_schemes():
     assert settings.async_database_url == (
         "postgresql+asyncpg://user:password@postgres.internal:5432/bharatvoice"
     )
+
+
+
+def test_production_rejects_api_docs_even_when_explicitly_enabled():
+    with pytest.raises(ValidationError, match="API_DOCS_ENABLED"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            api_docs_enabled=True,
+            secret_key="production-secret-" + "x" * 40,
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="bharatvoice.live",
+            database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+            redis_url="rediss://default:password@redis.internal:6379/0",
+        )
