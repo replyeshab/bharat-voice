@@ -74,9 +74,9 @@ def resolve_client_ip(
     return str(peer)
 
 
-def api_documentation_options(app_env: str) -> dict[str, str | None]:
-    """Keep interactive API discovery available in development only."""
-    if app_env.lower() != "development":
+def api_documentation_options(app_env: str, enabled: bool = False) -> dict[str, str | None]:
+    """Expose interactive API discovery only by explicit development opt-in."""
+    if app_env.lower() != "development" or not enabled:
         return {"docs_url": None, "redoc_url": None, "openapi_url": None}
     return {
         "docs_url": "/docs",
@@ -120,8 +120,8 @@ app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     lifespan=lifespan,
-    debug=settings.app_env.lower() == "development",
-    **api_documentation_options(settings.app_env),
+    debug=settings.app_env.lower() == "development" and settings.api_docs_enabled,
+    **api_documentation_options(settings.app_env, settings.api_docs_enabled),
 )
 app.add_middleware(
     CORSMiddleware,
@@ -166,7 +166,7 @@ async def security_and_rate_limit(request: Request, call_next):
 
     path = request.url.path
     is_probe = path in {"/", "/health"}
-    is_public_docs = settings.app_env.lower() == "development" and path.startswith(
+    is_public_docs = settings.app_env.lower() == "development" and settings.api_docs_enabled and path.startswith(
         ("/docs", "/redoc", "/openapi.json")
     )
     if not (is_probe or is_public_docs):
