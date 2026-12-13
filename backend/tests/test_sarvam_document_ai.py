@@ -105,3 +105,62 @@ async def test_parse_document_preserves_page_offsets_and_reading_order():
     assert "--- Page 21 ---" in result["text"]
     assert len(calls) == 2
     assert calls[0][2] == "en-IN"
+
+
+@pytest.mark.asyncio
+async def test_parse_document_normalizes_raster_images_to_page_preserving_pdf():
+    from io import BytesIO
+    from PIL import Image
+
+    first = Image.new("RGB", (64, 48), "white")
+    second = Image.new("RGB", (64, 48), "black")
+    output = BytesIO()
+    first.save(output, format="TIFF", save_all=True, append_images=[second])
+    first.close()
+    second.close()
+
+    client = object.__new__(SarvamDocumentAIClient)
+    observed = {}
+
+    async def fake_parse_batch(self, content, filename, content_type, language):
+        observed["filename"] = filename
+        observed["content_type"] = content_type
+        observed["language"] = language
+        pdf = fitz.open(stream=content, filetype="pdf")
+        observed["page_count"] = pdf.page_count
+        pages = [
+            {
+                "page_num": index + 1,
+                "image_width": 64,
+                "image_height": 48,
+                "blocks": [{
+                    "block_id": f"page-{index + 1}",
+                    "text": f"TIFF page {index + 1}",
+                    "layout_tag": "paragraph",
+                    "reading_order": 1,
+                    "coordinates": None,
+                    "bbox_norm": [0, 0, 1, 1],
+                    "confidence": 0.99,
+                }],
+            }
+            for index in range(pdf.page_count)
+        ]
+        pdf.close()
+        return {"documents": [{"pages": pages, "warnings": []}]}
+
+    client._parse_batch = MethodType(fake_parse_batch, client)
+    result = await client.parse_document(
+        output.getvalue(),
+        "scanned-notes.tiff",
+        "image/tiff",
+        "en",
+    )
+
+    assert observed == {
+        "filename": "scanned-notes.pdf",
+        "content_type": "application/pdf",
+        "language": "en-IN",
+        "page_count": 2,
+    }
+    assert [page["page_num"] for page in result["structure"]["pages"]] == [1, 2]
+    assert "--- Page 2 ---" in result["text"]
