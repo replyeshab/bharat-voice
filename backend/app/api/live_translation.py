@@ -8,11 +8,11 @@ import io
 import json
 import math
 
-import structlog
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 import jwt
+import structlog
 import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
@@ -26,8 +26,6 @@ from app.models.entities import (
     VideoTranscriptSegment,
     VideoTranscriptSession,
 )
-logger = structlog.get_logger(__name__)
-
 from app.services.sarvam import (
     LANGUAGE_CODES,
     TTS_LANGUAGES,
@@ -36,6 +34,9 @@ from app.services.sarvam import (
     SarvamProviderError,
 )
 from app.services.video_clock import map_audio_range_to_video_time, normalize_media_clock_sample
+
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/ai", tags=["live translation"])
 
