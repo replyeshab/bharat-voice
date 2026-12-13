@@ -590,7 +590,7 @@ async def live_translation(websocket: WebSocket):
                     await send_event({
                         "type": "translation.error",
                         "segment_id": str(item["segment_id"]),
-                        "message": str(exc)[:240],
+                        "message": "This transcript segment could not be processed. Please continue or restart the session.",
                     })
                 except WebSocketDisconnect:
                     return
@@ -651,7 +651,7 @@ async def live_translation(websocket: WebSocket):
                     except (SarvamNotConfigured, SarvamProviderError, ValueError) as exc:
                         await send_event_safely({
                             "type": "translation.warning",
-                            "message": f"A sampled frame could not be analysed: {str(exc)[:180]}",
+                            "message": "A sampled frame could not be analysed. The transcript session can continue.",
                         })
                     except Exception:
                         await send_event_safely({
@@ -707,10 +707,11 @@ async def live_translation(websocket: WebSocket):
         session_status = "interrupted"
         session_error = "The browser tab or extension disconnected."
     except (SarvamNotConfigured, SarvamProviderError) as exc:
+        logger.warning("live_translation_provider_failed", error_type=type(exc).__name__)
         session_status = "failed"
-        session_error = str(exc)[:500]
+        session_error = "The live translation provider is temporarily unavailable."
         try:
-            await send_event({"type": "error", "message": session_error[:240]})
+            await send_event({"type": "error", "message": session_error})
         except Exception:
             pass
     except Exception:
