@@ -1,3 +1,4 @@
+import ipaddress
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     cors_origins: str = "http://localhost:3000"
     allowed_hosts: str = "localhost,127.0.0.1"
+    trusted_proxy_cidrs: str = ""
     database_url: str = "postgresql+asyncpg://bharat:bharat_dev_password@localhost:5432/bharat_voice"
     redis_url: str = "redis://localhost:6379/0"
     redis_max_connections: int = 20
@@ -74,6 +76,17 @@ class Settings(BaseSettings):
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, value: str) -> str:
+        for entry in (item.strip() for item in value.split(",")):
+            if entry:
+                try:
+                    ipaddress.ip_network(entry, strict=False)
+                except ValueError as exc:
+                    raise ValueError("TRUSTED_PROXY_CIDRS must contain valid IP networks") from exc
+        return value
 
     @field_validator("storage_backend")
     @classmethod
