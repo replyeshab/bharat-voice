@@ -5,10 +5,10 @@ from contextlib import asynccontextmanager
 from time import time
 
 import structlog
+from arq.connections import ArqRedis
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from arq.connections import ArqRedis
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from sqlalchemy import text as sql_text
