@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.redis import get_arq_redis_settings
-from app.main import api_documentation_options, readiness_payload
+from app.main import api_documentation_options, readiness_payload, resolve_client_ip
 
 
 def test_production_disables_every_interactive_api_documentation_route():
@@ -75,3 +75,28 @@ def test_arq_redis_pool_has_explicit_connection_and_retry_limits():
     assert redis_settings.conn_timeout == 3
     assert redis_settings.conn_retries == 3
     assert redis_settings.retry_on_timeout is True
+
+
+
+def test_untrusted_peer_cannot_spoof_forwarded_for():
+    assert resolve_client_ip(
+        "198.51.100.10",
+        "203.0.113.77",
+        "10.0.0.0/8",
+    ) == "198.51.100.10"
+
+
+def test_trusted_proxy_chain_resolves_nearest_untrusted_client():
+    assert resolve_client_ip(
+        "10.0.0.10",
+        "203.0.113.77, 10.0.0.9",
+        "10.0.0.0/8",
+    ) == "203.0.113.77"
+
+
+def test_invalid_forwarded_ip_values_are_ignored():
+    assert resolve_client_ip(
+        "10.0.0.10",
+        "not-an-ip",
+        "10.0.0.0/8",
+    ) == "10.0.0.10"
