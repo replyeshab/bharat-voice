@@ -10,18 +10,19 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
-from redis.asyncio import Redis
+from arq.connections import ArqRedis
 from redis.exceptions import RedisError
 from sqlalchemy import text as sql_text
 
 from app.api import ai, auth, documents, languages, live_translation, video_learning
 from app.core.config import settings
 from app.core.database import engine
+from app.core.redis import close_redis_pool, open_redis_pool
 from app.models import entities  # noqa: F401
 
 structlog.configure(processors=[structlog.processors.TimeStamper(fmt="iso"), structlog.processors.JSONRenderer()])
 logger = structlog.get_logger(__name__)
-redis_client: Redis | None = None
+redis_client: ArqRedis | None = None
 local_buckets: dict[str, tuple[int, int]] = defaultdict(lambda: (0, 0))
 
 RATE_LIMIT_SCRIPT = """
@@ -66,19 +67,13 @@ def apply_security_headers(response: Response) -> Response:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_client
-    redis_client = Redis.from_url(
-        settings.redis_url,
-        decode_responses=True,
-        max_connections=settings.redis_max_connections,
-        socket_connect_timeout=2,
-        socket_timeout=3,
-        socket_keepalive=True,
-        health_check_interval=30,
-    )
-    yield
-    if redis_client:
-        await redis_client.aclose()
-    await engine.dispose()
+    redis_client = await open_redis_pool()
+    try:
+        yield
+    finally:
+        await close_redis_pool()
+        redis_client = None
+        await engine.dispose()
 
 
 app = FastAPI(
