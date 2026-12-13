@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import ipaddress
+from uuid import uuid4
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from time import time
@@ -119,6 +120,7 @@ app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     lifespan=lifespan,
+    debug=settings.app_env.lower() == "development",
     **api_documentation_options(settings.app_env),
 )
 app.add_middleware(
@@ -132,6 +134,25 @@ app.add_middleware(
     TrustedHostMiddleware,
     allowed_hosts=settings.allowed_hostnames if settings.app_env.lower() == "production" else ["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unexpected_error_handler(request: Request, exc: Exception):
+    error_id = uuid4().hex
+    logger.error(
+        "unhandled_application_error",
+        error_id=error_id,
+        error_type=type(exc).__name__,
+    )
+    return apply_security_headers(
+        JSONResponse(
+            status_code=500,
+            content={
+                "detail": "An unexpected server error occurred.",
+                "error_id": error_id,
+            },
+        )
+    )
 
 
 @app.middleware("http")
