@@ -1,9 +1,12 @@
+import hashlib
+import hmac
+import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from time import time
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -17,21 +20,73 @@ from app.core.database import engine
 from app.models import entities  # noqa: F401
 
 structlog.configure(processors=[structlog.processors.TimeStamper(fmt="iso"), structlog.processors.JSONRenderer()])
+logger = structlog.get_logger(__name__)
 redis_client: Redis | None = None
 local_buckets: dict[str, tuple[int, int]] = defaultdict(lambda: (0, 0))
+
+RATE_LIMIT_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+"""
+
+
+def api_documentation_options(app_env: str) -> dict[str, str | None]:
+    """Keep interactive API discovery available locally, but off in production."""
+    if app_env.lower() == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {
+        "docs_url": "/docs",
+        "redoc_url": "/redoc",
+        "openapi_url": "/openapi.json",
+    }
+
+
+def readiness_payload(is_ready: bool) -> dict[str, str]:
+    """Public probes report aggregate state only, never dependency-level diagnostics."""
+    return {"status": "ready" if is_ready else "not_ready"}
+
+
+def apply_security_headers(response: Response) -> Response:
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-site"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+    if settings.app_env.lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global redis_client
-    redis_client = Redis.from_url(settings.redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
+    redis_client = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        max_connections=settings.redis_max_connections,
+        socket_connect_timeout=2,
+        socket_timeout=3,
+        socket_keepalive=True,
+        health_check_interval=30,
+    )
     yield
     if redis_client:
         await redis_client.aclose()
     await engine.dispose()
 
 
-app = FastAPI(title=settings.app_name, version="0.1.0", docs_url="/docs", redoc_url="/redoc", lifespan=lifespan)
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    lifespan=lifespan,
+    **api_documentation_options(settings.app_env),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -39,7 +94,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key"],
 )
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hostnames if settings.app_env == "production" else ["*"])
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=settings.allowed_hostnames if settings.app_env.lower() == "production" else ["*"],
+)
 
 
 @app.middleware("http")
@@ -47,11 +105,15 @@ async def security_and_rate_limit(request: Request, call_next):
     if request.method in {"POST", "DELETE", "PUT", "PATCH"}:
         origin = request.headers.get("origin")
         if origin and origin.rstrip("/") not in settings.allowed_origins:
-            return JSONResponse(status_code=403, content={"detail": "Request origin is not allowed"})
+            return apply_security_headers(
+                JSONResponse(status_code=403, content={"detail": "Request origin is not allowed"})
+            )
 
     path = request.url.path
-    is_probe = path in {"/", "/health", "/ready"}
-    is_public_docs = path.startswith(("/docs", "/redoc", "/openapi.json"))
+    is_probe = path in {"/", "/health"}
+    is_public_docs = settings.app_env.lower() != "production" and path.startswith(
+        ("/docs", "/redoc", "/openapi.json")
+    )
     if not (is_probe or is_public_docs):
         ip = request.client.host if request.client else "unknown"
         if path.endswith(("/auth/login", "/auth/register", "/auth/forgot-password")):
@@ -66,76 +128,84 @@ async def security_and_rate_limit(request: Request, call_next):
             limit = 15
         elif path.endswith("/ai/detect-language"):
             limit = 30
+        elif path == "/ready":
+            limit = 10
         else:
             limit = 120
         window = int(time() // 60)
-        key = f"rate:{ip}:{path}:{window}"
+        rate_subject = f"{ip}:{request.method}:{path}"
+        rate_digest = hmac.new(
+            settings.secret_key.encode("utf-8"),
+            rate_subject.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()[:32]
+        key = f"rate:{rate_digest}:{window}"
         try:
             if redis_client is None:
                 raise RedisError("Redis client is not ready")
-            count = await redis_client.incr(key)
-            if count == 1:
-                await redis_client.expire(key, 60)
+            count = int(await redis_client.eval(RATE_LIMIT_SCRIPT, 1, key, 60))
         except RedisError:
-            if settings.app_env == "production":
-                return JSONResponse(status_code=503, content={"detail": "Rate limiting service is unavailable"})
+            if settings.app_env.lower() == "production":
+                return apply_security_headers(
+                    JSONResponse(
+                        status_code=503,
+                        content={"detail": "Request protection is temporarily unavailable"},
+                    )
+                )
             count, old_window = local_buckets[key]
             count = count + 1 if old_window == window else 1
             local_buckets[key] = (count, window)
         if count > limit:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "Too many requests. Please try again shortly."},
-                headers={"Retry-After": "60"},
+            return apply_security_headers(
+                JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests. Please try again shortly."},
+                    headers={"Retry-After": "60"},
+                )
             )
 
     response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=()"
-    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-    response.headers["Cross-Origin-Resource-Policy"] = "same-site"
-    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
-    if settings.app_env == "production":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    response.headers["Cache-Control"] = "no-store"
-    return response
+    return apply_security_headers(response)
 
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["operations"], include_in_schema=False)
 async def root():
-    return {
-        "service": "bharat-voice-api",
-        "status": "running",
-        "health": "/health",
-        "readiness": "/ready",
-        "documentation": "/docs",
-    }
+    return {"status": "ok"}
 
 
-@app.get("/health", tags=["operations"])
+@app.get("/health", include_in_schema=False)
 async def health():
-    return {"status": "ok", "service": "bharat-voice-api"}
+    return {"status": "ok"}
 
 
-@app.get("/ready", tags=["operations"])
+@app.get("/ready", include_in_schema=False)
 async def ready():
     checks = {"database": False, "redis": False, "worker": False}
     try:
         async with engine.connect() as connection:
             await connection.execute(sql_text("SELECT 1"))
         checks["database"] = True
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning(
+            "readiness_dependency_check_failed",
+            dependency="database",
+            error_type=type(exc).__name__,
+        )
     try:
         if redis_client is not None:
             checks["redis"] = bool(await redis_client.ping())
             checks["worker"] = bool(await redis_client.exists("bharatvoice:arq:worker-health"))
-    except RedisError:
-        pass
+    except RedisError as exc:
+        logger.warning(
+            "readiness_dependency_check_failed",
+            dependency="redis",
+            error_type=type(exc).__name__,
+        )
     is_ready = all(checks.values())
-    return JSONResponse(status_code=200 if is_ready else 503, content={"ready": is_ready, "checks": checks})
+    return JSONResponse(
+        status_code=200 if is_ready else 503,
+        content=readiness_payload(is_ready),
+    )
 
 
 app.include_router(auth.router, prefix=settings.api_v1_prefix)
