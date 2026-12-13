@@ -44,7 +44,7 @@ Before deploying this release:
 6. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
 7. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
 
-GET /health is a process liveness probe. GET /ready is the readiness probe and intentionally fails when PostgreSQL, Redis or the ARQ worker heartbeat is missing.
+GET /health is a process liveness probe. GET /ready is an aggregate readiness probe and intentionally returns HTTP 503 when PostgreSQL, Redis or the ARQ worker heartbeat is missing. Its public body never identifies the failing dependency. Detailed checks belong in the operator-only production preflight.
 
 ## 4. Operational safeguards
 
@@ -110,3 +110,15 @@ PRs #37, #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #38 (local DOCX
 Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_EVALUATION_RUNBOOK.md). Browser scenarios are in [VIDEO_CLOCK_VALIDATION.md](VIDEO_CLOCK_VALIDATION.md).
 
 **Not yet run:** these evaluators need a real, consented corpus with human-reviewed references. The repo currently contains no such benchmark dataset. The production preflight also cannot be reported as passed until it is run with the actual deployment environment and infrastructure.
+
+
+## 9. API, Redis and database hardening
+
+- Production startup rejects local/default PostgreSQL and Redis URLs and requires a unique secret key. Development may continue to use local services.
+- Swagger, ReDoc and the OpenAPI endpoint are disabled when `APP_ENV=production`. Keep interactive documentation local or behind a separately authenticated internal documentation environment.
+- Redis connections have an explicit per-process cap, socket timeouts and connection health checks. The rate-limit counter increment and first expiry are performed atomically.
+- Rate-limit keys are HMAC-derived; raw client IP addresses and request paths are not stored in Redis key names.
+- PostgreSQL API connections use a bounded pool, connection/command timeouts, statement timeout and idle-transaction timeout. Keep the total pool budget across API replicas and workers below the provider's connection limit.
+- Restrict database and Redis networking to the services that need access. Use authenticated private endpoints, TLS where required by the provider/network, least-privilege database credentials and tested backups.
+- User-visible background-job errors use stable safe messages rather than raw provider/database/Redis exception text.
+- The public readiness probe is intentionally non-diagnostic. Run the production preflight command from a protected operator environment to inspect component-level status.
