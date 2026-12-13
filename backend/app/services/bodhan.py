@@ -20,6 +20,7 @@ import httpx
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from app.core.config import settings
+from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_pages_as_jpegs
 
 
 BODHAN_OCR_LANGUAGES = {
@@ -264,8 +265,10 @@ class BodhanClient:
 
     async def extract_document_text(self, content: bytes, content_type: str) -> str:
         """OCR a PNG/JPEG image or a PDF by sending one rendered page per API call."""
-        if content_type not in {"application/pdf", "image/png", "image/jpeg", "image/webp"}:
-            raise BodhanProviderError("Bodhan IndicOCR accepts PDF, PNG, JPEG or WEBP documents.")
+        if content_type != "application/pdf" and content_type not in SUPPORTED_IMAGE_TYPES:
+            raise BodhanProviderError(
+                "Bodhan IndicOCR accepts PDF, PNG, JPEG, WEBP, BMP, GIF or TIFF documents."
+            )
         pages: list[tuple[int, bytes | None, str | None]] = []
         if content_type == "application/pdf":
             try:
@@ -296,11 +299,13 @@ class BodhanClient:
                 raise BodhanProviderError("The uploaded PDF could not be rendered for Bodhan OCR.") from exc
         else:
             try:
-                with Image.open(io.BytesIO(content)) as opened:
-                    image = ImageOps.exif_transpose(opened)
-                    pages.append((1, self._encode_image(image), None))
-            except (OSError, ValueError) as exc:
-                raise BodhanProviderError("The uploaded image could not be decoded for Bodhan OCR.") from exc
+                image_pages = image_pages_as_jpegs(content, content_type)
+                pages.extend(
+                    (page_number, image_bytes, None)
+                    for page_number, image_bytes in enumerate(image_pages, start=1)
+                )
+            except ValueError as exc:
+                raise BodhanProviderError(str(exc)) from exc
 
         extracted: list[str] = []
         for page_number, image_bytes, embedded_text in pages:
