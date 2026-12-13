@@ -17,6 +17,10 @@ import httpx
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from app.core.config import settings
+from app.services.image_documents import (
+    SUPPORTED_IMAGE_TYPES,
+    image_pages_as_jpegs,
+)
 
 
 GOOGLE_VISION_LANGUAGES = {
@@ -130,8 +134,10 @@ class GoogleVisionClient:
     def _image_bytes(content: bytes, content_type: str) -> tuple[bytes, str]:
         if not content:
             raise GoogleVisionProviderError("The uploaded image is empty.")
-        if content_type not in {"image/png", "image/jpeg", "image/webp"}:
-            raise GoogleVisionProviderError("Google Vision OCR accepts PNG, JPEG or WEBP images.")
+        if content_type not in SUPPORTED_IMAGE_TYPES:
+            raise GoogleVisionProviderError(
+                "Google Vision OCR accepts PNG, JPEG, WEBP, BMP, GIF or TIFF images."
+            )
         try:
             with Image.open(io.BytesIO(content)) as opened:
                 image = ImageOps.exif_transpose(opened)
@@ -321,10 +327,23 @@ class GoogleVisionClient:
             )
 
         if content_type != "application/pdf":
-            image, _ = self._image_bytes(content, content_type)
-            return await self._annotate_image_with_retry(
-                image, "DOCUMENT_TEXT_DETECTION", language
-            )
+            try:
+                image_pages = image_pages_as_jpegs(content, content_type)
+            except ValueError as exc:
+                raise GoogleVisionProviderError(str(exc)) from exc
+            page_results = []
+            for page_index, image in enumerate(image_pages):
+                extracted = await self._annotate_image_with_retry(
+                    image, "DOCUMENT_TEXT_DETECTION", language
+                )
+                page_results.append(extracted)
+            if len(page_results) == 1:
+                return page_results[0]
+            return _clean_text("\n\n".join(
+                f"--- Page {index + 1} ---\n{value}"
+                for index, value in enumerate(page_results)
+                if value
+            ))[:100000]
 
         try:
             with fitz.open(stream=content, filetype="pdf") as pdf:
