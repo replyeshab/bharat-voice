@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://bharat:bharat_dev_password@localhost:5432/bharat_voice"
     redis_url: str = "redis://localhost:6379/0"
     redis_max_connections: int = 20
+    redis_connect_timeout_seconds: int = 3
+    redis_connect_retries: int = 3
+    redis_connect_retry_delay_seconds: int = 1
     database_pool_size: int = 5
     database_max_overflow: int = 5
     database_pool_timeout_seconds: int = 10
@@ -124,6 +127,9 @@ class Settings(BaseSettings):
 
     @field_validator(
         "redis_max_connections",
+        "redis_connect_timeout_seconds",
+        "redis_connect_retries",
+        "redis_connect_retry_delay_seconds",
         "database_pool_size",
         "database_pool_timeout_seconds",
         "database_pool_recycle_seconds",
