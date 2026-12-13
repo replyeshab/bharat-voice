@@ -59,7 +59,7 @@ export default function LandingPage() {
       <header className={`cinematic-nav ${mobileNavOpen ? "cinematic-nav--open" : ""}`}>
         <Link href="/" className="cinematic-brand" aria-label="Bharat Voice home">
           <span className="cinematic-brand-mark"><AudioLines size={21} strokeWidth={2.1} /></span>
-          <span className="cinematic-brand-type">bharat<span>voice</span><small>NEWS, IN YOUR LANGUAGE</small></span>
+          <span className="cinematic-brand-type">bharat<span>voice</span><small>EDUCATION, IN YOUR LANGUAGE</small></span>
         </Link>
         <nav className="cinematic-nav-links" id="public-navigation" aria-label="Main navigation">
           <a href="#how-it-works" onClick={() => setMobileNavOpen(false)}>How it works</a>
@@ -99,12 +99,12 @@ export default function LandingPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.85, ease: "easeOut" }}
             >
-              <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> A language-first news companion</div>
+              <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> A language-first companion</div>
               <h1 id="hero-title"><span>Language should</span><span>never be the</span><em>barrier.</em></h1>
               <p className="cinematic-hero-lede">
                 The story happening around you should feel close, wherever you come from.
-                Bharat Voice is building a simpler bridge from regional newspapers to
-                reading, understanding and listening in a familiar language.
+                Bharat Voice is building a simpler bridge from international languages to
+                reading, understanding and listening in a native language.
               </p>
               <div className="cinematic-hero-actions">
                 <motion.div whileHover={reduceMotion ? undefined : { y: -3, scale: 1.015 }} whileTap={reduceMotion ? undefined : { scale: 0.985 }}><Link href="/login" className="cinematic-button cinematic-button--red">Explore the workspace <ArrowRight size={16} /></Link></motion.div>
@@ -140,7 +140,7 @@ export default function LandingPage() {
         <motion.section className="cinematic-section cinematic-section--light" id="how-it-works" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.12 }} variants={sectionReveal}>
           <div className="cinematic-section-head">
             <div><span className="section-kicker">A thoughtful little journey</span><h2>From a printed page<br />to <em>shared understanding.</em></h2></div>
-            <p>Local news is more useful when it is accessible. Bharat Voice brings the essential steps into one calm, readable workspace.</p>
+            <p>From world class at your native language. Bharat Voice brings the essential steps into one calm, readable workspace.</p>
           </div>
           <div className="cinematic-step-grid">
             {steps.map((step, index) => {
@@ -190,7 +190,8 @@ export default function LandingPage() {
 
         <motion.section className="cinematic-section cinematic-section--about" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.16 }} variants={sectionReveal}>
           <div className="about-emblem"><Languages size={31} strokeWidth={1.3} /><span>BHARAT<br />VOICE</span></div>
-          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>For someone moving across states, a local newspaper can be a window into a new home. We want that window to be easier to open — without pretending that every language or dialect is already solved.</p></div>
+          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>The world is full of knowledge, but language should never determine who gets access to it.
+BharatVoice bridges the language gap by making high-quality educational content accessible in the languages people understand best. We empower learners to explore, understand, and engage with knowledge in their native languages—making learning more inclusive, accessible, and meaningful.Because everyone deserves the opportunity to learn, grow, and access knowledge, regardless of the language they speak.</p></div>
           <div className="about-note"><Sparkles size={18} /><strong>Built with care.</strong><span>Designed to grow with better data, better evaluation and the communities whose languages it represents.</span></div>
         </motion.section>
       </main>
