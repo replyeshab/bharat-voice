@@ -8,8 +8,8 @@ import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
 from arq.connections import ArqRedis
+from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from sqlalchemy import text as sql_text
 
