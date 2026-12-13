@@ -99,3 +99,15 @@ Security and quality area and rotate any credential that may have been exposed.
 - Background job failures are stored as stable, user-safe messages. Do not
   persist raw exception strings, provider response bodies, connection URLs or
   stack traces in fields returned by user-facing APIs.
+
+
+## Reverse-proxy client addresses
+
+The API does not trust `X-Forwarded-For` from arbitrary clients. Set
+`TRUSTED_PROXY_CIDRS` only to the documented CIDRs of the immediate reverse
+proxies that connect to the backend. The API walks the forwarded chain from
+right to left and selects the nearest untrusted address. Do not copy a client
+IP, a broad public range, or an unverified network into this setting. Without
+the allowlist, rate limits use the direct TCP peer address; on a proxy-hosted
+deployment that may group visitors behind the same proxy. Verify the hosting
+provider's actual proxy behavior before enabling this setting.
