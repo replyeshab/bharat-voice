@@ -19,7 +19,7 @@ The upload API stores the source privately and enqueues OCR. It does not wait fo
 
 Use the exact environment variable names defined in backend/app/core/config.py and backend/.env.example. At minimum, production must supply:
 
-- APP_ENV=production
+- APP_ENV=production and API_DOCS_ENABLED=false.
 - A unique SECRET_KEY of at least 32 characters.
 - CORS_ORIGINS and ALLOWED_HOSTS restricted to the deployed frontend/API domains.
 - DATABASE_URL for PostgreSQL and REDIS_URL for a private Redis instance.
@@ -116,7 +116,7 @@ Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_
 ## 9. API, Redis and database hardening
 
 - Production startup rejects local/default PostgreSQL and Redis URLs and requires a unique secret key. Development may continue to use local services.
-- Swagger, ReDoc and the OpenAPI endpoint are disabled whenever `APP_ENV` is not `development`. Keep interactive documentation local or behind a separately authenticated internal documentation environment.
+- Swagger, ReDoc and the OpenAPI endpoint are disabled by default; they require explicit `API_DOCS_ENABLED=true` in development and production rejects that setting. Keep interactive documentation local or behind a separately authenticated internal documentation environment.
 - Redis connections have an explicit per-process cap, socket timeouts and connection health checks. The rate-limit counter increment and first expiry are performed atomically.
 - Rate-limit keys are HMAC-derived; raw client IP addresses and request paths are not stored in Redis key names.
 - PostgreSQL API connections use a bounded pool, connection/command timeouts, statement timeout and idle-transaction timeout. Keep the total pool budget across API replicas and workers below the provider's connection limit.
