@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_env: str = "development"
+    api_docs_enabled: bool = False
     app_name: str = "Bharat Voice API"
     api_v1_prefix: str = "/api/v1"
     secret_key: str = "development-only-change-me"
@@ -167,6 +168,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def production_security(self):
         if self.app_env.lower() == "production":
+            if self.api_docs_enabled:
+                raise ValueError("API_DOCS_ENABLED must be false in production")
             if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
