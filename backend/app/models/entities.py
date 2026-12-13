@@ -163,6 +163,7 @@ class VideoTranscriptSession(Base):
     target_language: Mapped[str] = mapped_column(String(12), nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="active", index=True, nullable=False)
     consent_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    visual_consent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True, nullable=False
     )

@@ -19,6 +19,7 @@ import fitz
 from PIL import Image
 
 from app.core.config import settings
+from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.sarvam import SarvamClient
 
 MATH_SIGNAL = re.compile(
@@ -234,6 +235,8 @@ def _recognize_formula_with_pix2text(
 def _candidate_kind(block: dict[str, Any]) -> str | None:
     tag = str(block.get("layout_tag") or "").lower()
     text = str(block.get("text") or "")
+    if any(token in tag for token in ("handwriting", "handwritten", "cursive", "ink")):
+        return "handwriting"
     if any(token in tag for token in ("figure", "diagram", "chart", "graph", "image", "illustration", "picture", "photo", "photograph")):
         return "figure"
     if any(token in tag for token in ("formula", "equation", "math")):
@@ -243,8 +246,8 @@ def _candidate_kind(block: dict[str, Any]) -> str | None:
     if MATH_SIGNAL.search(text):
         return "formula"
     confidence = block.get("confidence")
-    if isinstance(confidence, (int, float)) and confidence < 0.62 and len(text.strip()) >= 8:
-        return "low_confidence_region"
+    if isinstance(confidence, (int, float)) and confidence < 0.72 and len(text.strip()) >= 4:
+        return "handwriting" if confidence < 0.48 else "low_confidence_region"
     return None
 
 
@@ -386,11 +389,9 @@ async def analyze_document_visual_regions(
     try:
         if content_type == "application/pdf":
             document = fitz.open(stream=original_file, filetype="pdf")
-        elif content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"}:
-            image = Image.open(io.BytesIO(original_file)).convert("RGB")
-            pdf_bytes = io.BytesIO()
-            image.save(pdf_bytes, format="PDF")
-            document = fitz.open(stream=pdf_bytes.getvalue(), filetype="pdf")
+        elif content_type in SUPPORTED_IMAGE_TYPES:
+            pdf_bytes = image_document_to_pdf(original_file, content_type)
+            document = fitz.open(stream=pdf_bytes, filetype="pdf")
         else:
             return []
     except (fitz.FileDataError, OSError, ValueError):
@@ -602,7 +603,7 @@ async def analyze_document_visual_regions(
                 except Exception as exc:
                     local_layout_warning = str(exc)[:240]
 
-        if content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"} and not selected:
+        if content_type in SUPPORTED_IMAGE_TYPES and not selected:
             page_metadata = pages[0] if pages and isinstance(pages[0], dict) else {}
             page_number = int(page_metadata.get("page_num") or 1)
             page_blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
@@ -620,7 +621,7 @@ async def analyze_document_visual_regions(
                 _context_for_block(page_blocks, 0) if page_blocks else "",
             ))
 
-        priority = {"formula": 0, "mixed_page": 1, "figure": 2, "table": 3, "low_confidence_region": 4}
+        priority = {"formula": 0, "handwriting": 1, "mixed_page": 2, "figure": 3, "table": 4, "low_confidence_region": 5}
         selected.sort(
             key=lambda item: (
                 priority.get(item[3], 4),
@@ -665,18 +666,22 @@ async def analyze_document_visual_regions(
                 prompt = (
                     "Inspect this cropped region from a student learning document. "
                     "The nearby OCR text and any local LaTeX candidate are context only, not ground truth. "
-                    "Transcribe only what can be read from the image. For equations, return a LaTeX "
-                    "candidate while preserving every operator, sign, exponent, subscript, bracket, "
-                    "fraction and Greek symbol. Never fill an unclear symbol by guessing. For figures "
-                    "and diagrams, describe visible labels, axes, nodes, arrows, connections and spatial "
-                    "relationships; do not infer facts not shown. For tables, preserve row and column "
-                    "order, labels, units and empty cells. Separate direct observations from "
-                    "uncertainties. Return JSON only with keys: kind, transcription, latex_candidate, "
-                    "structural_description, labels, relationships, uncertainties, needs_human_review. "
-                    "Always set needs_human_review to true for mathematical notation or ambiguous content.\n\n"
-                    f"Expected region class: {kind}\n"
-                    f"Page: {page_number}\n"
-                    f"Nearby OCR context:\n{context or '[no adjacent OCR text]'}\n"
+                    "Transcribe only what can be read from the image. For handwriting, preserve the "
+                    "writer's line breaks, spelling, punctuation, symbols, abbreviations and crossed-out "
+                    "or unreadable spans; do not silently normalize spelling or infer missing words. "
+                    "Return a literal transcription and isolate uncertain spans as [unclear] with an "
+                    "explanation in uncertainties. Do not claim a writer identity or infer personal traits. "
+                    "For equations, return a LaTeX candidate while preserving every operator, sign, exponent, "
+                    "subscript, bracket, fraction and Greek symbol. Never fill an unclear symbol by guessing. "
+                    "For figures and diagrams, describe visible labels, axes, nodes, arrows, connections and "
+                    "spatial relationships; do not infer facts not shown. For tables, preserve row and column "
+                    "order, labels, units and empty cells. Separate direct observations from uncertainties. "
+                    "Return JSON only with keys: kind, transcription, latex_candidate, structural_description, "
+                    "labels, relationships, uncertainties, needs_human_review. Always set needs_human_review "
+                    "to true for handwriting, mathematical notation or ambiguous content.\\n\\n"
+                    f"Expected region class: {kind}\\n"
+                    f"Page: {page_number}\\n"
+                    f"Nearby OCR context:\\n{context or '[no adjacent OCR text]'}\\n"
                     f"Independent Pix2Text LaTeX candidate (may be wrong): {pix2text_candidate or '[not available]'}"
                 )
                 async with semaphore:

@@ -52,11 +52,25 @@
     }
     lastCurrentSrc = currentSrc;
     if (!Number.isFinite(video.currentTime) || video.currentTime < 0) return;
+    const rect = video.getBoundingClientRect();
+    const viewportWidth = Math.max(1, window.innerWidth);
+    const viewportHeight = Math.max(1, window.innerHeight);
+    const clippedLeft = Math.max(0, Math.min(viewportWidth, rect.left));
+    const clippedTop = Math.max(0, Math.min(viewportHeight, rect.top));
+    const clippedRight = Math.max(0, Math.min(viewportWidth, rect.right));
+    const clippedBottom = Math.max(0, Math.min(viewportHeight, rect.bottom));
+    const videoRect = {
+      x: clippedLeft / viewportWidth,
+      y: clippedTop / viewportHeight,
+      width: Math.max(0, clippedRight - clippedLeft) / viewportWidth,
+      height: Math.max(0, clippedBottom - clippedTop) / viewportHeight,
+    };
 
     chrome.runtime.sendMessage({
       type: "VIDEO_CLOCK_SYNC",
       clock: {
         video_time_s: video.currentTime,
+        video_rect: videoRect,
         playback_rate: Number.isFinite(video.playbackRate) && video.playbackRate > 0
           ? video.playbackRate
           : 1,

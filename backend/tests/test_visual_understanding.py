@@ -16,13 +16,15 @@ def _image_bytes(size=(320, 240)) -> bytes:
     return output.getvalue()
 
 
-def test_candidate_kind_routes_formula_figure_table_and_math_text():
+def test_candidate_kind_routes_formula_figure_table_handwriting_and_math_text():
     assert visual._candidate_kind({"layout_tag": "Formula"}) == "formula"
     assert visual._candidate_kind({"layout_tag": "Diagram"}) == "figure"
     assert visual._candidate_kind({"layout_tag": "Table"}) == "table"
+    assert visual._candidate_kind({"layout_tag": "handwritten_text"}) == "handwriting"
+    assert visual._candidate_kind({"text": "cursive notes", "confidence": 0.31}) == "handwriting"
+    assert visual._candidate_kind({"text": "unclear sentence", "confidence": 0.58}) == "low_confidence_region"
     assert visual._candidate_kind({"text": r"\frac{a}{b} = c"}) == "formula"
     assert visual._candidate_kind({"text": "An ordinary prose sentence."}) is None
-
 
 def test_box_overlap_handles_partial_and_disjoint_regions():
     assert visual._boxes_overlap([0, 0, 10, 10], [0, 0, 10, 10]) == 1

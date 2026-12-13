@@ -5,9 +5,11 @@ import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, P
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, apiBlob, ApiError, type DocumentRecord } from "@/lib/api";
 import { MathExpression } from "@/components/math-expression";
+import { ConceptMapView, type ConceptMapData } from "@/components/concept-map";
 
 type ChatSource = {
   reference_id: number;
+  evidence_type?: "text" | "visual";
   document_id: string | null;
   document_name: string | null;
   page_number: number | null;
@@ -50,12 +52,17 @@ type VisualObservation = {
   structural_description?: string | null;
   labels?: unknown;
   relationships?: unknown;
+  transcription?: string | null;
+  latex_candidate?: string | null;
+  ocr_text?: string;
   uncertainties?: unknown;
   review_status: "unverified" | string;
 };
 
 type SummaryResult = {
   summary: string;
+  concept_map?: ConceptMapData | null;
+  concept_map_warning?: string | null;
   summary_style: SummaryStyle;
   response_language: string;
   document_name: string;
@@ -101,6 +108,7 @@ type VideoTranscriptSessionSummary = {
   source_language: string;
   target_language: string;
   status: "active" | "completed" | "interrupted" | "failed" | string;
+  visual_consent?: boolean;
   started_at: string;
   ended_at: string | null;
   segment_count: number;
@@ -133,6 +141,8 @@ type VideoTranscriptDetail = VideoTranscriptSessionSummary & {
 
 type VideoSummaryResult = {
   session_id: string;
+  concept_map?: ConceptMapData | null;
+  concept_map_warning?: string | null;
   source_title: string;
   summary: string;
   summary_style: SummaryStyle;
@@ -992,11 +1002,16 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
+                {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
+                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
                   <div className="mt-3 space-y-3">
                     {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
+                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR candidate: <code className="break-words">{item.ocr_text}</code></p>}
+                      {item.transcription && <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">Visual transcription candidate · unverified</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div>}
+                      {item.latex_candidate && <div className="mt-2 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">Formula candidate · unverified</p><MathExpression latex={item.latex_candidate} displayMode /></div>}
                       {item.structural_description && <p className="mt-2 text-sm leading-6 text-slate-800">{item.structural_description}</p>}
                       {item.labels != null && <p className="mt-2 text-xs text-slate-600">Labels: {typeof item.labels === "string" ? item.labels : JSON.stringify(item.labels)}</p>}
                       {item.relationships != null && <p className="mt-2 text-xs text-slate-600">Relationships: {typeof item.relationships === "string" ? item.relationships : JSON.stringify(item.relationships)}</p>}
@@ -1036,7 +1051,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
-                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
             {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
@@ -1126,7 +1141,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               {videoSessions.length > 0 && <div className="mt-4 space-y-2">
                 {videoSessions.map((item) => <button key={item.id} type="button" onClick={() => { setSelectedVideoSessionId(item.id); setVideoSummary(null); setVideoChatMessages([]); setVideoQuestion(""); }} className={`w-full rounded-xl border p-3 text-left transition ${selectedVideoSessionId === item.id ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
                   <div className="flex items-center justify-between gap-2"><strong className="truncate text-sm text-slate-900">{item.source_title}</strong><span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase text-slate-600">{item.status}</span></div>
-                  <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over</p>
+                  <p className="mt-1 text-xs text-slate-500">{new Date(item.started_at).toLocaleString()} · {item.segment_count} segments · {item.target_language.toUpperCase()} voice-over{item.visual_consent ? " · visual analysis enabled" : ""}</p>
                 </button>)}
               </div>}
               {videoSessionLoading && <p className="mt-4 text-sm text-slate-500">Loading transcript segments…</p>}
@@ -1145,19 +1160,21 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </div>
                 {videoSummary && <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <div className="flex items-center justify-between gap-2"><strong className="text-sm text-slate-900">Video study summary</strong><span className="text-[10px] uppercase text-slate-500">{videoSummary.summary_style}</span></div>
+                  {videoSummary.concept_map && <ConceptMapView map={videoSummary.concept_map} showSourcePages={false} />}
+                  {Boolean(videoSummary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The transcript summary is ready, but its concept map could not be generated.</p>}
                   <div className="mt-3 space-y-3">{renderStudyNotes(videoSummary.summary)}</div>
                   <p className="mt-3 border-t border-slate-200 pt-2 text-[11px] leading-5 text-slate-500">{videoSummary.segments_processed} segments summarized. {videoSummary.timestamp_note}</p>
                   <details className="mt-3 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Show source-time references</summary><div className="mt-2 max-h-32 space-y-1 overflow-y-auto">{videoSummary.reference_timestamps.map((reference) => <p key={reference.reference}>[S{reference.reference}] {reference.video_start && reference.video_end ? `Video ~${reference.video_start}–${reference.video_end}` : `Audio ${reference.audio_start}–${reference.audio_end}`}</p>)}</div></details>
                 </div>}
                 <div className="mt-4 max-h-[480px] space-y-3 overflow-y-auto border-t border-slate-100 pt-4">
                   {selectedVideoSession.segments.map((segment) => <article key={segment.id} className="border-b border-slate-100 pb-3 last:border-b-0">
-                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">Segment {segment.sequence_index + 1}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.video_start && segment.video_end ? `Video ~${segment.video_start} – ${segment.video_end}` : segment.audio_start ? `Audio ${segment.audio_start}${segment.audio_end ? ` – ${segment.audio_end}` : ""}` : "Time unavailable"}</time></div>
+                    <div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-slate-500">{segment.source_language === "visual" ? "Visual frame analysis · unverified" : `Segment ${segment.sequence_index + 1}`}</span><time className="text-[10px] tabular-nums text-slate-500">{segment.video_start && segment.video_end ? `Video ~${segment.video_start} – ${segment.video_end}` : segment.audio_start ? `Audio ${segment.audio_start}${segment.audio_end ? ` – ${segment.audio_end}` : ""}` : "Time unavailable"}</time></div>
                     <p className="whitespace-pre-wrap text-xs leading-5 text-slate-800">{segment.source_text}</p>
                     {segment.translated_text && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-rose-800">{segment.translated_text}</p>}
                   </article>)}
                 </div>
                 <section className="mt-5 border-t border-slate-100 pt-4">
-                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers are checked against saved transcript segments and cite sampled video-time estimates when available, with captured-audio offsets as fallback.</p></div>
+                  <div><h4 className="text-sm font-semibold text-slate-900">Ask this video lesson</h4><p className="mt-1 text-xs leading-5 text-slate-500">Answers use saved speech transcripts and optional sampled-frame observations, citing approximate video-time references when available.</p></div>
                   {videoChatMessages.length > 0 && <div className="mt-3 max-h-[360px] space-y-3 overflow-y-auto">
                     {videoChatMessages.map((message, index) => <article key={index} className={message.role === "user" ? "ml-6 rounded-xl bg-slate-100 p-3" : "mr-2 rounded-xl border border-slate-200 bg-white p-3"}>
                       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "YOU" : "BHARATVOICE"}</p>

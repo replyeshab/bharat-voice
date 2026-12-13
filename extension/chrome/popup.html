@@ -54,6 +54,11 @@
         <span>I agree to send this tab's audio to BharatVoice and its configured speech/translation providers. I also consent to saving the finalized source transcript and translated text in my private Video Learning library until I delete it.</span>
       </label>
 
+      <label class="consent">
+        <input id="visual-consent" type="checkbox">
+        <span>Optional: analyse up to 60 reduced samples of the visible video-player area, taken about every 30 seconds, to understand slides, diagrams and visible handwriting. The extension crops to the player bounds and skips a sample when those bounds are unavailable. Cropped frames are sent to BharatVoice's configured vision provider and may use paid provider quota. Only text observations and approximate timestamps are saved; frame images are not retained.</span>
+      </label>
+
       <div class="actions">
         <button id="start" class="primary">Start live voice-over</button>
         <button id="stop" class="secondary" disabled>Stop</button>

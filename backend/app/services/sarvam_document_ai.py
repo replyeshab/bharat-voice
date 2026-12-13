@@ -15,6 +15,7 @@ import fitz
 import httpx
 
 from app.core.config import settings
+from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.sarvam import LANGUAGE_CODES
 
 
@@ -195,27 +196,20 @@ class SarvamDocumentAIClient:
         if not content:
             raise SarvamDocumentAIError("The uploaded document is empty.")
         language_code = self._language(language)
+        parse_filename = filename
         if content_type == "application/pdf":
             batches = self._pdf_batches(content)
-        elif content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"}:
-            image_type = content_type
-            image_content = content
-            if content_type == "image/webp":
-                try:
-                    from PIL import Image
-
-                    converted = io.BytesIO()
-                    with Image.open(io.BytesIO(content)) as image:
-                        image.convert("RGB").save(converted, format="JPEG", quality=94)
-                    image_content = converted.getvalue()
-                    image_type = "image/jpeg"
-                except (OSError, ValueError) as exc:
-                    raise SarvamDocumentAIError("The WEBP image could not be converted for Document AI.") from exc
-            batches = [(image_content, 0)]
-            content_type = image_type
+        elif content_type in SUPPORTED_IMAGE_TYPES:
+            try:
+                normalized_pdf = image_document_to_pdf(content, content_type)
+            except ValueError as exc:
+                raise SarvamDocumentAIError(str(exc)) from exc
+            batches = self._pdf_batches(normalized_pdf)
+            content_type = "application/pdf"
+            parse_filename = f"{filename.rsplit('.', 1)[0]}.pdf"
         else:
             raise SarvamDocumentAIError(
-                "Sarvam Vision Document AI accepts PDF, PNG, JPEG, WEBP or TIFF."
+                "Sarvam Vision Document AI accepts PDF, PNG, JPEG, WEBP, BMP, GIF or TIFF."
             )
 
         all_pages: list[dict[str, Any]] = []
@@ -224,7 +218,7 @@ class SarvamDocumentAIClient:
             batch_type = "application/pdf" if content_type == "application/pdf" else content_type
             payload = await self._parse_batch(
                 batch_content,
-                filename if len(batches) == 1 else f"{filename}-pages-{page_offset + 1}",
+                parse_filename if len(batches) == 1 else f"{parse_filename.rsplit('.', 1)[0]}-pages-{page_offset + 1}.pdf",
                 batch_type,
                 language_code,
             )

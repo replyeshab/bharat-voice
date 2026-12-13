@@ -1,7 +1,22 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>BharatVoice audio engine</title></head>
+<head>
+  <meta charset="utf-8">
+  <title>BharatVoice media engine</title>
+  <style>
+    #tab-video {
+      position: fixed;
+      left: -10000px;
+      top: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
 <body>
+  <video id="tab-video" autoplay muted playsinline></video>
   <script src="offscreen.js"></script>
 </body>
 </html>

@@ -223,3 +223,29 @@ async def test_bodhan_ocr_does_not_retry_quota_or_provider_errors(monkeypatch):
         await client.extract_document_text(_sample_png(), "image/png")
 
     assert calls["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_bodhan_ocr_preserves_multipage_tiff_boundaries(monkeypatch):
+    image = Image.new("RGB", (64, 48), "white")
+    second = Image.new("RGB", (64, 48), "black")
+    output = io.BytesIO()
+    image.save(output, format="TIFF", save_all=True, append_images=[second])
+    image.close()
+    second.close()
+
+    client = object.__new__(BodhanClient)
+    observed = []
+
+    async def fake_page(self, image_bytes):
+        observed.append(image_bytes)
+        return f"Recognized TIFF page {len(observed)}"
+
+    monkeypatch.setattr(client, "_post_ocr_page", fake_page.__get__(client, BodhanClient))
+    result = await client.extract_document_text(output.getvalue(), "image/tiff")
+
+    assert len(observed) == 2
+    assert "--- Page 1 ---" in result
+    assert "Recognized TIFF page 1" in result
+    assert "--- Page 2 ---" in result
+    assert "Recognized TIFF page 2" in result

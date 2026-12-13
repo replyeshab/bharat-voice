@@ -14,6 +14,8 @@ Create a versioned, consented dataset with a stable document ID and source page/
 - Worked examples where formulas and matrices depend on nearby topic context.
 - Tables, diagrams and figure captions.
 - Documents with ambiguous or genuinely unreadable regions, so abstention is tested too.
+- Handwritten notes covering print-like handwriting, cursive, mixed print/cursive, slanted writing, overwrites, arrows, margin annotations, crossed-out words and dense mathematical notation.
+- Lecture frames from whiteboards, slide decks, screen shares, diagrams, code, handwritten derivations and low-resolution or motion-blurred content.
 
 Keep documents from the same source in one split. Do not put pages from one document in both training and held-out evaluation sets. Store ground truth independently from model output.
 
@@ -27,13 +29,16 @@ ordinary photographed documents. Split by source document, not by page.
 
 | Area | Metric | Measurement |
 |---|---|---|
-| Layout detection | Region precision / recall / F1 | Match predicted Formula, Figure, Table and Text regions to reviewed regions at a declared IoU threshold |
+| Layout detection | Region precision / recall / F1 | Match predicted Formula, Figure, Table, Handwriting and Text regions to reviewed regions at a declared IoU threshold |
+| Handwriting transcription | CER / WER by writing style | Compare literal transcription against human transcriptions; report separately for cursive, print-like, mixed scripts, marginalia and mathematical handwriting |
+| Handwriting abstention | Unreadable-span precision / recall | Check whether uncertain regions are marked [unclear] instead of guessed; report false-abstention and missed-uncertainty rates |
 | Region localization | IoU / mAP@0.5 | Compare predicted boxes with human-annotated boxes; report by region class |
 | Formula recognition | Exact LaTeX match | Normalize whitespace and harmless wrapper delimiters only; preserve symbols, signs, grouping, order, superscripts and subscripts |
 | Formula recognition | Normalized edit distance / CDM | Compare token/character edit distance on the exact formula corpus; publish normalization rules |
 | Matrix recognition | Dimension exact match | Correct number of rows and columns |
 | Matrix recognition | Entry accuracy | Exact entry values at their correct row and column positions |
 | Visual descriptions | Label recall and relation F1 | Check labels, arrows, axes, node connections and table structure against source annotations |
+| Generated concept maps | Node/edge precision and recall | Compare each concept and relationship with the notes and reviewed source evidence; reject unsupported causal links |
 | Grounding | Unsupported-detail rate | Fraction of described labels/relationships not visible in the source crop |
 | Selective routing | Vision-call rate | Candidate crops sent to the VLM divided by pages and total detected regions |
 | Selective routing | Latency and cost per page | Report p50/p95 parse, local layout, crop, VLM and end-to-end times/cost separately |
@@ -79,18 +84,24 @@ multiple speaker conditions. Split by source lecture, not by transcript segment.
 |---|---|---|
 | Speech recognition | WER / CER | Compare source transcript segments against manually corrected reference transcripts, per language |
 | Segmentation | Boundary precision / recall | Compare provider utterance boundaries with manually reviewed sentence/utterance boundaries |
-| Audio offsets | Offset error | Compare captured-audio offsets with reference audio positions; do not call these video timestamps until media-clock synchronization exists |
+| Audio offsets | Offset error | Compare captured-audio offsets with reference audio positions |
+| Player-clock estimates | Coverage and absolute timing error | Compare sampled player-clock estimates with manually recorded currentTime references; report by pause, seek, playback-rate and source-change scenario |
+| Visual frame sampling | Frame coverage / duplicate rate | Compare requested sample opportunities with successfully analysed frames, and detect duplicate or stale samples |
+| Frame understanding | OCR CER/WER, label recall, relation F1 | Compare slide/whiteboard transcriptions and diagram observations with human-labelled frame references; report separately from audio ASR |
 | Translation | Human adequacy and terminology preservation | Native-speaker review of technical terms, negation, names, units and formula words |
-| Video summaries | Key-concept coverage and unsupported-detail rate | Compare summaries against reviewed lecture outlines and transcript evidence |
-| Video Q&A | Citation precision and answer support | Review every cited segment, audio offset and factual claim |
+| Video summaries | Key-concept coverage and unsupported-detail rate | Compare summaries against reviewed lecture outlines, transcript evidence and sampled-frame ground truth |
+| Video concept maps | Node/edge precision and unsupported-relation rate | Check generated concepts and arrows against reviewed lecture content; include visual-only concepts separately |
+| Video Q&A | Citation precision and answer support | Review every cited speech segment or visual-frame observation, approximate video time and factual claim |
 | Live reliability | Segment-loss rate and reconnect success | Exercise stop, disconnect, provider failure, browser close and long-running sessions |
 | Voice-over latency | p50/p95 speech-to-speech latency | Measure from source utterance finalization to first translated audio playback |
 | Synchronization | Drift after pause/seek/rate changes | Measure against the actual video media clock after synchronization is implemented |
 
-A captured-audio offset is not a video media timestamp. Until an explicit media-clock
-mapping is measured and maintained through pause, seek and playback-rate changes,
-the product must label citations as audio-relative and must not expose a seek action
-that implies exact synchronization.
+Captured-audio offsets and sampled player-clock estimates are different measurements.
+The extension records approximate player-clock references by sampling the active HTML
+video element; these must be evaluated against manually recorded currentTime values
+through pause, seek, playback-rate and source-change scenarios. They are not frame-
+accurate timestamps or guaranteed seek positions. Frame-observation times are estimates
+and must be reported separately from speech-segment timing.
 
 ## 3. Initial release gates
 
@@ -102,7 +113,9 @@ These are minimum proposed gates for a candidate release. Establish a baseline f
 4. **Citation quality:** target at least 98% citation precision on the reviewed Q&A set; every answer claim marked as source-grounded must be traceable to its cited page.
 5. **Retrieval:** report Recall@5, MRR@5 and NDCG@5 overall and per language. A new retriever must beat the BM25 baseline on the agreed held-out set without a material low-resource-language regression.
 6. **Translation:** native reviewers should score adequacy at least 4/5 on average per target language; names, dates, amounts, negation and technical notation must be checked as critical facts, not hidden inside an aggregate score.
-7. **Reliability:** deterministic unit/integration tests for provider errors, timeouts, malformed JSON, storage failures and duplicate job submissions must pass. External provider smoke tests are separately labelled and never required for offline unit-test success.
+7. **Visual grounding:** report handwriting CER/WER, unreadable-span detection, visual label recall, relation F1, concept-map edge precision and unsupported visual-detail rate. Visual model output remains marked unverified until it meets the agreed human-review gates.
+8. **Video frames:** report real-Chrome frame coverage, per-session cap behavior, frame OCR/diagram scores and timing error independently from speech recognition.
+9. **Reliability:** deterministic unit/integration tests for provider errors, timeouts, malformed JSON, storage failures and duplicate job submissions must pass. External provider and browser smoke tests are separately labelled and never inferred from offline unit-test success.
 
 A gate is **not measured** until its dataset, sample count, model/provider version, run date and raw results are recorded.
 
