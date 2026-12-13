@@ -16,6 +16,10 @@ ALLOWED = {
     ".jpg": {"image/jpeg"},
     ".jpeg": {"image/jpeg"},
     ".webp": {"image/webp"},
+    ".bmp": {"image/bmp"},
+    ".gif": {"image/gif"},
+    ".tif": {"image/tiff"},
+    ".tiff": {"image/tiff"},
     ".docx": {DOCX_MIME},
     ".pptx": {PPTX_MIME},
 }
@@ -25,7 +29,7 @@ def inspect_file(filename: str, content_type: str | None, data: bytes) -> str:
     """Validate extension, declared MIME, size and file/container signature."""
     suffix = PurePath(filename).suffix.lower()
     if suffix not in ALLOWED:
-        raise HTTPException(415, "Only PDF, PNG, JPG, WEBP, DOCX and PPTX files are accepted")
+        raise HTTPException(415, "Only PDF, PNG, JPG, WEBP, BMP, GIF, TIFF, DOCX and PPTX files are accepted")
     if content_type not in ALLOWED[suffix]:
         raise HTTPException(415, "File extension and declared content type do not match")
     if not data or len(data) > settings.max_upload_bytes:
@@ -46,6 +50,10 @@ def inspect_file(filename: str, content_type: str | None, data: bytes) -> str:
         ".jpg": data.startswith(b"\xff\xd8\xff"),
         ".jpeg": data.startswith(b"\xff\xd8\xff"),
         ".webp": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+        ".bmp": data.startswith(b"BM"),
+        ".gif": data.startswith((b"GIF87a", b"GIF89a")),
+        ".tif": data.startswith((b"II*\\x00", b"MM\\x00*")),
+        ".tiff": data.startswith((b"II*\\x00", b"MM\\x00*")),
     }
     if not signatures[suffix]:
         raise HTTPException(415, "The file content does not match its declared format")
