@@ -39,7 +39,7 @@ def configuration_issues(config: Any) -> list[str]:
     database_url = str(getattr(config, "database_url", "") or "")
     database_host = urlsplit(database_url).hostname if database_url else None
     if (
-        not database_url.startswith(("postgresql+asyncpg://", "postgresql://"))
+        not database_url.startswith(("postgresql+asyncpg://", "postgresql://", "postgres://"))
         or not database_host
         or database_host in {"localhost", "127.0.0.1", "::1"}
     ):
