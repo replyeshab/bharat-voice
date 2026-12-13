@@ -170,10 +170,27 @@ class Settings(BaseSettings):
             if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
+            origins = self.allowed_origins
+            if not origins or any(
+                urlsplit(origin).scheme != "https"
+                or not urlsplit(origin).hostname
+                or "*" in urlsplit(origin).hostname
+                for origin in origins
+            ):
+                raise ValueError("CORS_ORIGINS must contain explicit HTTPS origins in production")
+
+            hosts = self.allowed_hostnames
+            if not hosts or any(
+                host == "*" or host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+                or "*" in host
+                for host in hosts
+            ):
+                raise ValueError("ALLOWED_HOSTS must contain explicit public hostnames in production")
+
             database = urlsplit(self.database_url)
             database_host = (database.hostname or "").lower()
             if (
-                database.scheme not in {"postgresql+asyncpg", "postgresql"}
+                database.scheme not in {"postgresql+asyncpg", "postgresql", "postgres"}
                 or not database_host
                 or database_host in {"localhost", "127.0.0.1", "::1"}
             ):
@@ -198,8 +215,8 @@ class Settings(BaseSettings):
     @property
     def async_database_url(self) -> str:
         """Normalize provider PostgreSQL URLs to the asyncpg SQLAlchemy dialect."""
-        if self.database_url.startswith("postgresql://"):
-            return "postgresql+asyncpg://" + self.database_url.removeprefix("postgresql://")
+        if self.database_url.startswith(("postgresql://", "postgres://")):
+            return "postgresql+asyncpg://" + self.database_url.split("://", 1)[1]
         return self.database_url
 
     @property
