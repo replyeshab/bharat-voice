@@ -1,10 +1,10 @@
 import asyncio
 import json
 import re
-
-import structlog
 from typing import Literal
 from uuid import UUID
+
+import structlog
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
