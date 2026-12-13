@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,6 +17,15 @@ class Settings(BaseSettings):
     allowed_hosts: str = "localhost,127.0.0.1"
     database_url: str = "postgresql+asyncpg://bharat:bharat_dev_password@localhost:5432/bharat_voice"
     redis_url: str = "redis://localhost:6379/0"
+    redis_max_connections: int = 20
+    database_pool_size: int = 5
+    database_max_overflow: int = 5
+    database_pool_timeout_seconds: int = 10
+    database_pool_recycle_seconds: int = 1800
+    database_connect_timeout_seconds: int = 10
+    database_command_timeout_seconds: int = 60
+    database_statement_timeout_ms: int = 60000
+    database_idle_transaction_timeout_ms: int = 60000
     storage_backend: str = "local"
     local_storage_path: str = "./var/uploads"
     max_upload_bytes: int = 15 * 1024 * 1024
@@ -112,12 +122,52 @@ class Settings(BaseSettings):
             raise ValueError("SECRET_KEY must contain at least 32 characters")
         return value
 
+    @field_validator(
+        "redis_max_connections",
+        "database_pool_size",
+        "database_pool_timeout_seconds",
+        "database_pool_recycle_seconds",
+        "database_connect_timeout_seconds",
+        "database_command_timeout_seconds",
+        "database_statement_timeout_ms",
+        "database_idle_transaction_timeout_ms",
+    )
+    @classmethod
+    def validate_positive_runtime_limits(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("Runtime connection and timeout settings must be positive")
+        return value
+
+    @field_validator("database_max_overflow")
+    @classmethod
+    def validate_database_max_overflow(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("DATABASE_MAX_OVERFLOW cannot be negative")
+        return value
+
     @model_validator(mode="after")
     def production_security(self):
-        if self.app_env == "production" and (
-            len(self.secret_key) < 32 or self.secret_key == "development-only-change-me"
-        ):
-            raise ValueError("A strong SECRET_KEY of at least 32 characters is required in production")
+        if self.app_env.lower() == "production":
+            if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
+                raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
+
+            database = urlsplit(self.database_url)
+            database_host = (database.hostname or "").lower()
+            if (
+                database.scheme not in {"postgresql+asyncpg", "postgresql"}
+                or not database_host
+                or database_host in {"localhost", "127.0.0.1", "::1"}
+            ):
+                raise ValueError("DATABASE_URL must point to a non-local PostgreSQL service in production")
+
+            redis = urlsplit(self.redis_url)
+            redis_host = (redis.hostname or "").lower()
+            if (
+                redis.scheme not in {"redis", "rediss"}
+                or not redis_host
+                or redis_host in {"localhost", "127.0.0.1", "::1"}
+            ):
+                raise ValueError("REDIS_URL must point to a non-local Redis service in production")
         return self
 
     @model_validator(mode="after")
