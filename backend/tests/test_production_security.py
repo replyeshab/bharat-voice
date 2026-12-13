@@ -64,8 +64,8 @@ def test_production_accepts_explicit_remote_postgres_and_redis():
         _env_file=None,
         app_env="production",
         secret_key="production-secret-" + "x" * 40,
-            cors_origins="https://bharatvoice.live",
-            allowed_hosts="bharatvoice.live,api.bharatvoice.live",
+        cors_origins="https://bharatvoice.live",
+        allowed_hosts="bharatvoice.live,api.bharatvoice.live",
         database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
         redis_url="rediss://default:password@redis.internal:6379/0",
     )
