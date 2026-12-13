@@ -174,6 +174,9 @@ class Settings(BaseSettings):
             if not origins or any(
                 urlsplit(origin).scheme != "https"
                 or not urlsplit(origin).hostname
+                or bool(urlsplit(origin).path or urlsplit(origin).query or urlsplit(origin).fragment)
+                or urlsplit(origin).username is not None
+                or urlsplit(origin).password is not None
                 or "*" in urlsplit(origin).hostname
                 for origin in origins
             ):
