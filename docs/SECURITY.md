@@ -57,11 +57,13 @@ values later deleted from a file, as potentially disclosed.
 
 ## Automated checks
 
-The Secret scanning GitHub Actions workflow runs Gitleaks on pull requests,
-pushes to `main`, and on a daily schedule. It checks the full history of the
-checked-out branch. Keep GitHub's built-in Secret Protection / secret-scanning
-alerts enabled for this public repository as an independent check of repository
-history and other supported GitHub content.
+The Secret scanning workflow checks pull requests, pushes to `main`, and runs
+daily. It checks out all branches and tags with full history, verifies the
+Gitleaks CLI release checksum, then scans Git history across all fetched refs.
+A successful run means Gitleaks found no matches under its current detection
+rules in the history it received. It cannot guarantee that every possible
+secret format is detectable and does not inspect private deployment settings.
 
-A clean scanner run does not prove that every provider-specific secret type is
-detectable, and it does not replace credential rotation after a confirmed leak.
+Keep GitHub's built-in Secret Protection / secret-scanning alerts enabled as an
+independent check of supported GitHub content. Review alerts in the repository's
+Security and quality area and rotate any credential that may have been exposed.
