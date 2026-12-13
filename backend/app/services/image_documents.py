@@ -23,6 +23,7 @@ MAX_IMAGE_PIXELS = 40_000_000
 MAX_TIFF_PAGES = 20
 JPEG_PAGE_BYTES = 6_000_000
 PDF_POINTS_PER_PIXEL = 72.0 / 150.0
+MAX_PDF_PAGE_POINTS = 14_000.0
 
 
 class ImageDocumentError(ValueError):
@@ -110,9 +111,13 @@ def image_document_to_pdf(content: bytes, content_type: str) -> bytes:
         for jpeg in jpeg_pages:
             with Image.open(BytesIO(jpeg)) as image:
                 width, height = image.size
+            scale = min(
+                PDF_POINTS_PER_PIXEL,
+                MAX_PDF_PAGE_POINTS / max(width, height, 1),
+            )
             page = pdf.new_page(
-                width=max(1.0, width * PDF_POINTS_PER_PIXEL),
-                height=max(1.0, height * PDF_POINTS_PER_PIXEL),
+                width=max(1.0, width * scale),
+                height=max(1.0, height * scale),
             )
             page.insert_image(page.rect, stream=jpeg)
         return pdf.tobytes(garbage=3, deflate=True)
