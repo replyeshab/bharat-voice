@@ -110,8 +110,10 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
     redis_client = Redis.from_url(
         settings.redis_url,
         decode_responses=True,
+        max_connections=settings.redis_max_connections,
         socket_connect_timeout=3,
         socket_timeout=3,
+        health_check_interval=30,
     )
     try:
         results["redis"] = {"ok": bool(await redis_client.ping())}
