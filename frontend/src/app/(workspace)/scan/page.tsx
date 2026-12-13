@@ -10,7 +10,7 @@ import { ImageCropper } from "@/components/image-cropper";
 const MAX_SIZE = 15 * 1024 * 1024;
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-const ACCEPTED = ["application/pdf", "image/png", "image/jpeg", "image/webp", DOCX_MIME, PPTX_MIME];
+const ACCEPTED = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/bmp", "image/gif", "image/tiff", DOCX_MIME, PPTX_MIME];
 const OCR_LANGUAGE_DETAILS: Record<string, string> = {
   gon: "Gondi — Devanagari script baseline; not language-finetuned",
   unr: "Mundari — Devanagari script baseline; not language-finetuned",
@@ -58,7 +58,7 @@ export default function ScanPage() {
   function choose(next: File | null) {
     setError(""); setPreview(""); setFile(null); setUploadKey("");
     if (!next) return;
-    if (!ACCEPTED.includes(next.type)) { setError("Choose a PDF, PNG, JPG or WEBP file."); return; }
+    if (!ACCEPTED.includes(next.type)) { setError("Choose a PDF, PNG, JPG, WEBP, BMP, GIF, TIFF, DOCX or PPTX file."); return; }
     if (next.size > MAX_SIZE) { setError("The file is larger than 15 MB. Please choose a smaller file."); return; }
     setFile(next);
     setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -67,7 +67,8 @@ export default function ScanPage() {
       setPaidOcrConsent(false);
       return;
     }
-    setPreview(URL.createObjectURL(next));
+    // TIFF previews are not consistently supported by browsers; keep the file uploadable without a broken preview.
+    if (next.type !== "image/tiff") setPreview(URL.createObjectURL(next));
   }
   function choosePdfBatch(fileList: FileList | null) {
     const selected = Array.from(fileList ?? []);
@@ -148,8 +149,8 @@ export default function ScanPage() {
       setBatchBusy(false);
     }
   }
-  return <><PageTitle eyebrow="DOCUMENT INTAKE" title="Bring the words into reach." subtitle="Upload lecture notes, textbook pages, assignments, scanned chapters or PDFs. Choose a supported OCR provider, then review the extracted text before studying." />
-    <div className="upload-layout"><section className="card upload-card"><div className={`dropzone ${dragging ? "dragging" : ""}`} onDragOver={e=>{e.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);if(e.dataTransfer.files.length>1)choosePdfBatch(e.dataTransfer.files);else choose(e.dataTransfer.files?.[0] ?? null)}}><span className="upload-symbol"><UploadCloud size={23}/></span><strong>Drop notes and PDFs here</strong><p>or browse files from your device</p><div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button className="btn btn-secondary" onClick={()=>inputRef.current?.click()} type="button"><ImagePlus size={14}/> Choose one file</button><button className="btn btn-secondary" onClick={()=>batchInputRef.current?.click()} type="button"><FileText size={14}/> Choose up to five PDFs</button><button className="btn btn-secondary" onClick={()=>{setCameraError("");setCameraOpen(true)}} type="button"><Camera size={14}/> Use camera</button></div><small>PDF, PNG, JPG, WEBP, DOCX or PPTX · Up to 15 MB per file</small><input ref={inputRef} type="file" accept={".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,application/pdf,image/png,image/jpeg,image/webp," + DOCX_MIME + "," + PPTX_MIME} className="sr-only" onChange={e=>choose(e.target.files?.[0] ?? null)} /><input ref={batchInputRef} type="file" accept=".pdf,application/pdf" multiple className="sr-only" onChange={e=>{choosePdfBatch(e.target.files);e.currentTarget.value="";}} /></div>
+  return <><PageTitle eyebrow="DOCUMENT INTAKE" title="Bring the words into reach." subtitle="Upload lecture notes, textbook pages, assignments, scanned chapters, photos or PDFs. Choose a supported OCR provider, then review the extracted text before studying." />
+    <div className="upload-layout"><section className="card upload-card"><div className={`dropzone ${dragging ? "dragging" : ""}`} onDragOver={e=>{e.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);if(e.dataTransfer.files.length>1)choosePdfBatch(e.dataTransfer.files);else choose(e.dataTransfer.files?.[0] ?? null)}}><span className="upload-symbol"><UploadCloud size={23}/></span><strong>Drop notes and PDFs here</strong><p>or browse files from your device</p><div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}><button className="btn btn-secondary" onClick={()=>inputRef.current?.click()} type="button"><ImagePlus size={14}/> Choose one file</button><button className="btn btn-secondary" onClick={()=>batchInputRef.current?.click()} type="button"><FileText size={14}/> Choose up to five PDFs</button><button className="btn btn-secondary" onClick={()=>{setCameraError("");setCameraOpen(true)}} type="button"><Camera size={14}/> Use camera</button></div><small>PDF, PNG, JPG, WEBP, BMP, GIF, TIFF, DOCX or PPTX · Up to 15 MB per file</small><input ref={inputRef} type="file" accept={".pdf,.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff,.docx,.pptx,application/pdf,image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff," + DOCX_MIME + "," + PPTX_MIME} className="sr-only" onChange={e=>choose(e.target.files?.[0] ?? null)} /><input ref={batchInputRef} type="file" accept=".pdf,application/pdf" multiple className="sr-only" onChange={e=>{choosePdfBatch(e.target.files);e.currentTarget.value="";}} /></div>
       {file && <div className="file-selected"><span className="file-icon">{file.type === "application/pdf" ? <FileText size={17}/> : <ImagePlus size={17}/>}</span><div style={{flex:1,minWidth:0}}><strong>{file.name}</strong><small>{(file.size/1024/1024).toFixed(2)} MB · Ready to upload</small></div><button className="icon-button" aria-label="Remove selected file" onClick={()=>choose(null)}><X size={15}/></button></div>}
       {batchFiles.length > 0 && <div className="file-selected" style={{alignItems:"flex-start"}}><span className="file-icon"><FileText size={17}/></span><div style={{flex:1,minWidth:0}}><strong>{batchFiles.length} PDFs selected</strong><ul style={{margin:"7px 0 0",paddingLeft:18,color:"var(--muted)",fontSize:11,lineHeight:1.7}}>{batchFiles.map(item=><li key={`${item.name}-${item.size}`}>{item.name} · {(item.size/1024/1024).toFixed(2)} MB</li>)}</ul></div><button className="icon-button" aria-label="Clear selected PDFs" onClick={()=>{setBatchFiles([]);setBatchKeys([]);setBatchProgress("");}}><X size={15}/></button></div>}
       {preview && <div style={{marginTop:13,borderRadius:9,overflow:"hidden",border:"1px solid var(--line)",maxHeight:250,background:"var(--surface-2)"}}>{file?.type === "application/pdf" ? <iframe title="Selected PDF preview" src={preview} style={{width:"100%",height:250,border:0}}/> : <img src={preview} alt="Preview of selected learning material" style={{width:"100%",height:"250px",objectFit:"contain"}} />}</div>}{preview&&file?.type.startsWith("image/")&&<button className="btn btn-secondary" style={{marginTop:9}} onClick={()=>setCropOpen(true)}><ImagePlus size={13}/> Crop this image</button>}
