@@ -40,9 +40,9 @@ Before deploying this release:
 2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column, user-owned video transcript session/segment tables, sampled player-clock offsets and the separate visual-consent flag on video sessions.
 3. Deploy the API and ARQ worker from the same repository revision.
 4. Confirm the worker can connect to the same Redis and database as the API.
-5. Verify GET /health returns liveness and GET /ready returns HTTP 200 with database, Redis and worker checks all true.
-6. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
-7. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
+5. Verify GET /health returns the generic liveness response and GET /ready returns only an aggregate HTTP 200/503 status. Run `python -m app.ops.production_preflight` from a controlled operator environment for database, migration, Redis and worker diagnostics; do not publish that report.
+6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable on production and staging deployments.\n7. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
+8. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
 
 GET /health is a process liveness probe. GET /ready is an aggregate readiness probe and intentionally returns HTTP 503 when PostgreSQL, Redis or the ARQ worker heartbeat is missing. Its public body never identifies the failing dependency. Detailed checks belong in the operator-only production preflight.
 
@@ -121,4 +121,4 @@ Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_
 - PostgreSQL API connections use a bounded pool, connection/command timeouts, statement timeout and idle-transaction timeout. Keep the total pool budget across API replicas and workers below the provider's connection limit.
 - Restrict database and Redis networking to the services that need access. Use authenticated private endpoints, TLS where required by the provider/network, least-privilege database credentials and tested backups.
 - User-visible background-job errors use stable safe messages rather than raw provider/database/Redis exception text.
-- The public readiness probe is intentionally non-diagnostic. Run the production preflight command from a protected operator environment to inspect component-level status.
+- The public readiness probe is intentionally non-diagnostic. Run the production preflight command from a protected operator environment to inspect component-level status. Redis ACLs must permit the ARQ queue commands and the atomic Lua `EVAL` script used for rate limiting.
