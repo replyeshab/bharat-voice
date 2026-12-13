@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import ipaddress
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from time import time
@@ -31,6 +32,45 @@ if count == 1 then
 end
 return count
 """
+
+
+def resolve_client_ip(
+    peer_host: str | None,
+    forwarded_for: str | None,
+    trusted_proxy_cidrs: str,
+) -> str:
+    """Resolve a client address without trusting arbitrary forwarded headers."""
+    try:
+        peer = ipaddress.ip_address(peer_host or "")
+    except ValueError:
+        return "unknown"
+
+    networks = [
+        ipaddress.ip_network(item.strip(), strict=False)
+        for item in trusted_proxy_cidrs.split(",")
+        if item.strip()
+    ]
+
+    def is_trusted(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+        return any(address.version == network.version and address in network for network in networks)
+
+    if not is_trusted(peer):
+        return str(peer)
+
+    chain = [
+        item.strip()
+        for item in (forwarded_for or "").split(",")
+        if item.strip()
+    ]
+    chain.append(str(peer))
+    for item in reversed(chain):
+        try:
+            address = ipaddress.ip_address(item)
+        except ValueError:
+            continue
+        if not is_trusted(address):
+            return str(address)
+    return str(peer)
 
 
 def api_documentation_options(app_env: str) -> dict[str, str | None]:
@@ -109,7 +149,12 @@ async def security_and_rate_limit(request: Request, call_next):
         ("/docs", "/redoc", "/openapi.json")
     )
     if not (is_probe or is_public_docs):
-        ip = request.client.host if request.client else "unknown"
+        peer_host = request.client.host if request.client else None
+        ip = resolve_client_ip(
+            peer_host,
+            request.headers.get("x-forwarded-for"),
+            settings.trusted_proxy_cidrs,
+        )
         if path.endswith(("/auth/login", "/auth/register", "/auth/forgot-password")):
             limit = 8
         elif path.endswith("/auth/reset-password"):
