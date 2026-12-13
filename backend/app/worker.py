@@ -3,13 +3,13 @@ import json
 import time
 from uuid import UUID
 
-from arq import Retry
-from arq.connections import RedisSettings
 import structlog
+from arq import Retry
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
 from app.services.bodhan import BodhanClient
 from app.services.google_vision import GoogleVisionClient
@@ -17,14 +17,14 @@ from app.services.office_documents import extract_office_document_text
 from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
 from app.services.sarvam_document_ai import SarvamDocumentAIClient
 from app.services.storage import StorageError, get_storage
-logger = structlog.get_logger(__name__)
-
-
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
     SarvamDubbingClient,
     normalize_dubbing_language,
 )
+
+
+logger = structlog.get_logger(__name__)
 
 
 async def run_ocr(ctx, document_id: str, user_id: str):
@@ -251,7 +251,7 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
 
 class WorkerSettings:
     functions = [run_ocr, run_video_dubbing]
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    redis_settings = get_arq_redis_settings()
     health_check_key = "bharatvoice:arq:worker-health"
     health_check_interval = 30
     max_jobs = 1
