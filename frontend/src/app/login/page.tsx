@@ -53,7 +53,7 @@ export default function LoginPage() {
           <h1>Stay close to<br />every <em>local story.</em></h1>
           <p>Wherever life takes you, the language around you should feel like an invitation — not a wall.</p>
         </div>
-        <div className="auth-story-bottom"><span className="auth-story-rule" /><p>“Language should open doors,<br />never close them.”</p><small>BHARAT VOICE · A MULTILINGUAL NEWS COMPANION</small></div>
+        <div className="auth-story-bottom"><span className="auth-story-rule" /><p>“Language should open doors,<br />never close them.”</p><small>BHARAT VOICE · A MULTILINGUAL COMPANION</small></div>
       </motion.aside>
 
       <main className="auth-form-panel">
