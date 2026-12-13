@@ -19,6 +19,8 @@ SUPPORTED_VISUAL_TYPES = {
     "image/png",
     "image/jpeg",
     "image/webp",
+    "image/bmp",
+    "image/gif",
     "image/tiff",
 }
 
