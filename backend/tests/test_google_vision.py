@@ -225,3 +225,35 @@ def test_google_vision_pdf_render_scale_is_high_resolution():
     from app.services.google_vision import PDF_RENDER_SCALE
 
     assert PDF_RENDER_SCALE >= 4.0
+
+
+@pytest.mark.asyncio
+async def test_document_ocr_preserves_multipage_tiff_boundaries(monkeypatch):
+    first = Image.new("RGB", (80, 60), "white")
+    second = Image.new("RGB", (80, 60), "black")
+    output = BytesIO()
+    first.save(output, format="TIFF", save_all=True, append_images=[second])
+    first.close()
+    second.close()
+
+    client = GoogleVisionClient(api_key="test-key")
+    observed = []
+
+    async def fake_annotate(self, image, feature, language):
+        observed.append((feature, language, image[:2]))
+        return f"Recognized TIFF page {len(observed)}"
+
+    monkeypatch.setattr(
+        client,
+        "_annotate_image_with_retry",
+        fake_annotate.__get__(client, GoogleVisionClient),
+    )
+    result = await client.extract_document_text(output.getvalue(), "image/tiff", "en")
+
+    assert "--- Page 1 ---" in result
+    assert "Recognized TIFF page 1" in result
+    assert "--- Page 2 ---" in result
+    assert "Recognized TIFF page 2" in result
+    assert len(observed) == 2
+    assert all(feature == "DOCUMENT_TEXT_DETECTION" for feature, _, _ in observed)
+    assert all(language == "en" for _, language, _ in observed)
