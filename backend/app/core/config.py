@@ -183,6 +183,13 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def async_database_url(self) -> str:
+        """Normalize provider PostgreSQL URLs to the asyncpg SQLAlchemy dialect."""
+        if self.database_url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + self.database_url.removeprefix("postgresql://")
+        return self.database_url
+
+    @property
     def allowed_hostnames(self) -> list[str]:
         return [host.strip() for host in self.allowed_hosts.split(",") if host.strip()]
 
