@@ -42,6 +42,8 @@ def test_production_rejects_default_local_database_and_redis_urls():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="bharatvoice.live,api.bharatvoice.live",
         )
 
 
@@ -51,6 +53,8 @@ def test_production_rejects_local_redis_even_with_remote_database():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="bharatvoice.live,api.bharatvoice.live",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
         )
 
@@ -60,6 +64,8 @@ def test_production_accepts_explicit_remote_postgres_and_redis():
         _env_file=None,
         app_env="production",
         secret_key="production-secret-" + "x" * 40,
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="bharatvoice.live,api.bharatvoice.live",
         database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
         redis_url="rediss://default:password@redis.internal:6379/0",
     )
@@ -112,3 +118,41 @@ def test_empty_trusted_proxy_cidr_list_is_allowed_by_default():
     settings = Settings(_env_file=None, trusted_proxy_cidrs="")
 
     assert settings.trusted_proxy_cidrs == ""
+
+
+
+def test_production_rejects_http_cors_origins():
+    with pytest.raises(ValidationError, match="CORS_ORIGINS"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            secret_key="production-secret-" + "x" * 40,
+            cors_origins="http://bharatvoice.live",
+            allowed_hosts="bharatvoice.live",
+            database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+            redis_url="rediss://default:password@redis.internal:6379/0",
+        )
+
+
+def test_production_rejects_wildcard_allowed_hosts():
+    with pytest.raises(ValidationError, match="ALLOWED_HOSTS"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            secret_key="production-secret-" + "x" * 40,
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="*",
+            database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+            redis_url="rediss://default:password@redis.internal:6379/0",
+        )
+
+
+def test_database_url_normalizes_common_postgres_schemes():
+    settings = Settings(
+        _env_file=None,
+        database_url="postgres://user:password@postgres.internal:5432/bharatvoice",
+    )
+
+    assert settings.async_database_url == (
+        "postgresql+asyncpg://user:password@postgres.internal:5432/bharatvoice"
+    )
