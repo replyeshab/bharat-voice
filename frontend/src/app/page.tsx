@@ -25,19 +25,19 @@ const steps = [
   {
     number: "01",
     title: "Bring the page in",
-    description: "Upload a newspaper image, clipping or PDF and turn a printed page into readable text.",
+    description: "Upload a Notes image, clipping or PDF and turn a printed page into readable text.",
     icon: FileScan,
   },
   {
     number: "02",
-    title: "Make meaning travel",
-    description: "Compare the source with a translation and a concise summary, with capability labels kept visible.",
+    title: "Video Translation in your native language",
+    description: "Upload a video or download our chrome extention to get the real time video translation in your native langauge",
     icon: BookOpenText,
   },
   {
     number: "03",
-    title: "Read or listen",
-    description: "Follow the story at your own pace, using speech features available for the selected language and device.",
+    title: "Q&A",
+    description: "Ask questions,get deep insights and conceptual understanding with images and formulas retained from your orginal notes",
     icon: Volume2,
   },
 ];
@@ -102,7 +102,7 @@ export default function LandingPage() {
               <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> A language-first companion</div>
               <h1 id="hero-title"><span>Language should</span><span>never be the</span><em>barrier.</em></h1>
               <p className="cinematic-hero-lede">
-                The story happening around you should feel close, wherever you come from.
+                The Education should be accessible, wherever you come from.
                 Bharat Voice is building a simpler bridge from international languages to
                 reading, understanding and listening in a native language.
               </p>
@@ -118,7 +118,7 @@ export default function LandingPage() {
               initial={reduceMotion ? false : { opacity: 0, scale: 0.94, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ duration: 1.05, delay: 0.12, ease: "easeOut" }}
-              aria-label="A visual representation of a newspaper moving across languages"
+              aria-label="A visual representation moving across languages"
             >
               <div className="hero-orbit hero-orbit--one" />
               <div className="hero-orbit hero-orbit--two" />
