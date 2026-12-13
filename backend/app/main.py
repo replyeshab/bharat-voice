@@ -1,6 +1,5 @@
 import hashlib
 import hmac
-import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from time import time
@@ -36,7 +35,7 @@ return count
 
 def api_documentation_options(app_env: str) -> dict[str, str | None]:
     """Keep interactive API discovery available locally, but off in production."""
-    if app_env.lower() == "production":
+    if app_env.lower() != "development":
         return {"docs_url": None, "redoc_url": None, "openapi_url": None}
     return {
         "docs_url": "/docs",
@@ -106,7 +105,7 @@ async def security_and_rate_limit(request: Request, call_next):
 
     path = request.url.path
     is_probe = path in {"/", "/health"}
-    is_public_docs = settings.app_env.lower() != "production" and path.startswith(
+    is_public_docs = settings.app_env.lower() == "development" and path.startswith(
         ("/docs", "/redoc", "/openapi.json")
     )
     if not (is_probe or is_public_docs):
@@ -190,6 +189,12 @@ async def ready():
         if redis_client is not None:
             checks["redis"] = bool(await redis_client.ping())
             checks["worker"] = bool(await redis_client.exists("bharatvoice:arq:worker-health"))
+        else:
+            logger.warning(
+                "readiness_dependency_check_failed",
+                dependency="redis",
+                error_type="client_unavailable",
+            )
     except RedisError as exc:
         logger.warning(
             "readiness_dependency_check_failed",
