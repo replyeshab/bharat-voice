@@ -7,7 +7,6 @@ import binascii
 import io
 import json
 import math
-
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -15,8 +14,8 @@ import jwt
 import structlog
 import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
 from PIL import Image
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
