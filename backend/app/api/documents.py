@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.redis import get_redis_pool
 from app.core.dependencies import get_current_user
+from app.core.redis import get_redis_pool
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.bodhan import BODHAN_OCR_LANGUAGES
