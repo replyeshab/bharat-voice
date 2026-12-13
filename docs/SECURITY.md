@@ -71,8 +71,9 @@ Security and quality area and rotate any credential that may have been exposed.
 
 ## Production API and infrastructure
 
-- Interactive Swagger, ReDoc and OpenAPI schema routes are enabled only in
-  development. Do not re-enable public API documentation on the production API.
+- Interactive Swagger, ReDoc and OpenAPI schema routes are disabled by default
+  and require explicit `API_DOCS_ENABLED=true` in development. Production
+  rejects that setting. Do not re-enable public API documentation on the production API.
   Publish a reviewed, static API reference separately when external developers
   need documentation.
 - The public `/ready` endpoint returns only an aggregate `ready` or
