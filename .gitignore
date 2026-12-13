@@ -5,17 +5,30 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .venv/
-backend/.env
 backend/var/
 
 # Node / Next.js
 node_modules/
 .next/
 out/
-frontend/.env.local
 frontend/tsconfig.tsbuildinfo
 
+# Local environment files. Keep safe example templates in version control.
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
+# Cloud credentials and private key material
+**/.secrets/
+**/secrets/
+**/service-account*.json
+**/*-service-account*.json
+**/*_service_account*.json
+**/google-application-credentials*.json
+**/gcp-credentials*.json
+*.pem
+
 # Local environment and tooling
-.env
 .DS_Store
 *.log
