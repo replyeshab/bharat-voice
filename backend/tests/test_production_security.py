@@ -2,8 +2,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.main import api_documentation_options, readiness_payload
 from app.core.redis import get_arq_redis_settings
+from app.main import api_documentation_options, readiness_payload
 
 
 def test_production_disables_every_interactive_api_documentation_route():
