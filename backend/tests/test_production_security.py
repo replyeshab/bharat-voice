@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.main import api_documentation_options, readiness_payload
+from app.core.redis import get_arq_redis_settings
 
 
 def test_production_disables_every_interactive_api_documentation_route():
@@ -15,11 +16,15 @@ def test_production_disables_every_interactive_api_documentation_route():
     }
 
 
-@pytest.mark.parametrize("app_env", ["development", "test", "staging"])
-def test_non_production_keeps_local_api_documentation(app_env):
+@pytest.mark.parametrize("app_env", ["test", "staging", "production"])
+def test_non_development_environments_disable_api_documentation(app_env):
     options = api_documentation_options(app_env)
 
-    assert options == {
+    assert options == {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+def test_development_keeps_local_api_documentation():
+    assert api_documentation_options("development") == {
         "docs_url": "/docs",
         "redoc_url": "/redoc",
         "openapi_url": "/openapi.json",
@@ -61,3 +66,12 @@ def test_production_accepts_explicit_remote_postgres_and_redis():
 
     assert settings.database_pool_size == 5
     assert settings.redis_max_connections == 20
+
+
+def test_arq_redis_pool_has_explicit_connection_and_retry_limits():
+    redis_settings = get_arq_redis_settings()
+
+    assert redis_settings.max_connections == 20
+    assert redis_settings.conn_timeout == 3
+    assert redis_settings.conn_retries == 3
+    assert redis_settings.retry_on_timeout is True
