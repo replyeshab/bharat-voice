@@ -7,6 +7,8 @@ import binascii
 import io
 import json
 import math
+
+import structlog
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -24,6 +26,8 @@ from app.models.entities import (
     VideoTranscriptSegment,
     VideoTranscriptSession,
 )
+logger = structlog.get_logger(__name__)
+
 from app.services.sarvam import (
     LANGUAGE_CODES,
     TTS_LANGUAGES,
