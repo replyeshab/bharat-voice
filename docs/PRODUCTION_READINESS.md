@@ -39,9 +39,10 @@ Before deploying this release:
 1. Take a database backup and verify that it can be restored.
 2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column, user-owned video transcript session/segment tables, sampled player-clock offsets and the separate visual-consent flag on video sessions.
 3. Deploy the API and ARQ worker from the same repository revision.
-4. Confirm the worker can connect to the same Redis and database as the API.
+4. Confirm the API and worker connect to the same private Redis and PostgreSQL services.
 5. Verify GET /health returns the generic liveness response and GET /ready returns only an aggregate HTTP 200/503 status. Run `python -m app.ops.production_preflight` from a controlled operator environment for database, migration, Redis and worker diagnostics; do not publish that report.
-6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable on production and staging deployments.\n7. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
+6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable outside development.
+7. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
 8. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
 
 GET /health is a process liveness probe. GET /ready is an aggregate readiness probe and intentionally returns HTTP 503 when PostgreSQL, Redis or the ARQ worker heartbeat is missing. Its public body never identifies the failing dependency. Detailed checks belong in the operator-only production preflight.
