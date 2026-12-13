@@ -10,7 +10,7 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 
 | Workflow | Current status | What it does |
 |---|---|---|
-| Notes and PDF intake | Implemented | Upload PDFs and scanned images to private storage, enqueue OCR in Redis/ARQ, preserve extracted text and show processing/failure/retry states. |
+| Notes and image intake | Implemented prototype | Upload PDFs, PNG, JPG/JPEG, WebP, BMP, GIF and TIFF images to private storage, enqueue OCR in Redis/ARQ, preserve extracted text and show processing/failure/retry states. Multi-page TIFF uploads retain page boundaries; animated GIFs use the first frame. |
 | Structured study summaries | Implemented prototype | Quick, detailed and exam-oriented summaries with educational concepts, formulas, examples, matrices and page context. |
 | Document Q&A | Implemented prototype | Multi-document BM25 retrieval, page references, answer citations and a separate claim-verification pass. |
 | Concept explanation | Partial | The learning assistant can explain retrieved concepts and formula steps when the selected material supports them. |
@@ -20,6 +20,8 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 | Video summaries and transcript-grounded Q&A | Implemented prototype | Summarize saved live-video transcripts and answer questions with model-verified citations to captured-audio offsets. Offsets are not synchronized to the video media clock. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
 | Visual formula/diagram understanding | Implemented prototype · opt-in layout model | Preserve page layout, detect candidate formula/figure/table regions, inspect selected crops with a vision model, and keep unverified candidates separate from OCR text. Requires the optional Pix2Text extra for local DocLayout-YOLO/MFD/MFR detection. |
+
+**Image intake:** raster uploads are normalized to bounded, orientation-correct image pages before provider processing. PNG, JPEG, WebP, BMP, GIF and TIFF are accepted; multi-page TIFF pages are preserved, while GIF uses its first frame. SVG and other vector formats are intentionally not accepted as untrusted active content.
 
 **Accuracy note:** passing software tests does not establish OCR, summary, translation or answer quality. Visual formula and figure interpretations are candidates that remain unverified until checked against the source page. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
 
