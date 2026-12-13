@@ -100,3 +100,15 @@ def test_invalid_forwarded_ip_values_are_ignored():
         "not-an-ip",
         "10.0.0.0/8",
     ) == "10.0.0.10"
+
+
+
+def test_invalid_trusted_proxy_cidr_is_rejected():
+    with pytest.raises(ValidationError, match="TRUSTED_PROXY_CIDRS"):
+        Settings(_env_file=None, trusted_proxy_cidrs="not-a-network")
+
+
+def test_empty_trusted_proxy_cidr_list_is_allowed_by_default():
+    settings = Settings(_env_file=None, trusted_proxy_cidrs="")
+
+    assert settings.trusted_proxy_cidrs == ""
