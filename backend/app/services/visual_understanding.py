@@ -19,6 +19,7 @@ import fitz
 from PIL import Image
 
 from app.core.config import settings
+from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.sarvam import SarvamClient
 
 MATH_SIGNAL = re.compile(
@@ -388,11 +389,9 @@ async def analyze_document_visual_regions(
     try:
         if content_type == "application/pdf":
             document = fitz.open(stream=original_file, filetype="pdf")
-        elif content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"}:
-            image = Image.open(io.BytesIO(original_file)).convert("RGB")
-            pdf_bytes = io.BytesIO()
-            image.save(pdf_bytes, format="PDF")
-            document = fitz.open(stream=pdf_bytes.getvalue(), filetype="pdf")
+        elif content_type in SUPPORTED_IMAGE_TYPES:
+            pdf_bytes = image_document_to_pdf(original_file, content_type)
+            document = fitz.open(stream=pdf_bytes, filetype="pdf")
         else:
             return []
     except (fitz.FileDataError, OSError, ValueError):
@@ -604,7 +603,7 @@ async def analyze_document_visual_regions(
                 except Exception as exc:
                     local_layout_warning = str(exc)[:240]
 
-        if content_type in {"image/png", "image/jpeg", "image/webp", "image/tiff"} and not selected:
+        if content_type in SUPPORTED_IMAGE_TYPES and not selected:
             page_metadata = pages[0] if pages and isinstance(pages[0], dict) else {}
             page_number = int(page_metadata.get("page_num") or 1)
             page_blocks = page_metadata.get("blocks") if isinstance(page_metadata.get("blocks"), list) else []
