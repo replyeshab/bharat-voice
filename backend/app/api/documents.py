@@ -3,8 +3,6 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 import fitz
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.redis import get_redis_pool
 from app.core.dependencies import get_current_user
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
@@ -33,16 +32,13 @@ async def _enqueue_ocr_job(
 ) -> None:
     """Enqueue OCR with an idempotent initial ID or a unique explicit-retry ID."""
     job_id = f"ocr:{document_id}" if retry_token is None else f"ocr:{document_id}:retry:{retry_token}"
-    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-    try:
-        await redis.enqueue_job(
-            "run_ocr",
-            str(document_id),
-            str(user_id),
-            _job_id=job_id,
-        )
-    finally:
-        await redis.aclose()
+    redis = get_redis_pool()
+    await redis.enqueue_job(
+        "run_ocr",
+        str(document_id),
+        str(user_id),
+        _job_id=job_id,
+    )
 
 
 def _document_response(document: Document) -> DocumentResponse:
