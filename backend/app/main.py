@@ -74,7 +74,7 @@ def resolve_client_ip(
 
 
 def api_documentation_options(app_env: str) -> dict[str, str | None]:
-    """Keep interactive API discovery available locally, but off in production."""
+    """Keep interactive API discovery available in development only."""
     if app_env.lower() != "development":
         return {"docs_url": None, "redoc_url": None, "openapi_url": None}
     return {
