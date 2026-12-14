@@ -1,0 +1,452 @@
+"""Offline OCR with explicit uncertainty and optional local handwriting candidates.
+
+All OCR runs inside the BharatVoice worker. No file is sent to a hosted OCR API.
+Tesseract handles printed/scanned text; an optional locally provisioned TrOCR model
+may produce a separate, unverified candidate for low-confidence English text lines.
+The candidate never replaces the primary OCR transcript.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import re
+import threading
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+import fitz
+import pytesseract
+from PIL import Image, ImageEnhance, ImageOps
+from pytesseract import Output
+
+from app.core.config import settings
+from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+
+TESSERACT_LANGUAGES = {
+    "en": "eng",
+    "hi": "hin+eng",
+    "bn": "ben+eng",
+    "gu": "guj+eng",
+    "kn": "kan+eng",
+    "ml": "mal+eng",
+    "mr": "mar+eng",
+    "or": "ori+eng",
+    "pa": "pan+eng",
+    "ta": "tam+eng",
+    "te": "tel+eng",
+    "ur": "urd+eng",
+    "sa": "san+eng",
+    # Languages without a dedicated installed traineddata package use an
+    # explicitly labelled script-compatible baseline, never a quality claim.
+    "as": "ben+eng",
+    "ne": "hin+eng",
+    "kha": "eng",
+    "grt": "eng",
+    "gon": "hin+eng",
+    "unr": "hin+eng",
+    "trp": "ben+eng",
+}
+MAX_PAGES = 30
+RENDER_DPI = 300
+LOW_CONFIDENCE_THRESHOLD = 0.58
+MAX_REVIEW_REGIONS = 80
+_HANDWRITING_LOCK = threading.Lock()
+_HANDWRITING_PROCESSOR: Any = None
+_HANDWRITING_MODEL: Any = None
+_HANDWRITING_LOAD_ATTEMPTED = False
+_HANDWRITING_LOAD_ERROR: str | None = None
+
+
+class LocalOCRError(RuntimeError):
+    """Raised when local OCR cannot process a document safely."""
+
+
+def _normalise_text(value: str) -> str:
+    value = unicodedata.normalize("NFC", value or "")
+    value = value.replace("\x00", "").replace("\u00ad", "")
+    value = value.replace("\r\n", "\n").replace("\r", "\n")
+    value = re.sub(r"[ \t]+\n", "\n", value)
+    value = re.sub(r"\n[ \t]+", "\n", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
+
+
+def _tesseract_language(source_language: str) -> str:
+    code = (source_language or "en").strip().lower().replace("_", "-").split("-", 1)[0]
+    return TESSERACT_LANGUAGES.get(code, "eng")
+
+
+def _usable_text(value: str) -> bool:
+    return sum(char.isalnum() for char in value) >= 24
+
+
+def _render_page(page: fitz.Page) -> Image.Image:
+    pixmap = page.get_pixmap(
+        matrix=fitz.Matrix(RENDER_DPI / 72, RENDER_DPI / 72),
+        colorspace=fitz.csRGB,
+        alpha=False,
+    )
+    image = Image.open(io.BytesIO(pixmap.tobytes("png"))).convert("RGB")
+    image = ImageOps.autocontrast(ImageOps.grayscale(image))
+    image = ImageEnhance.Contrast(image).enhance(1.12)
+    return image
+
+
+def _native_pdf_blocks(page: fitz.Page) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    page_rect = page.rect
+    order = 0
+    try:
+        payload = page.get_text("dict", sort=True)
+    except (RuntimeError, ValueError):
+        return blocks
+    for block in payload.get("blocks", []):
+        if not isinstance(block, dict) or not isinstance(block.get("lines"), list):
+            continue
+        for line in block["lines"]:
+            if not isinstance(line, dict):
+                continue
+            text = "".join(
+                span.get("text", "")
+                for span in line.get("spans", [])
+                if isinstance(span, dict)
+            ).strip()
+            bbox = line.get("bbox")
+            if not text or not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                continue
+            x0, y0, x1, y1 = [float(value) for value in bbox]
+            blocks.append({
+                "block_id": f"native-line-{order}",
+                "text": text,
+                "layout_tag": "Text",
+                "reading_order": order,
+                "coordinates": {"x1": x0, "y1": y0, "x2": x1, "y2": y1},
+                "bbox_norm": [
+                    max(0.0, min(1.0, x0 / max(page_rect.width, 1.0))),
+                    max(0.0, min(1.0, y0 / max(page_rect.height, 1.0))),
+                    max(0.0, min(1.0, x1 / max(page_rect.width, 1.0))),
+                    max(0.0, min(1.0, y1 / max(page_rect.height, 1.0))),
+                ],
+                "confidence": 1.0,
+                "confidence_source": "embedded_pdf_text_layer",
+                "needs_human_review": False,
+            })
+            order += 1
+    return blocks
+
+
+def _load_handwriting_model() -> tuple[Any, Any] | None:
+    global _HANDWRITING_PROCESSOR, _HANDWRITING_MODEL
+    global _HANDWRITING_LOAD_ATTEMPTED, _HANDWRITING_LOAD_ERROR
+    model_path = str(getattr(settings, "handwriting_ocr_model_path", "") or "").strip()
+    if not bool(getattr(settings, "handwriting_ocr_enabled", False)) or not model_path:
+        return None
+    with _HANDWRITING_LOCK:
+        if not _HANDWRITING_LOAD_ATTEMPTED:
+            _HANDWRITING_LOAD_ATTEMPTED = True
+            try:
+                from transformers import TrOCRProcessor, VisionEncoderDecoderModel
+
+                local_path = Path(model_path).expanduser()
+                if not local_path.exists():
+                    raise FileNotFoundError("The configured local handwriting model path does not exist.")
+                _HANDWRITING_PROCESSOR = TrOCRProcessor.from_pretrained(
+                    str(local_path), local_files_only=True
+                )
+                _HANDWRITING_MODEL = VisionEncoderDecoderModel.from_pretrained(
+                    str(local_path), local_files_only=True
+                )
+                _HANDWRITING_MODEL.eval()
+            except Exception as exc:
+                _HANDWRITING_LOAD_ERROR = f"{type(exc).__name__}: {str(exc)[:180]}"
+                _HANDWRITING_PROCESSOR = None
+                _HANDWRITING_MODEL = None
+        if _HANDWRITING_PROCESSOR is None or _HANDWRITING_MODEL is None:
+            return None
+        return _HANDWRITING_PROCESSOR, _HANDWRITING_MODEL
+
+
+def _handwriting_candidate(image: Image.Image, bbox: tuple[int, int, int, int]) -> str | None:
+    loaded = _load_handwriting_model()
+    if loaded is None:
+        return None
+    processor, model = loaded
+    x0, y0, x1, y1 = bbox
+    pad_x = max(8, int((x1 - x0) * 0.04))
+    pad_y = max(6, int((y1 - y0) * 0.12))
+    crop = image.crop((
+        max(0, x0 - pad_x),
+        max(0, y0 - pad_y),
+        min(image.width, x1 + pad_x),
+        min(image.height, y1 + pad_y),
+    )).convert("RGB")
+    try:
+        import torch
+
+        with torch.inference_mode():
+            pixel_values = processor(images=crop, return_tensors="pt").pixel_values
+            generated = model.generate(pixel_values, max_new_tokens=128)
+        candidate = processor.batch_decode(generated, skip_special_tokens=True)[0]
+        candidate = _normalise_text(candidate)
+        return candidate[:1200] or None
+    except Exception:
+        return None
+
+
+def _tesseract_blocks(
+    image: Image.Image,
+    source_language: str,
+    page_number: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    lang = _tesseract_language(source_language)
+    try:
+        data = pytesseract.image_to_data(
+            image,
+            lang=lang,
+            config="--oem 1 --psm 3",
+            output_type=Output.DICT,
+        )
+    except pytesseract.TesseractNotFoundError as exc:
+        raise LocalOCRError(
+            "Local OCR is unavailable: install the Tesseract binary in the backend runtime."
+        ) from exc
+    except pytesseract.TesseractError as exc:
+        # A missing language pack should not silently fall back to an unrelated script.
+        raise LocalOCRError(
+            f"Local OCR language data is unavailable for '{source_language}'. Install its Tesseract language pack."
+        ) from exc
+
+    grouped: dict[tuple[int, int, int], list[int]] = {}
+    for index, raw_text in enumerate(data.get("text", [])):
+        word = str(raw_text or "").strip()
+        try:
+            confidence = float(data["conf"][index])
+        except (KeyError, TypeError, ValueError):
+            confidence = -1
+        if not word or confidence < 0:
+            continue
+        key = (
+            int(data["block_num"][index]),
+            int(data["par_num"][index]),
+            int(data["line_num"][index]),
+        )
+        grouped.setdefault(key, []).append(index)
+
+    lines: list[dict[str, Any]] = []
+    review_regions: list[dict[str, Any]] = []
+    for order, indices in enumerate(grouped.values()):
+        words = [str(data["text"][index]).strip() for index in indices]
+        text = _normalise_text(" ".join(word for word in words if word))
+        if not text:
+            continue
+        confidences = []
+        boxes = []
+        for index in indices:
+            try:
+                value = float(data["conf"][index])
+                if value >= 0:
+                    confidences.append(value / 100.0)
+                left = int(data["left"][index])
+                top = int(data["top"][index])
+                width = int(data["width"][index])
+                height = int(data["height"][index])
+                boxes.append((left, top, left + width, top + height))
+            except (TypeError, ValueError, KeyError):
+                continue
+        if not boxes:
+            continue
+        x0 = min(box[0] for box in boxes)
+        y0 = min(box[1] for box in boxes)
+        x1 = max(box[2] for box in boxes)
+        y1 = max(box[3] for box in boxes)
+        confidence = sum(confidences) / len(confidences) if confidences else 0.0
+        normalized_box = [
+            x0 / max(image.width, 1),
+            y0 / max(image.height, 1),
+            x1 / max(image.width, 1),
+            y1 / max(image.height, 1),
+        ]
+        block: dict[str, Any] = {
+            "block_id": f"p{page_number}-line-{order}",
+            "text": text,
+            "layout_tag": "Text",
+            "reading_order": order,
+            "coordinates": {"x1": x0, "y1": y0, "x2": x1, "y2": y1},
+            "bbox_norm": normalized_box,
+            "confidence": round(confidence, 4),
+            "confidence_source": "tesseract_word_confidence",
+            "needs_human_review": confidence < LOW_CONFIDENCE_THRESHOLD,
+        }
+        if confidence < LOW_CONFIDENCE_THRESHOLD:
+            candidate = None
+            if source_language.lower().split("-", 1)[0] == "en":
+                candidate = _handwriting_candidate(image, (x0, y0, x1, y1))
+            block["handwriting_transcription_candidate"] = candidate
+            block["candidate_status"] = "unverified" if candidate else "not_available"
+            review_regions.append({
+                "page": page_number,
+                "region_id": block["block_id"],
+                "detected_kind": "handwriting" if candidate else "low_confidence_text",
+                "ocr_text": text,
+                "ocr_confidence": round(confidence, 4),
+                "candidate_transcription": candidate,
+                "status": "candidate_unverified" if candidate else "needs_human_review",
+            })
+        lines.append(block)
+    lines.sort(key=lambda item: (
+        item["coordinates"]["y1"],
+        item["coordinates"]["x1"],
+    ))
+    for order, block in enumerate(lines):
+        block["reading_order"] = order
+    return lines, review_regions
+
+
+def _extract_document_sync(
+    content: bytes,
+    filename: str,
+    content_type: str,
+    source_language: str,
+) -> dict[str, Any]:
+    if not content:
+        raise LocalOCRError("The uploaded document is empty.")
+    if content_type == "application/pdf":
+        pdf_bytes = content
+    elif content_type in SUPPORTED_IMAGE_TYPES:
+        try:
+            pdf_bytes = image_document_to_pdf(content, content_type)
+        except ValueError as exc:
+            raise LocalOCRError(str(exc)) from exc
+    else:
+        raise LocalOCRError("Local OCR accepts PDF and common raster image formats.")
+
+    try:
+        document = fitz.open(stream=pdf_bytes, filetype="pdf")
+    except (fitz.FileDataError, RuntimeError, ValueError) as exc:
+        raise LocalOCRError("The PDF could not be opened for local OCR.") from exc
+
+    try:
+        if document.page_count < 1:
+            raise LocalOCRError("The document contains no pages.")
+        if document.page_count > MAX_PAGES:
+            raise LocalOCRError(f"Local OCR is limited to {MAX_PAGES} pages per upload.")
+        pages: list[dict[str, Any]] = []
+        text_pages: list[str] = []
+        review_regions: list[dict[str, Any]] = []
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            page_number = page_index + 1
+            native_blocks = _native_pdf_blocks(page) if content_type == "application/pdf" else []
+            native_text = _normalise_text("\n".join(item["text"] for item in native_blocks))
+            if _usable_text(native_text):
+                blocks = native_blocks
+                extraction_method = "embedded_pdf_text"
+            else:
+                image = _render_page(page)
+                blocks, review = _tesseract_blocks(image, source_language, page_number)
+                review_regions.extend(review)
+                extraction_method = "tesseract_local"
+            page_text = "\n".join(
+                str(item.get("text") or "").strip()
+                for item in blocks
+                if str(item.get("text") or "").strip()
+            )
+            pages.append({
+                "page_num": page_number,
+                "image_width": int(page.rect.width),
+                "image_height": int(page.rect.height),
+                "blocks": blocks,
+                "extraction_method": extraction_method,
+            })
+            if page_text:
+                text_pages.append(f"--- Page {page_number} ---\n{page_text}")
+        extracted = _normalise_text("\n\n".join(text_pages))
+        if not extracted:
+            raise LocalOCRError(
+                "No readable text was found by local OCR. Try a sharper scan, a higher contrast image or a tighter crop."
+            )
+        try:
+            version = str(pytesseract.get_tesseract_version())
+        except Exception:
+            version = "unavailable"
+        return {
+            "text": extracted[:100000],
+            "structure": {
+                "provider": "Tesseract OCR (local)",
+                "provider_version": version[:80],
+                "language_hint": source_language,
+                "pages": pages,
+                "review_regions": review_regions[:MAX_REVIEW_REGIONS],
+                "handwriting_model_enabled": bool(
+                    getattr(settings, "handwriting_ocr_enabled", False)
+                    and getattr(settings, "handwriting_ocr_model_path", "")
+                ),
+                "handwriting_model_error": _HANDWRITING_LOAD_ERROR,
+                "remote_processing": False,
+            },
+        }
+    finally:
+        document.close()
+
+
+class LocalOCRClient:
+    """Synchronous local OCR adapter; call from the ARQ worker thread."""
+
+    def extract_document(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        source_language: str,
+    ) -> dict[str, Any]:
+        del filename
+        return _extract_document_sync(content, filename, content_type, source_language)
+
+    async def extract_document_async(
+        self,
+        content: bytes,
+        filename: str,
+        content_type: str,
+        source_language: str,
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self.extract_document,
+            content,
+            filename,
+            content_type,
+            source_language,
+        )
+
+
+async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
+    """Expose low-confidence local OCR regions in the existing review response shape."""
+    try:
+        structure = json.loads(document.ocr_structured or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return []
+    regions = structure.get("review_regions") if isinstance(structure, dict) else []
+    if not isinstance(regions, list):
+        return []
+    observations: list[dict[str, Any]] = []
+    for item in regions[:MAX_REVIEW_REGIONS]:
+        if not isinstance(item, dict):
+            continue
+        candidate = item.get("candidate_transcription")
+        observations.append({
+            "page": item.get("page"),
+            "region_id": item.get("region_id"),
+            "detected_kind": item.get("detected_kind") or "low_confidence_text",
+            "detection_source": "Tesseract local confidence; optional local TrOCR candidate",
+            "ocr_text": item.get("ocr_text") or "",
+            "ocr_confidence": item.get("ocr_confidence"),
+            "status": "model_interpretation_unverified" if candidate else "visual_analysis_failed",
+            "needs_human_review": True,
+            "observation": {
+                "transcription": candidate,
+                "uncertainties": ["This candidate is generated locally and has not been verified against the original page."],
+                "needs_human_review": True,
+            },
+        })
+    return observations
