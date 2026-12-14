@@ -1,10 +1,10 @@
 import hashlib
 import hmac
 import ipaddress
-from uuid import uuid4
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from time import time
+from uuid import uuid4
 
 import structlog
 from arq.connections import ArqRedis
@@ -53,7 +53,10 @@ def resolve_client_ip(
     ]
 
     def is_trusted(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-        return any(address.version == network.version and address in network for network in networks)
+        return any(
+            address.version == network.version and address in network
+            for network in networks
+        )
 
     if not is_trusted(peer):
         return str(peer)
@@ -98,7 +101,7 @@ def apply_security_headers(response: Response) -> Response:
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Resource-Policy"] = "same-site"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
-    if settings.app_env.lower() == "production":
+    if settings.app_env in {"production", "staging"}:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -132,7 +135,7 @@ app.add_middleware(
 )
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=settings.allowed_hostnames if settings.app_env.lower() == "production" else ["*"],
+    allowed_hosts=settings.allowed_hostnames if settings.app_env in {"production", "staging"} else ["*"],
 )
 
 
@@ -166,8 +169,10 @@ async def security_and_rate_limit(request: Request, call_next):
 
     path = request.url.path
     is_probe = path in {"/", "/health"}
-    is_public_docs = settings.app_env.lower() == "development" and settings.api_docs_enabled and path.startswith(
-        ("/docs", "/redoc", "/openapi.json")
+    is_public_docs = (
+        settings.app_env == "development"
+        and settings.api_docs_enabled
+        and path.startswith(("/docs", "/redoc", "/openapi.json"))
     )
     if not (is_probe or is_public_docs):
         peer_host = request.client.host if request.client else None
@@ -205,7 +210,7 @@ async def security_and_rate_limit(request: Request, call_next):
                 raise RedisError("Redis client is not ready")
             count = int(await redis_client.eval(RATE_LIMIT_SCRIPT, 1, key, 60))
         except RedisError:
-            if settings.app_env.lower() == "production":
+            if settings.app_env in {"production", "staging"}:
                 return apply_security_headers(
                     JSONResponse(
                         status_code=503,
