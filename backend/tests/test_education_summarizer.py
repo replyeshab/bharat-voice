@@ -5,6 +5,7 @@ import pytest
 from app.services.education_summarizer import (
     _parse_map_record,
     _remove_invalid_page_citations,
+    _remove_unverified_claim_lines,
     _style_instructions,
     _map_prompt,
     extract_page_numbers,
@@ -75,7 +76,7 @@ def test_map_records_drop_page_numbers_not_present_in_source():
     raw = json.dumps(
         {
             "concepts": [
-                {"name": "Matrix", "source_pages": [1, 99]},
+                {"name": "Matrix", "source_excerpt": "A matrix is a rectangular array.", "source_pages": [1, 99]},
             ],
             "formulas": [],
         }
@@ -94,6 +95,40 @@ def test_final_summary_page_citations_are_validated():
     )
 
 
+def test_source_evidence_filter_excludes_unmatched_excerpts_and_formulas():
+    raw = json.dumps({
+        "concepts": [{
+            "name": "Invented concept",
+            "explanation": "Unsupported.",
+            "source_excerpt": "This quotation is not in the document.",
+        }],
+        "formulas": [{
+            "name": "Invented formula",
+            "exact_expression": "x = 99",
+            "source_excerpt": "The document states x = 2 exactly.",
+        }],
+    })
+
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nThe document states x = 2 exactly.")
+
+    assert result["concepts"] == []
+    assert result["formulas"] == []
+    assert any("excluded" in item for item in result["uncertainties"])
+
+
+def test_unverified_summary_claims_remove_the_containing_line():
+    draft = "## Notes\\nThe matrix is square.\\nThe determinant is always positive."
+    cleaned, removed, unresolved = _remove_unverified_claim_lines(
+        draft,
+        ["The determinant is always positive."],
+    )
+
+    assert cleaned == "## Notes\\nThe matrix is square."
+    assert removed == 1
+    assert unresolved == 0
+
+
+
 @pytest.mark.asyncio
 async def test_summarizer_maps_even_a_short_document_before_synthesis():
     class FakeSarvamClient:
@@ -102,6 +137,8 @@ async def test_summarizer_maps_even_a_short_document_before_synthesis():
 
         async def chat_completion(self, messages, **kwargs):
             self.calls.append((messages, kwargs))
+            if len(self.calls) == 3:
+                return json.dumps({"unsupported_claims": [], "uncertain_claims": []})
             if kwargs.get("response_format") == {"type": "json_object"}:
                 return json.dumps(
                     {
@@ -111,6 +148,7 @@ async def test_summarizer_maps_even_a_short_document_before_synthesis():
                                 "name": "Matrix",
                                 "explanation": "A rectangular array of values.",
                                 "importance": "core",
+                                "source_excerpt": "A matrix is a rectangular array of values.",
                                 "source_pages": [1],
                             }
                         ],
@@ -132,10 +170,11 @@ async def test_summarizer_maps_even_a_short_document_before_synthesis():
         client=client,
     )
 
-    assert len(client.calls) == 2
+    assert len(client.calls) == 3
     assert client.calls[0][1]["response_format"] == {"type": "json_object"}
     assert "Bengali" in client.calls[0][0][-1]["content"]
     assert "Bengali" in client.calls[1][0][-1]["content"]
+    assert "OCR evidence" in client.calls[2][0][-1]["content"]
     assert "[Page 1]" in result
 
 
@@ -204,6 +243,7 @@ def test_map_record_preserves_matrix_row_order_and_filters_page_provenance():
                     "name": "Eigenvalue relation",
                     "exact_expression": "Av = λv",
                     "topic_context": "Eigenvalues",
+                    "source_excerpt": "Eigenvalue example: Av = λv",
                     "source_pages": [2, 88],
                 }
             ],
@@ -213,13 +253,14 @@ def test_map_record_preserves_matrix_row_order_and_filters_page_provenance():
                     "dimensions": "2x2",
                     "entries_as_rows": [["1", "2"], ["3", "4"]],
                     "topic_context": "Worked example",
+                    "source_excerpt": "Eigenvalue example uses matrix A with entries 1 2 3 4.",
                     "source_pages": [2],
                 }
             ],
         }
     )
 
-    result = _parse_map_record(raw, 1, "--- Page 2 ---\nEigenvalue example")
+    result = _parse_map_record(raw, 1, "--- Page 2 ---\nEigenvalue example: Av = λv. Eigenvalue example uses matrix A with entries 1 2 3 4.")
 
     assert result["formulas"][0]["source_pages"] == [2]
     assert result["matrices"][0]["entries_as_rows"] == [["1", "2"], ["3", "4"]]
@@ -247,10 +288,16 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
             call_number = len(self.calls)
             if call_number == 1:
                 return "{not valid JSON"
+            if call_number == 4:
+                return json.dumps({"unsupported_claims": [], "uncertain_claims": []})
             if kwargs.get("response_format") == {"type": "json_object"}:
                 return json.dumps({
                     "topic_outline": ["Differentiation"],
-                    "concepts": [{"name": "Derivative", "explanation": "Rate of change."}],
+                    "concepts": [{
+                        "name": "Derivative",
+                        "explanation": "Rate of change.",
+                        "source_excerpt": "The derivative measures a rate of change.",
+                    }],
                     "definitions": [],
                     "formulas": [{
                         "name": "Power rule",
@@ -258,7 +305,7 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
                         "variables_and_units": "n is a constant exponent",
                         "assumptions_and_conditions": "Where the derivative exists",
                         "topic_context": "Differentiation",
-                        "source_excerpt": "Power rule",
+                        "source_excerpt": "Power rule: d(x^n)/dx = n x^(n-1)",
                         "uncertainties": [],
                         "source_pages": [1],
                     }],
@@ -280,16 +327,17 @@ async def test_summarizer_retries_malformed_structured_extraction_and_keeps_visu
     client = RetryClient()
 
     result = await summarize_educational_content(
-        "--- Page 1 ---\nThe derivative measures a rate of change.",
+        "--- Page 1 ---\nPower rule: d(x^n)/dx = n x^(n-1). The derivative measures a rate of change.",
         style="detailed",
         response_language="en",
         client=client,
         visual_notes=visual_notes,
     )
 
-    assert len(client.calls) == 3
+    assert len(client.calls) == 4
     assert "valid JSON object" in client.calls[1][0][0]["content"]
     final_prompt = client.calls[2][0][-1]["content"]
+    assert "OCR evidence" in client.calls[3][0][-1]["content"]
     assert "visual_region_observations" in final_prompt
     assert "n x^{n-1}" in final_prompt
     assert "[Page 1]" in result
