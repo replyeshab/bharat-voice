@@ -450,10 +450,10 @@ async def education_summary(
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for document processing to finish before generating a study summary.")
     normalized_language = payload.response_language.lower().split("-", 1)[0]
-    if normalized_language not in CHAT_RESPONSE_LANGUAGES:
+    if normalized_language not in LOCAL_TRANSLATION_LANGUAGES:
         raise HTTPException(
             422,
-            "Choose one of the currently supported summary languages: English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia or Punjabi.",
+            "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
     if payload.summary_style not in SUMMARY_STYLES:
         raise HTTPException(422, "Choose quick, detailed or exam summary mode.")
@@ -525,20 +525,45 @@ async def education_summary(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
+    source_language = (
+        (document.detected_language or document.source_language or "en")
+        .lower()
+        .replace("_", "-")
+        .split("-", 1)[0]
+    )
+    translated_summary = summary
+    translation_applied = False
+    if normalized_language != source_language:
+        try:
+            translated_summary = await local_translate_text(
+                summary, source_language, normalized_language
+            )
+            translation_applied = True
+        except LocalTranslationError as exc:
+            logger.warning(
+                "offline_summary_translation_unavailable",
+                source_language=source_language,
+                target_language=normalized_language,
+                error_type=type(exc).__name__,
+            )
+            raise HTTPException(503, str(exc)) from exc
+
     concept_map = generate_concept_map(summary)
     concept_map_warning = (
-        "Automatic concept maps are disabled in offline mode so that unsupported relationships are not invented."
+        "Automatic concept maps are disabled until a local evidence-checked relation extractor is configured."
     )
 
     return {
-        "summary": summary,
+        "summary": translated_summary,
+        "source_summary": summary,
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
-        "response_language": document.source_language,
+        "response_language": normalized_language,
         "requested_response_language": normalized_language,
-        "translation_applied": False,
-        "summary_mode": "offline_extractive",
+        "translation_applied": translation_applied,
+        "translation_provider": "IndicTrans2 (local)" if translation_applied else None,
+        "summary_mode": "offline_extractive_then_local_translation",
         "document_id": str(document.id),
         "document_name": document.original_filename,
         "source_language": document.source_language,
