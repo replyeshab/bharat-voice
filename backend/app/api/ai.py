@@ -197,8 +197,20 @@ def _normalize_audio_content_type(content_type: str | None) -> str:
 
 def _provider_http_error(exc: Exception) -> HTTPException:
     logger.warning("upstream_provider_request_failed", error_type=type(exc).__name__)
-    if isinstance(exc, (SarvamNotConfigured, GoogleGeminiNotConfigured)):
-        return HTTPException(503, "The selected service is not configured or temporarily unavailable.")
+    if isinstance(exc, SarvamNotConfigured):
+        return HTTPException(
+            503,
+            "Study summaries need SARVAM_API_KEY configured on the Render backend.",
+        )
+    if isinstance(exc, GoogleGeminiNotConfigured):
+        return HTTPException(503, "The selected speech service is not configured on this deployment.")
+    if isinstance(exc, SarvamProviderError):
+        # SarvamClient limits provider details to a short, credential-free message.
+        detail = str(exc).strip()
+        return HTTPException(
+            502,
+            detail[:400] if detail else "Sarvam could not complete the request. Check the provider status and account quota.",
+        )
     return HTTPException(502, "The selected service is temporarily unavailable. Please try again later.")
 
 
@@ -427,6 +439,11 @@ async def education_summary(
         raise HTTPException(404, "Learning document not found.")
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for document processing to finish before generating a study summary.")
+    if not settings.sarvam_ready:
+        raise HTTPException(
+            503,
+            "Study summaries need SARVAM_API_KEY configured on the Render backend.",
+        )
 
     normalized_language = payload.response_language.lower().split("-", 1)[0]
     if normalized_language not in CHAT_RESPONSE_LANGUAGES:
@@ -451,8 +468,6 @@ async def education_summary(
         logger.warning("supplementary_visual_analysis_failed", error_type=type(exc).__name__)
         visual_analysis_warning = "Supplementary visual inspection could not be completed."
     await db.commit()
-    if not settings.sarvam_ready:
-        raise HTTPException(503, "Educational summarization is not available on this deployment right now.")
 
     layout_status: dict = {}
     def normalize_latex(value: str) -> str:
