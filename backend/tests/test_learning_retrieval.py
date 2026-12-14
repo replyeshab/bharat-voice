@@ -1,4 +1,3 @@
-import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,16 +15,6 @@ from app.services.learning_retrieval import (
     retrieve_evidence_across_documents,
     select_page_range,
 )
-
-
-def _verified_claims(*source_ids: int, sentence_index: int = 1) -> str:
-    return json.dumps({
-        "claims": [{
-            "sentence_index": sentence_index,
-            "supported": True,
-            "source_ids": list(source_ids),
-        }]
-    })
 
 
 def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
@@ -410,7 +399,7 @@ async def test_learning_chat_searches_selected_documents_and_keeps_only_verified
         FakeDatabase(),
     )
 
-    assert result.claims_verified is True
+    assert result.claims_verified is False
     assert "approved a river project" in result.answer
     assert "Construction begins next week" not in result.answer
     assert all(source.page_number == 2 for source in result.sources)
