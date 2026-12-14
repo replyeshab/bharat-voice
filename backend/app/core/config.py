@@ -195,14 +195,29 @@ class Settings(BaseSettings):
             if len(self.secret_key) < 32 or self.secret_key == "development-only-placeholder-key-not-for-production":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
-            if self.storage_backend.lower() == "s3" and (
-                not self.s3_bucket
-                or not self.s3_access_key_id
-                or not self.s3_secret_access_key
-            ):
-                raise ValueError(
-                    "S3 storage requires a bucket and dedicated storage credentials"
-                )
+            if self.storage_backend.lower() == "s3":
+                if (
+                    not self.s3_bucket
+                    or not self.s3_access_key_id
+                    or not self.s3_secret_access_key
+                ):
+                    raise ValueError(
+                        "S3 storage requires a bucket and dedicated storage credentials"
+                    )
+                endpoint = urlsplit((self.s3_endpoint_url or "").strip())
+                if (
+                    endpoint.scheme != "https"
+                    or not endpoint.hostname
+                    or endpoint.username is not None
+                    or endpoint.password is not None
+                    or endpoint.query
+                    or endpoint.fragment
+                ):
+                    raise ValueError(
+                        "S3_ENDPOINT_URL must be an absolute HTTPS endpoint in production"
+                    )
+                if not self.s3_region.strip():
+                    raise ValueError("S3_REGION is required when STORAGE_BACKEND=s3")
 
             origins = self.allowed_origins
             if not origins or any(
