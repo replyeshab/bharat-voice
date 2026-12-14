@@ -32,6 +32,7 @@ from app.services.learning_retrieval import (
     EvidenceDocument,
     document_page_count,
     retrieve_evidence_across_documents,
+    retrieve_evidence,
 )
 from app.services.sarvam import (
     LANGUAGE_CODES,
@@ -556,13 +557,108 @@ async def education_summary(
             )
             raise HTTPException(503, str(exc)) from exc
 
+    concept_evidence = await asyncio.to_thread(
+        retrieve_evidence,
+        source_text,
+        "main concepts definitions key principles assumptions formulas examples worked derivations",
+        limit=8,
+        source_id=str(document.id),
+    )
+    conceptual_explanation = ""
+    conceptual_explanation_source = ""
+    conceptual_sources: list[dict] = []
+    conceptual_claims_verified = False
+    conceptual_review_warning = None
+    if concept_evidence:
+        concept_parts = []
+        for item in concept_evidence:
+            page = f" [Page {item.page_number}]" if item.page_number else ""
+            concept_parts.append(
+                f"[S{item.reference_id}] [{document.original_filename}]{page}\\n{item.text}"
+            )
+        concept_evidence_block = "\\n\\n".join(concept_parts)
+        concept_ids = {f"S{item.reference_id}" for item in concept_evidence}
+        concept_prompt = (
+            f"Explain the central ideas in this material for a student. "
+            f"Summary style: {payload.summary_style}. "
+            "Define the concepts, explain why they matter, connect related ideas only "
+            "where the source supports the connection, and walk through any derivation "
+            "only when its steps are present. Explain formula symbols and assumptions. "
+            "Do not invent examples, claims or steps. If evidence is incomplete, say so."
+        )
+        try:
+            generated_explanation = await generate_grounded_answer(
+                concept_prompt,
+                source_language,
+                concept_evidence_block,
+                history=[],
+                max_tokens=1200,
+            )
+            (
+                conceptual_explanation_source,
+                used_concept_ids,
+                conceptual_claims_verified,
+            ) = await verify_grounded_answer(
+                generated_explanation,
+                concept_evidence_block,
+                concept_ids,
+            )
+            if not conceptual_explanation_source:
+                conceptual_review_warning = (
+                    "The local explanation did not pass the evidence review. "
+                    "The extractive revision notes are available; check the source pages for conceptual details."
+                )
+            else:
+                for item in concept_evidence:
+                    if f"S{item.reference_id}" in used_concept_ids:
+                        conceptual_sources.append({
+                            "reference_id": item.reference_id,
+                            "document_id": item.document_id,
+                            "document_name": item.document_name,
+                            "page_number": item.page_number,
+                            "excerpt": item.text[:650],
+                        })
+                conceptual_explanation = conceptual_explanation_source
+                if normalized_language != source_language:
+                    conceptual_explanation = await local_translate_text(
+                        conceptual_explanation_source,
+                        source_language,
+                        normalized_language,
+                    )
+        except LocalLearningModelError as exc:
+            logger.warning(
+                "local_concept_explanation_unavailable",
+                error_type=type(exc).__name__,
+            )
+            conceptual_review_warning = (
+                "The local conceptual-explanation model is not provisioned. "
+                "Only the evidence-preserving extractive revision notes were generated."
+            )
+        except LocalTranslationError as exc:
+            logger.warning(
+                "local_concept_translation_unavailable",
+                source_language=source_language,
+                target_language=normalized_language,
+            )
+            conceptual_review_warning = (
+                "The conceptual explanation was generated in the source language, "
+                "but the local translation model is unavailable for the selected language pair."
+            )
+            conceptual_explanation = conceptual_explanation_source
+
     concept_map = generate_concept_map(summary)
     concept_map_warning = (
-        "Automatic concept maps are disabled until a local evidence-checked relation extractor is configured."
+        "Automatic concept maps remain disabled until a local evidence-checked relation extractor is configured."
     )
 
     return {
         "summary": translated_summary,
+        "source_summary": summary,
+        "conceptual_explanation": conceptual_explanation,
+        "source_conceptual_explanation": conceptual_explanation_source,
+        "conceptual_sources": conceptual_sources,
+        "conceptual_claims_verified": conceptual_claims_verified,
+        "conceptual_review_warning": conceptual_review_warning,
         "source_summary": summary,
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
