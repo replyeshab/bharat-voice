@@ -9,11 +9,13 @@ import { ConceptMapView, type ConceptMapData } from "@/components/concept-map";
 
 type ChatSource = {
   reference_id: number;
-  evidence_type?: "text" | "visual";
+  evidence_type?: "text" | "visual" | "web";
   document_id: string | null;
   document_name: string | null;
   page_number: number | null;
   excerpt: string;
+  title?: string | null;
+  url?: string | null;
 };
 
 type ChatMessage = {
@@ -71,6 +73,18 @@ type SummaryResult = {
   requested_response_language?: string;
   translation_applied?: boolean;
   summary_mode?: string;
+  conceptual_explanation?: string;
+  source_conceptual_explanation?: string;
+  conceptual_sources?: Array<{
+    reference_id: number;
+    document_id: string;
+    document_name: string;
+    page_number: number | null;
+    excerpt: string;
+  }>;
+  conceptual_claims_verified?: boolean;
+  conceptual_review_warning?: string | null;
+  source_language?: string;
   local_ocr_review_regions?: number;
   document_name: string;
   characters_processed: number;
@@ -1046,6 +1060,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
+                {summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Conceptual understanding</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
+                  <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.conceptual_explanation}</div>
+                  {summary.conceptual_sources?.length ? <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Supporting pages</p><div className="mt-2 flex flex-wrap gap-2">{summary.conceptual_sources.map((source) => <span key={source.reference_id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">[S{source.reference_id}] Page {source.page_number ?? "—"}</span>)}</div></div> : null}
+                  <p className="mt-3 text-xs leading-5 text-slate-500">The second local model pass checks claim support and citations; it is an automated review aid, not a mathematical proof or a guarantee against hallucinations.</p>
+                </section>}
+                {summary.conceptual_review_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.conceptual_review_warning}</p>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
                 <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
               </article>
@@ -1084,11 +1105,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
-                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">{source.evidence_type === "web" ? "[W" + (source.reference_id - 1000) + "] Web source" : "[S" + source.reference_id + "] " + (source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material")}{source.page_number ? " · Page " + source.page_number : ""}</strong>{source.evidence_type === "web" && source.url ? <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-rose-700 underline underline-offset-2">{source.title || source.document_name || source.url}</a> : null}<p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
             {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
             {messages.length > 0 && !chatBusy && <div className="flex flex-wrap gap-2">{followUps.map((prompt) => <button key={prompt} type="button" onClick={() => void askQuestion(prompt)} className="rounded-full border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">{prompt}</button>)}</div>}
+            {messages.length > 0 && <p className="text-[11px] leading-5 text-slate-500">A second local model pass filters claims without supporting citations. This is a review aid, not proof that every statement is true; check important steps and equations against the cited page.</p>}
           </div>
           <form onSubmit={(event) => { event.preventDefault(); void askQuestion(question); }} className="border-t border-slate-200 p-4 sm:p-5">
             <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask about a concept, formula, definition, or example…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
