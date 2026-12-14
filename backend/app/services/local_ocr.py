@@ -316,7 +316,8 @@ def _tesseract_blocks(
             review_regions.append({
                 "page": page_number,
                 "region_id": block["block_id"],
-                "detected_kind": "handwriting" if candidate else "low_confidence_text",
+                "detected_kind": "low_confidence_text",
+                "candidate_type": "local_handwriting_transcription" if candidate else None,
                 "ocr_text": text,
                 "ocr_confidence": round(confidence, 4),
                 "candidate_transcription": candidate,
@@ -468,7 +469,8 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             "detection_source": "Tesseract local confidence; optional local TrOCR candidate",
             "ocr_text": item.get("ocr_text") or "",
             "ocr_confidence": item.get("ocr_confidence"),
-            "status": "model_interpretation_unverified" if candidate else "visual_analysis_failed",
+            "candidate_type": item.get("candidate_type"),
+            "status": "model_interpretation_unverified" if candidate else "needs_human_review",
             "needs_human_review": True,
             "observation": {
                 "transcription": candidate,
