@@ -3,7 +3,12 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.redis import get_arq_redis_settings
-from app.main import api_documentation_options, readiness_payload, resolve_client_ip
+from app.main import (
+    api_documentation_options,
+    readiness_payload,
+    resolve_client_ip,
+    response_cache_control,
+)
 
 
 def test_production_disables_every_interactive_api_documentation_route():
@@ -39,6 +44,15 @@ def test_development_keeps_local_api_documentation():
 def test_public_readiness_payload_never_names_internal_dependencies():
     assert readiness_payload(True) == {"status": "ready"}
     assert readiness_payload(False) == {"status": "not_ready"}
+
+
+def test_only_public_language_catalogue_is_http_cacheable():
+    public_policy = "public, max-age=300, s-maxage=900, stale-while-revalidate=3600"
+
+    assert response_cache_control("GET", "/api/v1/languages", 200) == public_policy
+    assert response_cache_control("GET", "/api/v1/documents", 200) == "no-store"
+    assert response_cache_control("GET", "/api/v1/languages", 401) == "no-store"
+    assert response_cache_control("POST", "/api/v1/languages", 200) == "no-store"
 
 
 def test_production_rejects_default_local_database_and_redis_urls():
@@ -238,7 +252,7 @@ def test_unknown_environment_name_is_rejected():
 
 
 def test_production_rejects_ephemeral_local_storage():
-    with pytest.raises(ValidationError, match="Production storage requires S3"):
+    with pytest.raises(ValidationError, match="Production STORAGE_BACKEND must be postgres or s3"):
         Settings(
             _env_file=None,
             app_env="production",
@@ -252,3 +266,25 @@ def test_production_rejects_ephemeral_local_storage():
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
             redis_url="rediss://default:password@redis.internal:6379/0",
         )
+
+
+
+def test_production_accepts_neon_postgres_storage_without_s3_credentials():
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        secret_key="production-secret-" + "x" * 40,
+        storage_backend="postgres",
+        cors_origins="https://bharatvoice.live",
+        allowed_hosts="bharatvoice.live,api.bharatvoice.live",
+        database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+        redis_url="rediss://default:password@redis.internal:6379/0",
+    )
+
+    assert settings.storage_backend == "postgres"
+    assert settings.postgres_storage_max_file_bytes == 10 * 1024 * 1024
+
+
+def test_postgres_storage_limit_must_be_positive():
+    with pytest.raises(ValidationError, match="POSTGRES_STORAGE_MAX_FILE_BYTES"):
+        Settings(_env_file=None, postgres_storage_max_file_bytes=0)
