@@ -12,6 +12,9 @@ from app.services.bodhan import (
     BODHAN_TTS_PREVIEW_LANGUAGES,
 )
 from app.services.local_ocr import TESSERACT_LANGUAGES
+from app.services.local_translation import LANGUAGE_TAGS as LOCAL_TRANSLATION_LANGUAGES
+from pathlib import Path
+import json
 from app.services.sravaani import SUPPORTED_LANGUAGE_CODES as SRAVAANI_LANGUAGE_CODES
 
 router = APIRouter(prefix="/languages", tags=["language capabilities"])
@@ -90,19 +93,42 @@ async def list_languages():
             ),
         }
 
-        if code in FOCUS_LANGUAGES:
-            translation = {
-                "status": "research_required",
-                "provider": None,
-                "quality": "research",
-                "note": "No validated translation model is integrated for this focus language yet.",
-            }
-        else:
-            translation = _provider_capability(
-                code in TRANSLATION_LANGUAGES,
-                settings.sarvam_ready,
-                "Sarvam Translate",
-            )
+        local_translation_supported = code in LOCAL_TRANSLATION_LANGUAGES
+        model_root = Path(settings.indictrans2_model_root or "").expanduser()
+        local_model_present = any(
+            (model_root / family).is_dir()
+            for family in ("en-indic", "indic-en", "indic-indic")
+        ) if settings.indictrans2_model_root else False
+        try:
+            configured_artifacts = json.loads(settings.local_model_artifacts_json or "{}")
+        except (TypeError, json.JSONDecodeError):
+            configured_artifacts = {}
+        b2_artifact_configured = (
+            isinstance(configured_artifacts, dict)
+            and isinstance(configured_artifacts.get("indictrans2"), dict)
+        )
+        translation = {
+            "status": (
+                "available"
+                if local_translation_supported and local_model_present
+                else "model_configured_pending_download"
+                if local_translation_supported and b2_artifact_configured
+                else "model_required"
+                if local_translation_supported
+                else "research_required"
+            ),
+            "provider": "IndicTrans2 (local, offline)" if local_translation_supported else None,
+            "configured": bool(local_model_present or b2_artifact_configured),
+            "quality": "experimental" if local_translation_supported else "research",
+            "paid_api_used": False,
+            "note": (
+                "Translation runs locally with IndicTrans2. Provision the private B2 model archive and enable the local-translation build extra before use."
+                if local_translation_supported and not local_model_present
+                else "Translation runs locally with the provisioned IndicTrans2 model; no hosted translation API is called."
+                if local_translation_supported
+                else "No validated free local translation model is integrated for this language."
+            ),
+        }
 
         sarvam_speech_supported = code in SPEECH_LANGUAGES
         sravaani_speech_supported = code in SRAVAANI_LANGUAGE_CODES
