@@ -495,10 +495,20 @@ async def education_summary(
         observation = item.get("observation")
         observation = observation if isinstance(observation, dict) else {}
         pix2text_candidate = item.get("pix2text_latex_candidate")
-        vision_candidate = observation.get("latex_candidate")
+        vision_candidate = (
+            item.get("qwen_latex_candidate")
+            or observation.get("latex_candidate")
+        )
         if not vision_candidate and str(observation.get("kind") or "").lower() == "formula":
             vision_candidate = observation.get("transcription")
-        if not pix2text_candidate and not vision_candidate:
+        paddle_formula_text = (
+            item.get("paddle_formula_text")
+            or item.get("ocr_text")
+            or ""
+        )
+        # Keep detected formulas visible even when the second-pass candidate is
+        # unavailable. The primary Paddle OCR text remains the source transcription.
+        if not pix2text_candidate and not vision_candidate and not paddle_formula_text:
             continue
         agreement = None
         if isinstance(pix2text_candidate, str) and isinstance(vision_candidate, str):
@@ -507,6 +517,7 @@ async def education_summary(
             "page": item.get("page"),
             "region_id": item.get("region_id"),
             "ocr_text": item.get("ocr_text") or "",
+            "paddle_ocr_formula_text": paddle_formula_text,
             "pix2text_latex_candidate": pix2text_candidate,
             "vision_latex_candidate": vision_candidate,
             "independent_candidates_agree": agreement,
@@ -760,6 +771,9 @@ async def education_summary(
                 "figure", "table", "handwriting", "low_confidence_region",
                 "low_confidence_text", "embedded_image_or_diagram",
                 "vector_graphic_or_diagram", "formula", "mathematical_formula",
+                "equation", "expression", "image", "diagram", "chart", "graph",
+                "illustration", "flowchart", "plot", "schematic", "infographic",
+                "picture", "graphic",
             }
         ],
         "visual_analysis_warning": visual_analysis_warning,
