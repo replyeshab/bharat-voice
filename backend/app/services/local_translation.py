@@ -61,7 +61,7 @@ def _model_family(source: str, target: str) -> str:
 def _load_model(family: str, model_root: str | None = None) -> tuple[Any, Any, Any, Any]:
     root = Path(model_root or settings.indictrans2_model_root or "").expanduser()
     model_path = root / family
-    if not settings.indictrans2_model_root or not model_path.is_dir():
+    if not (model_root or settings.indictrans2_model_root) or not model_path.is_dir():
         raise LocalTranslationError(
             f"The local IndicTrans2 '{family}' model is not installed. "
             "Provision its model files in Backblaze B2 and mount/cache them on the worker."
