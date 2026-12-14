@@ -535,11 +535,13 @@ async def education_summary(
         raise HTTPException(422, str(exc)) from exc
 
     source_language = (
-        (document.detected_language or document.source_language or "en")
-        .lower()
-        .replace("_", "-")
-        .split("-", 1)[0]
-    )
+        document.detected_language or document.source_language or ""
+    ).lower().replace("_", "-").split("-", 1)[0]
+    if source_language in {"", "auto", "unknown"}:
+        raise HTTPException(
+            422,
+            "The source language is ambiguous. Confirm the document's language before generating a translated conceptual explanation.",
+        )
     translated_summary = summary
     translation_applied = False
     if normalized_language != source_language:
@@ -574,9 +576,9 @@ async def education_summary(
         for item in concept_evidence:
             page = f" [Page {item.page_number}]" if item.page_number else ""
             concept_parts.append(
-                f"[S{item.reference_id}] [{document.original_filename}]{page}\\n{item.text}"
+                f"[S{item.reference_id}] [{document.original_filename}]{page}\n{item.text}"
             )
-        concept_evidence_block = "\\n\\n".join(concept_parts)
+        concept_evidence_block = "\n\n".join(concept_parts)
         concept_ids = {f"S{item.reference_id}" for item in concept_evidence}
         concept_prompt = (
             f"Explain the central ideas in this material for a student. "
