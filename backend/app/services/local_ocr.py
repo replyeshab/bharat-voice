@@ -474,7 +474,11 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             "needs_human_review": True,
             "observation": {
                 "transcription": candidate,
-                "uncertainties": ["This candidate is generated locally and has not been verified against the original page."],
+                "uncertainties": [
+                    "This local handwriting candidate has not been verified against the original page."
+                    if candidate else
+                    "No local handwriting candidate is available; compare the original OCR text with the source page."
+                ],
                 "needs_human_review": True,
             },
         })
