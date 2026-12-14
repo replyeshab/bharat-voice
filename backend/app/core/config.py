@@ -56,9 +56,10 @@ class Settings(BaseSettings):
     sarvam_conversation_model: str = "sarvam-105b-conversations"
     sarvam_vision_model: str = "glm5.3-flash"
     sarvam_vision_max_regions: int = 6
-    math_ocr_enabled: bool = False
+    math_ocr_enabled: bool = True
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
+    math_ocr_model_path: str | None = None
     # Optional semantic retrieval. Keep disabled until model weights and worker RAM are provisioned.
     retrieval_dense_enabled: bool = False
     retrieval_reranker_enabled: bool = False
@@ -75,6 +76,21 @@ class Settings(BaseSettings):
     retrieval_reranker_weight: float = 0.35
     retrieval_candidate_multiplier: int = 4
     tesseract_cmd: str = "/usr/bin/tesseract"
+    handwriting_ocr_enabled: bool = True
+    handwriting_ocr_model_path: str | None = None
+    # Local-only AI4Bharat IndicTrans2 model bundle root; expects en-indic, indic-en and indic-indic subfolders.
+    indictrans2_model_root: str | None = None
+    local_model_cache_dir: str = "./var/models"
+    local_model_artifacts_json: str | None = None
+    local_llm_model_path: str | None = None
+    local_llm_context_tokens: int = 8192
+    local_llm_threads: int = 4
+    local_vision_enabled: bool = True
+    local_vision_model_path: str | None = None
+    local_vision_max_pages: int = 8
+    local_vision_max_regions: int = 8
+    local_vision_min_ram_gb: float = 12.0
+    local_vision_min_vram_gb: float = 8.0
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"

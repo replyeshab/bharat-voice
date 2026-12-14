@@ -59,7 +59,7 @@ async def test_enqueue_ocr_job_does_not_close_lifecycle_managed_pool_on_failure(
 
 
 @pytest.mark.asyncio
-async def test_failed_document_retry_requires_consent_and_requeues(monkeypatch):
+async def test_failed_document_retry_uses_local_ocr_without_consent(monkeypatch):
     from datetime import datetime, timezone
     from types import SimpleNamespace
     from fastapi import HTTPException
@@ -78,6 +78,7 @@ async def test_failed_document_retry_requires_consent_and_requeues(monkeypatch):
         ocr_mode="document",
         ocr_provider="google_vision",
         status=ProcessingStatus.failed,
+        source_language="en",
         detected_language="en",
         language_confidence=0.9,
         error_message="Provider timeout",
@@ -115,26 +116,17 @@ async def test_failed_document_retry_requires_consent_and_requeues(monkeypatch):
         document_queue["queued"] = True
 
     document_queue = {"queued": False}
-    monkeypatch.setattr(config.settings, "google_cloud_vision_api_key", "test-key")
     monkeypatch.setattr(documents, "_enqueue_ocr_job", enqueue)
-
-    with pytest.raises(HTTPException) as consent_error:
-        await documents.retry_document_ocr(
-            document_id,
-            False,
-            SimpleNamespace(id=user_id),
-            FakeDatabase(),
-        )
-    assert consent_error.value.status_code == 400
 
     result = await documents.retry_document_ocr(
         document_id,
-        True,
+        False,
         SimpleNamespace(id=user_id),
         FakeDatabase(),
     )
 
     assert result.status == "queued"
+    assert document.ocr_provider == "local_ocr"
     assert document.status == ProcessingStatus.queued
     assert job.status == ProcessingStatus.queued
     assert job.attempts == 0

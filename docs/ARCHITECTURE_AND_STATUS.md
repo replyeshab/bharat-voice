@@ -46,7 +46,7 @@ flowchart TB
     end
 
     subgraph Providers["Configured providers"]
-        OCR[Google Vision / Bodhan / Sarvam Vision]
+        OCR[Local Tesseract + native PDF text]
         SARVAM[Sarvam translation, chat, speech and dubbing]
         SPEECH[Configured Gemini / SraVaani speech fallback]
     end
@@ -55,7 +55,7 @@ flowchart TB
     PDF --> DOC --> OCR
     DOC --> DB
     DOC --> STORE
-    WEB --> EDU --> SARVAM
+    WEB --> EDU
     WEB --> QA --> DB
     QA --> SARVAM
     WEB --> TRANS --> SARVAM
@@ -76,7 +76,7 @@ flowchart TB
 | `Job` | Queued document processing and retries | Implemented |
 | `Translation` | Saved source/target text linked to a document where applicable | Implemented |
 | `VideoDubbingProject` | Uploaded source video, provider job, dubbed output and optional subtitle object keys | Implemented |
-| Educational summarizer | Structured extraction/synthesis for quick, detailed and exam summaries | Implemented prototype |
+| Educational summarizer | Free offline extractive selection with exact source-span checks and page citations | Implemented prototype |
 | Learning retrieval | Page-aware BM25 chunking/ranking across selected documents | Implemented |
 | Claim verification | A second model pass checks each answer sentence against cited evidence | Implemented prototype |
 | Chrome live YouTube voice-over | Realtime speech recognition, translation, TTS and active-tab playback; YouTube host is identified in the popup | Experimental |
@@ -88,15 +88,15 @@ The previous newspaper/editorial cache has been removed from the current model t
 
 ### Document pipeline
 
-PDF/image uploads are stored privately and queued through Redis/ARQ; the upload request no longer waits for a paid OCR provider call. The worker dispatches the saved provider selection to Google Vision, Bodhan or Sarvam Vision Document AI. The readiness endpoint reports database, Redis and ARQ worker heartbeat separately. A failed OCR job can be explicitly retried after fresh cost consent.
+PDF/image uploads are stored privately and queued through Redis/ARQ. Searchable PDFs retain their embedded text layer; scanned PDF pages and raster images run through local Tesseract with installed language data. The worker stores page markers, line-level text, reading order, bounding boxes, recognizer confidence and explicit review flags. DOCX/PPTX continue through the local OOXML parser. New uploads and retries ignore legacy hosted-provider selections and use the local path. The readiness endpoint reports database, Redis and ARQ worker heartbeat separately.
 
-For Sarvam Vision documents, the application stores structured page blocks, reading order, bounding boxes and confidence in addition to OCR text. The optional Pix2Text route detects formula/figure/table candidates, and selected crops are inspected by GLM-5.3 Flash. Candidate formulas and descriptions remain unverified and require human review. The application still does not have exact formula verification, table-cell extraction guarantees or measured diagram accuracy; local Pix2Text remains opt-in.
+Low-confidence lines are marked for human review. An optional TrOCR route can produce a separate English candidate only when its model files are already mounted locally; the runtime uses local-only model loading and never replaces original OCR. Tesseract confidence is a routing signal, not calibrated correctness probability. The current implementation does not claim reliable cursive handwriting, exact formula recognition, matrix-cell/table extraction or diagram understanding.
 
 ### Summary and learning assistant
 
-The Learning Studio supports three educational summary styles: quick, detailed and exam-oriented. Learning Q&A accepts up to five selected documents and optional page ranges. It uses a two-pass BM25 lexical retriever, generates an answer from retrieved evidence, and checks claim support in a second model call.
+The Learning Studio supports three free offline study-note styles: quick, detailed and exam-oriented. The summary engine ranks and selects verbatim OCR source spans, checks every factual bullet against normalized source text and keeps page references. It does not call a hosted LLM or translation API; output remains in the source language. This is an extractive anti-hallucination baseline, not an abstractive explanation engine. Learning Q&A accepts up to five selected documents and optional page ranges. It uses a two-pass BM25 lexical retriever, generates an answer from retrieved evidence, and checks claim support in a second model call.
 
-The current default retriever is **BM25 lexical search**; optional dense retrieval and reranking remain disabled until benchmarked. A new cached visual-evidence path supplements document OCR with selected figure, table, formula, handwriting and low-confidence-region observations. Those observations are included as explicitly unverified, page-addressable evidence in document Q&A, so the assistant can answer some diagram/handwriting questions instead of relying only on OCR text. Visual interpretations are not ground truth. Document and video summaries can now return a validated concept graph rendered as a connected SVG diagram. The claim-verification pass is model-assisted, not a formal proof of truth. All summary, visual and answer quality still require held-out human-reviewed evaluation.
+The current default retriever is **BM25 lexical search**; optional dense retrieval and reranking remain disabled until benchmarked. Low-confidence OCR observations are exposed as review metadata in the study summary response. The optional local handwriting transcription remains an unverified candidate. Hosted visual-model inspection is not called from the offline OCR or summary route. Automatic concept-map generation is disabled in offline mode rather than inventing relationships. The Q&A claim-verification pass in the separate assistant feature remains model-assisted, not a formal proof of truth. All OCR, summary, visual and answer quality still require held-out human-reviewed evaluation.
 
 ### Video workflows
 
@@ -160,7 +160,7 @@ Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and propo
 The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
 
 
-## Release gap register (branch changes pending CI and external validation, 13 December 2026)
+## Release gap register (free offline OCR and summary branch pending CI and deployment validation, 14 December 2026)
 
 This register supersedes older milestone wording above where implementation has advanced. It distinguishes code presence from measured quality and deployed-provider verification.
 

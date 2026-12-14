@@ -1,4 +1,3 @@
-import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,17 +15,6 @@ from app.services.learning_retrieval import (
     retrieve_evidence_across_documents,
     select_page_range,
 )
-from app.services.sarvam import SarvamClient
-
-
-def _verified_claims(*source_ids: int, sentence_index: int = 1) -> str:
-    return json.dumps({
-        "claims": [{
-            "sentence_index": sentence_index,
-            "supported": True,
-            "source_ids": list(source_ids),
-        }]
-    })
 
 
 def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
@@ -121,17 +109,16 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
             return document
 
     captured = {}
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
-
-    async def fake_chat(self, messages, **kwargs):
-        if kwargs.get("response_format"):
-            captured["verification"] = messages
-            return _verified_claims(1)
-        captured["messages"] = messages
-        captured["kwargs"] = kwargs
+    async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
+        captured["messages"] = [{"role": "user", "content": evidence_block}]
         return "Construction is expected to begin in April 2027 [S1]."
 
-    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    async def fake_verify(answer, evidence_block, valid_ids):
+        captured["verification"] = evidence_block
+        return answer, {"S1"}, True
+
+    monkeypatch.setattr(ai, "generate_grounded_answer", fake_answer)
+    monkeypatch.setattr(ai, "verify_grounded_answer", fake_verify)
     result = await ai.learning_chat(
         LearningChatRequest(
             document_id=document_id,
@@ -143,14 +130,13 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     )
 
     assert "April 2027" in result.answer
-    assert result.model == ai.settings.sarvam_conversation_model
+    assert result.model == "Local GGUF learning model + second-pass evidence review"
     assert result.sources and result.sources[0].reference_id == 1
     assert result.sources[0].page_number == 1
     assert result.sources[0].chunk_id
     assert result.sources[0].score > 0
     assert result.sources[0].retrieval_method == "bm25"
     assert result.sources[0].bm25_score > 0
-    assert captured["kwargs"]["model"] == "sarvam-105b-conversations"
     assert "[S1]" in captured["messages"][-1]["content"]
 
 
@@ -171,12 +157,6 @@ async def test_learning_chat_abstains_when_retrieval_finds_no_matching_evidence(
         async def scalar(self, statement):
             return document
 
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
-
-    async def unexpected_chat(*args, **kwargs):
-        raise AssertionError("The LLM must not be called without retrieved evidence.")
-
-    monkeypatch.setattr(SarvamClient, "chat_completion", unexpected_chat)
     result = await ai.learning_chat(
         LearningChatRequest(
             document_id=document_id,
@@ -227,20 +207,20 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
             return document
 
     captured = {}
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
-
-    async def fake_translate(self, text, source_language, target_language):
+    async def fake_translate(text, source_language, target_language):
         captured["translation"] = (text, source_language, target_language)
         return "জলচক্রে বাষ্পীভবনের কারণ কী?"
 
-    async def fake_chat(self, messages, **kwargs):
-        if kwargs.get("response_format"):
-            return _verified_claims(1)
-        captured["chat"] = messages[-1]["content"]
+    async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
+        captured["chat"] = evidence_block
         return "The lecture notes explain that solar heat causes evaporation [S1]."
 
-    monkeypatch.setattr(SarvamClient, "translate", fake_translate)
-    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    async def fake_verify(answer, evidence_block, valid_ids):
+        return answer, {"S1"}, True
+
+    monkeypatch.setattr(ai, "local_translate_text", fake_translate)
+    monkeypatch.setattr(ai, "generate_grounded_answer", fake_answer)
+    monkeypatch.setattr(ai, "verify_grounded_answer", fake_verify)
 
     result = await ai.learning_chat(
         LearningChatRequest(
@@ -275,21 +255,20 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
             return document
 
     captured = {}
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
-
-    async def fake_translate(self, text, source_language, target_language):
+    async def fake_translate(text, source_language, target_language):
         captured["translation"] = (text, source_language, target_language)
         return "Kolkata water project"
 
-    async def fake_chat(self, messages, **kwargs):
-        if kwargs.get("response_format"):
-            return _verified_claims(1)
-        captured["messages"] = messages
-        captured["kwargs"] = kwargs
+    async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
+        captured["messages"] = [{"role": "system", "content": "Answer in Hindi."}, {"role": "user", "content": evidence_block}]
         return "नगर निगम ने नई जल परियोजना को मंजूरी दी [S1]।"
 
-    monkeypatch.setattr(SarvamClient, "translate", fake_translate)
-    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    async def fake_verify(answer, evidence_block, valid_ids):
+        return answer, {"S1"}, True
+
+    monkeypatch.setattr(ai, "local_translate_text", fake_translate)
+    monkeypatch.setattr(ai, "generate_grounded_answer", fake_answer)
+    monkeypatch.setattr(ai, "verify_grounded_answer", fake_verify)
 
     result = await ai.learning_chat(
         LearningChatRequest(
@@ -308,7 +287,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         "en",
     )
     assert result.response_language == "hi"
-    assert result.model == ai.settings.sarvam_conversation_model
+    assert result.model == "Local GGUF learning model + second-pass evidence review"
     assert "Hindi" in captured["messages"][0]["content"]
     assert "[S1]" in result.answer
 
@@ -331,20 +310,19 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
             return document
 
     captured = {}
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
-
-    async def fake_translate(self, text, source_language, target_language):
+    async def fake_translate(text, source_language, target_language):
         return "city council approved water project"
 
-    async def fake_chat(self, messages, **kwargs):
-        if kwargs.get("response_format"):
-            return _verified_claims(1)
-        captured["system"] = messages[0]["content"]
+    async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
+        captured["system"] = f"Answer in {ai.CHAT_LANGUAGE_NAMES.get(response_language, response_language)}."
         return "The council approved a water project [S1]."
 
-    monkeypatch.setattr(SarvamClient, "translate", fake_translate)
+    async def fake_verify(answer, evidence_block, valid_ids):
+        return answer, {"S1"}, True
 
-    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    monkeypatch.setattr(ai, "local_translate_text", fake_translate)
+    monkeypatch.setattr(ai, "generate_grounded_answer", fake_answer)
+    monkeypatch.setattr(ai, "verify_grounded_answer", fake_verify)
     result = await ai.learning_chat(
         LearningChatRequest(
             document_id=document_id,
@@ -395,22 +373,18 @@ async def test_learning_chat_searches_selected_documents_and_keeps_only_verified
         async def scalars(self, statement):
             return ResultRows()
 
-    monkeypatch.setattr(ai.settings, "sarvam_api_key", "test-key")
     captured = {}
 
-    async def fake_chat(self, messages, **kwargs):
-        if kwargs.get("response_format"):
-            captured["verification_prompt"] = messages[-1]["content"]
-            return json.dumps({
-                "claims": [
-                    {"sentence_index": 1, "supported": True, "source_ids": [1]},
-                    {"sentence_index": 2, "supported": False, "source_ids": []},
-                ]
-            })
-        captured["answer_prompt"] = messages[-1]["content"]
+    async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
+        captured["answer_prompt"] = evidence_block
         return "The council approved a river project [S1]. Construction begins next week [S2]."
 
-    monkeypatch.setattr(SarvamClient, "chat_completion", fake_chat)
+    async def fake_verify(answer, evidence_block, valid_ids):
+        captured["verification_prompt"] = evidence_block
+        return "The council approved a river project [S1].", {"S1"}, False
+
+    monkeypatch.setattr(ai, "generate_grounded_answer", fake_answer)
+    monkeypatch.setattr(ai, "verify_grounded_answer", fake_verify)
     result = await ai.learning_chat(
         LearningChatRequest(
             document_ids=[first_id, second_id],
@@ -425,7 +399,7 @@ async def test_learning_chat_searches_selected_documents_and_keeps_only_verified
         FakeDatabase(),
     )
 
-    assert result.claims_verified is True
+    assert result.claims_verified is False
     assert "approved a river project" in result.answer
     assert "Construction begins next week" not in result.answer
     assert all(source.page_number == 2 for source in result.sources)

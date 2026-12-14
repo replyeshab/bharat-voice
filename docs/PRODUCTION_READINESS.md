@@ -24,8 +24,8 @@ Use the exact environment variable names defined in backend/app/core/config.py a
 - CORS_ORIGINS and ALLOWED_HOSTS restricted to the deployed frontend/API domains.
 - DATABASE_URL for PostgreSQL and REDIS_URL for a private Redis instance.
 - STORAGE_BACKEND=local for temporary/demo deployments (no S3 variables required). On Render Free, this is ephemeral and uploaded files are not durable. For durable user uploads, choose STORAGE_BACKEND=s3 with a private bucket and credentials; set the endpoint for S3-compatible providers that require one.
-- SARVAM_API_KEY for summary synthesis, translation, live STT/TTS, Sarvam Vision and video dubbing features used by the product.
-- GOOGLE_CLOUD_VISION_API_KEY and/or BODHAN_API_KEY only when those OCR providers are offered to learners.
+- No API key is required for document OCR or educational study summaries: both run locally. SARVAM_API_KEY is still used only by separate hosted features such as document translation, live speech and video dubbing.
+- Google Vision and Bodhan OCR keys are not used by the document upload or retry paths in this branch.
 - Email credentials and a verified sender when password-reset email is enabled.
 
 Optional local math/layout recognition requires the optional math-ocr package plus MATH_OCR_ENABLED=true. Keep it disabled until the worker has enough memory, disk and CPU/GPU resources. Do not install large model weights on a small hosted worker without measuring startup time and memory use.
@@ -42,14 +42,14 @@ Before deploying this release:
 4. Confirm the API and worker connect to the same private Redis and PostgreSQL services.
 5. Verify GET /health returns the generic liveness response and GET /ready returns only an aggregate HTTP 200/503 status. Run `python -m app.ops.production_preflight` from a controlled operator environment for database, migration, Redis and worker diagnostics; do not publish that report.
 6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable outside development.
-7. Upload one small test document through each configured OCR provider, verify queued → processing → completed transitions, and verify a failed job can be explicitly retried.
+7. Upload a searchable PDF and a scanned/image document. Verify searchable PDFs take the embedded-text path, scans take the local Tesseract path, low-confidence regions are flagged, and failed jobs can be retried without provider credentials or paid-cost consent.
 8. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
 
 GET /health is a process liveness probe. GET /ready is an aggregate readiness probe and intentionally returns HTTP 503 when PostgreSQL, Redis or the ARQ worker heartbeat is missing. Its public body never identifies the failing dependency. Detailed checks belong in the operator-only production preflight.
 
 ## 4. Operational safeguards
 
-- Keep cloud OCR and video dubbing behind explicit user consent; sampled video-frame analysis has its own separate, persisted consent flag. Retry operations that may consume provider credits require fresh consent where applicable.
+- Document OCR and study summaries run locally and do not require cloud-provider consent. Keep uploaded-video dubbing behind explicit cost consent; sampled video-frame analysis has its own separate, persisted consent flag. Other metered services continue to require their applicable consent.
 - Keep raw video/tab audio and sampled frame image bytes out of transcript persistence. The live transcript store saves finalized speech text, translated text, audio offsets, optional player-clock estimates and text-only vision observations. Record the separate visual-consent flag on the session.
 - Preserve document/session ownership checks on every read, summary, Q&A, export and delete API.
 - Keep worker retries conservative for billable provider calls. Do not automatically resubmit a provider job when its billable status is unknown.
@@ -85,11 +85,11 @@ Every reported quality result must include dataset version, held-out sample coun
 **Release rule:** call the application production-ready only after the operational checks in sections 1–4 and the agreed quality gates in section 5 pass in the actual deployment environment. Do not treat merged source code or passing unit tests as a substitute for those checks.
 
 
-## 7. Feature-branch implementation status (13 December 2026)
+## 7. Feature-branch implementation status (14 December 2026)
 
-This section describes code added on `feat/multimodal-learning-quality`; it is not a claim that the branch has passed CI, been deployed or been merged.
+This section describes code added on `feat/free-local-ocr-grounded-summaries`; it is not a claim that the branch has passed CI, been deployed or been merged.
 
-- **Implemented on the branch:** cached page-addressable visual observations for document summaries and Q&A; supplementary VLM transcription for handwriting and low-confidence OCR regions; explicit unverified-source labelling in the Q&A evidence and UI; generated concept graphs rendered as connected SVG diagrams for document and video summaries; optional sampled video-frame analysis with a separate persisted consent flag, image validation, frame-count/rate limits and text-only visual observations stored alongside video transcript segments.
+- **Implemented on this branch:** local Tesseract OCR for searchable/scanned PDFs and raster images; page/line confidence and bounding-box metadata; low-confidence review regions; optional locally provisioned English TrOCR candidates kept separate from original OCR; offline extractive summaries with source-span verification and page references; removal of OCR provider selection and paid OCR consent from document upload; existing hosted visual-model calls are not used by the summary endpoint.
 - **Still experimental:** handwriting OCR, formula/diagram interpretation, concept-map relationship quality and Chrome video-track capture/frame sampling. These need human-reviewed datasets, provider smoke tests and real-browser validation.
 - **Not implemented or not verified:** measured real-world handwriting/visual accuracy, automatic correction of OCR, frame-accurate captioning, synchronized voice scheduling/drift correction, click-to-seek citations, external web search and cross-session semantic video/document search. Dense/reranker runtime enablement and provider voice quality also require deployed-host verification.
 

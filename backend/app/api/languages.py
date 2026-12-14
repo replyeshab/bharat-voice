@@ -1,24 +1,22 @@
+import json
+from pathlib import Path
+
 from fastapi import APIRouter
 
 from app.core.config import settings
 from app.services.sarvam import (
     DETECTION_LANGUAGES,
-    LANGUAGE_CODES,
     SPEECH_LANGUAGES,
     TRANSLATION_LANGUAGES,
     TTS_LANGUAGES,
 )
 from app.services.bodhan import (
-    BODHAN_OCR_LANGUAGES,
     BODHAN_TTS_LANGUAGES,
     BODHAN_TTS_PREVIEW_LANGUAGES,
 )
+from app.services.local_ocr import TESSERACT_LANGUAGES
+from app.services.local_translation import LANGUAGE_TAGS as LOCAL_TRANSLATION_LANGUAGES
 from app.services.sravaani import SUPPORTED_LANGUAGE_CODES as SRAVAANI_LANGUAGE_CODES
-from app.services.google_vision import (
-    GOOGLE_VISION_EXPERIMENTAL_LANGUAGES,
-    GOOGLE_VISION_LANGUAGES,
-    GOOGLE_VISION_MAPPED_LANGUAGES,
-)
 
 router = APIRouter(prefix="/languages", tags=["language capabilities"])
 
@@ -71,119 +69,70 @@ async def list_languages():
     langs = []
     for item in LANGUAGES:
         code = item["code"]
-        google_supported_modes = ["document", "scene"] if code in GOOGLE_VISION_LANGUAGES else []
-        bodhan_supported_modes = ["document"] if code in BODHAN_OCR_LANGUAGES else []
-        google_configured = bool(settings.google_vision_ready)
-        bodhan_configured = bool(settings.bodhan_api_key)
-        sarvam_vision_supported = code in LANGUAGE_CODES
-        sarvam_vision_configured = bool(settings.sarvam_ready)
-        provider_options = {
-            "sarvam_vision": {
-                "supported": sarvam_vision_supported,
-                "configured": sarvam_vision_configured,
-                "modes": ["document"] if sarvam_vision_supported else [],
-            },
-            "google_vision": {
-                "supported": bool(google_supported_modes),
-                "configured": google_configured,
-                "modes": google_supported_modes,
-            },
-            "bodhan_indic_ocr": {
-                "supported": bool(bodhan_supported_modes),
-                "configured": bodhan_configured,
-                "modes": bodhan_supported_modes,
-            },
+        local_ocr_supported = code in TESSERACT_LANGUAGES
+        script_baseline = code in {"gon", "unr", "kha", "grt", "trp", "as", "ne"}
+        local_provider_options = {
+            "local_tesseract": {
+                "supported": local_ocr_supported,
+                "configured": True,
+                "modes": ["document"] if local_ocr_supported else [],
+                "quality": "experimental" if script_baseline else "supported",
+            }
         }
-        configured_modes = set()
-        supported_modes = set()
-        if sarvam_vision_supported:
-            supported_modes.add("document")
-            if sarvam_vision_configured:
-                configured_modes.add("document")
-        if google_supported_modes:
-            supported_modes.update(google_supported_modes)
-            if google_configured:
-                configured_modes.update(google_supported_modes)
-        if bodhan_supported_modes:
-            supported_modes.update(bodhan_supported_modes)
-            if bodhan_configured:
-                configured_modes.update(bodhan_supported_modes)
+        ocr_capability = {
+            "status": "available" if local_ocr_supported else "research_required",
+            "provider": "Tesseract OCR (local, offline)" if local_ocr_supported else None,
+            "quality": "experimental" if script_baseline else "supported" if local_ocr_supported else "research",
+            "modes": ["document"] if local_ocr_supported else [],
+            "supported_modes": ["document"] if local_ocr_supported else [],
+            "providers": local_provider_options,
+            "note": (
+                "Document OCR uses local Tesseract with the language data installed in the backend image; no hosted OCR API is called. "
+                "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
+                "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
+                "Translation, speech recognition and TTS remain separate product capabilities."
+            ),
+        }
 
-        configured_providers = [
-            name for name, option in provider_options.items()
-            if option["supported"] and option["configured"]
-        ]
-        supported_providers = [
-            name for name, option in provider_options.items()
-            if option["supported"]
-        ]
-        if configured_modes:
-            ocr_quality = (
-                "supported" if sarvam_vision_configured
-                else "mapped" if code in GOOGLE_VISION_MAPPED_LANGUAGES
-                else "experimental" if code in GOOGLE_VISION_EXPERIMENTAL_LANGUAGES
-                else "supported"
+        local_translation_supported = code in LOCAL_TRANSLATION_LANGUAGES
+        configured_model_root = getattr(settings, "indictrans2_model_root", None)
+        model_root = Path(configured_model_root or "").expanduser()
+        local_model_present = any(
+            (model_root / family).is_dir()
+            for family in ("en-indic", "indic-en", "indic-indic")
+        ) if configured_model_root else False
+        try:
+            configured_artifacts = json.loads(
+                getattr(settings, "local_model_artifacts_json", None) or "{}"
             )
-            provider_names = {
-                "sarvam_vision": "Sarvam Vision Document AI",
-                "google_vision": "Google Cloud Vision",
-                "bodhan_indic_ocr": "Bodhan IndicOCR",
-            }
-            ocr_capability = {
-                "status": "available",
-                "provider": " + ".join(provider_names[name] for name in configured_providers),
-                "quality": ocr_quality,
-                "modes": sorted(configured_modes),
-                "supported_modes": sorted(supported_modes),
-                "providers": provider_options,
-                "note": (
-                    "Sarvam Vision preserves page layout, reading order and bounding boxes. Formula and figure crops are selectively inspected; visual interpretations remain reviewable rather than silently replacing OCR."
-                    if sarvam_vision_configured
-                    else "Bodhan IndicOCR is an optional metered hosted API. Review names, numbers and reading order."
-                    if configured_providers == ["bodhan_indic_ocr"]
-                    else "Google Vision document and scene text recognition are configured. Review names, numbers and low-resolution text."
-                ),
-            }
-        elif supported_providers:
-            provider_names = {
-                "sarvam_vision": "Sarvam Vision Document AI",
-                "google_vision": "Google Cloud Vision",
-                "bodhan_indic_ocr": "Bodhan IndicOCR",
-            }
-            ocr_capability = {
-                "status": "provider_available_unconfigured",
-                "provider": " + ".join(provider_names[name] for name in supported_providers),
-                "modes": [],
-                "supported_modes": sorted(supported_modes),
-                "providers": provider_options,
-                "note": "Configure an eligible OCR provider in the backend deployment. Provider usage may be metered.",
-            }
-        else:
-            ocr_capability = {
-                "status": "research_required",
-                "provider": None,
-                "modes": [],
-                "supported_modes": [],
-                "providers": provider_options,
-                "note": (
-                    "Neither Google Vision nor Bodhan IndicOCR lists this language/script in its OCR language coverage. "
-                    "Do not assume that a related script baseline is equivalent."
-                ),
-            }
-
-        if code in FOCUS_LANGUAGES:
-            translation = {
-                "status": "research_required",
-                "provider": None,
-                "quality": "research",
-                "note": "No validated translation model is integrated for this focus language yet.",
-            }
-        else:
-            translation = _provider_capability(
-                code in TRANSLATION_LANGUAGES,
-                settings.sarvam_ready,
-                "Sarvam Translate",
-            )
+        except (TypeError, json.JSONDecodeError):
+            configured_artifacts = {}
+        b2_artifact_configured = (
+            isinstance(configured_artifacts, dict)
+            and isinstance(configured_artifacts.get("indictrans2"), dict)
+        )
+        translation = {
+            "status": (
+                "available"
+                if local_translation_supported and local_model_present
+                else "model_configured_pending_download"
+                if local_translation_supported and b2_artifact_configured
+                else "model_required"
+                if local_translation_supported
+                else "research_required"
+            ),
+            "provider": "IndicTrans2 (local, offline)" if local_translation_supported else None,
+            "configured": bool(local_model_present or b2_artifact_configured),
+            "quality": "experimental" if local_translation_supported else "research",
+            "paid_api_used": False,
+            "note": (
+                "Translation runs locally with IndicTrans2. Provision the private B2 model archive and enable the local-translation build extra before use."
+                if local_translation_supported and not local_model_present
+                else "Translation runs locally with the provisioned IndicTrans2 model; no hosted translation API is called."
+                if local_translation_supported
+                else "No validated free local translation model is integrated for this language."
+            ),
+        }
 
         sarvam_speech_supported = code in SPEECH_LANGUAGES
         sravaani_speech_supported = code in SRAVAANI_LANGUAGE_CODES
@@ -267,18 +216,17 @@ async def list_languages():
             ),
         }
 
-        if code in FOCUS_LANGUAGES:
-            detection = {
-                "status": "research_required",
-                "provider": None,
-                "quality": "research",
-            }
-        else:
-            detection = _provider_capability(
-                code in DETECTION_LANGUAGES,
-                settings.sarvam_ready,
-                "Sarvam Text-LID",
-            )
+        detection = {
+            "status": "script_detection_available" if code in TESSERACT_LANGUAGES else "research_required",
+            "provider": "Unicode script detection (local, offline)" if code in TESSERACT_LANGUAGES else None,
+            "quality": "experimental",
+            "paid_api_used": False,
+            "note": (
+                "Automatic script detection is local. Shared scripts such as Devanagari, Bengali-Assamese and Arabic-derived writing require the user to confirm the exact language."
+                if code in TESSERACT_LANGUAGES else
+                "No local script detector is integrated for this language's writing system."
+            ),
+        }
 
         langs.append({
             **item,
@@ -294,9 +242,9 @@ async def list_languages():
     return {
         "languages": langs,
         "note": (
-            "Google Cloud Vision supports document and scene OCR; Bodhan IndicOCR is an optional metered document-OCR provider that processes PDF pages separately. "
-            "Khasi is mapped to Google's Latin recognition model and should be treated as lower-confidence. "
-            "Bodhan lists scheduled Indian languages including Manipuri, Bodo and Santali; neither provider should be assumed to support Gondi, Mundari, Garo or Kokborok OCR. "
-            "Translation, speech recognition and TTS are separate capabilities and continue to use their configured language services."
+            "Document OCR uses local Tesseract with the language data installed in the backend image. "
+            "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
+            "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
+            "Translation, speech recognition and TTS remain separate product capabilities."
         ),
     }

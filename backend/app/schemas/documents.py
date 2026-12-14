@@ -14,6 +14,7 @@ class DocumentResponse(BaseModel):
     ocr_provider: str = "google_vision"
     page_count: int = 1
     status: str
+    source_language: str
     detected_language: str | None
     language_confidence: float | None
     error_message: str | None

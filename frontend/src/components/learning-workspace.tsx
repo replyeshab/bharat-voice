@@ -9,11 +9,13 @@ import { ConceptMapView, type ConceptMapData } from "@/components/concept-map";
 
 type ChatSource = {
   reference_id: number;
-  evidence_type?: "text" | "visual";
+  evidence_type?: "text" | "visual" | "web";
   document_id: string | null;
   document_name: string | null;
   page_number: number | null;
   excerpt: string;
+  title?: string | null;
+  url?: string | null;
 };
 
 type ChatMessage = {
@@ -55,6 +57,9 @@ type VisualObservation = {
   transcription?: string | null;
   latex_candidate?: string | null;
   ocr_text?: string;
+  ocr_confidence?: number | null;
+  needs_human_review?: boolean;
+  candidate_type?: string | null;
   uncertainties?: unknown;
   review_status: "unverified" | string;
 };
@@ -65,6 +70,35 @@ type SummaryResult = {
   concept_map_warning?: string | null;
   summary_style: SummaryStyle;
   response_language: string;
+  requested_response_language?: string;
+  translation_applied?: boolean;
+  summary_mode?: string;
+  conceptual_explanation?: string;
+  source_conceptual_explanation?: string;
+  conceptual_sources?: Array<{
+    reference_id: number;
+    document_id: string;
+    document_name: string;
+    page_number: number | null;
+    excerpt: string;
+  }>;
+  conceptual_claims_verified?: boolean;
+  conceptual_review_warning?: string | null;
+  source_language?: string;
+  visual_model_status?: string;
+  math_model_status?: string;
+  handwriting_model_status?: string;
+  native_tables?: Array<{
+    page: number;
+    table_id: string;
+    bbox: number[];
+    rows: string[][];
+    columns: number;
+    status: string;
+    needs_human_review: boolean;
+    note: string;
+  }>;
+  local_ocr_review_regions?: number;
   document_name: string;
   characters_processed: number;
   visual_regions_analyzed?: number;
@@ -209,16 +243,27 @@ const dubbingLanguages = [
 
 const languages = [
   { code: "en", label: "English" },
+  { code: "as", label: "অসমীয়া · Assamese" },
   { code: "bn", label: "বাংলা · Bengali" },
-  { code: "hi", label: "हिन्दी · Hindi" },
-  { code: "ta", label: "தமிழ் · Tamil" },
-  { code: "te", label: "తెలుగు · Telugu" },
-  { code: "mr", label: "मराठी · Marathi" },
+  { code: "brx", label: "बड़ो · Bodo" },
+  { code: "doi", label: "डोगरी · Dogri" },
   { code: "gu", label: "ગુજરાતી · Gujarati" },
-  { code: "kn", label: "ಕನ್ನಡ · Kannada" },
+  { code: "hi", label: "हिन्दी · Hindi" },
+  { code: "ks", label: "کٲشُر · Kashmiri" },
+  { code: "kok", label: "कोंकणी · Konkani" },
+  { code: "mai", label: "मैथिली · Maithili" },
   { code: "ml", label: "മലയാളം · Malayalam" },
+  { code: "mni", label: "মৈতৈলোন্ · Manipuri" },
+  { code: "mr", label: "मराठी · Marathi" },
+  { code: "ne", label: "नेपाली · Nepali" },
   { code: "or", label: "ଓଡ଼ିଆ · Odia" },
   { code: "pa", label: "ਪੰਜਾਬੀ · Punjabi" },
+  { code: "sa", label: "संस्कृतम् · Sanskrit" },
+  { code: "sat", label: "ᱥᱟᱱᱛᱟᱲᱤ · Santali" },
+  { code: "sd", label: "سنڌي · Sindhi" },
+  { code: "ta", label: "தமிழ் · Tamil" },
+  { code: "te", label: "తెలుగు · Telugu" },
+  { code: "ur", label: "اردو · Urdu" },
 ];
 
 const suggestedQuestions = [
@@ -384,6 +429,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [chatBusy, setChatBusy] = useState(false);
   const [summary, setSummary] = useState<SummaryResult | null>(null);
   const [summaryBusy, setSummaryBusy] = useState<SummaryStyle | null>(null);
+  const [sourceLanguageOverride, setSourceLanguageOverride] = useState("");
   const [mathSpeechBusy, setMathSpeechBusy] = useState<string | null>(null);
   const mathAudioRef = useRef<HTMLAudioElement | null>(null);
   const mathAudioUrlRef = useRef<string | null>(null);
@@ -396,6 +442,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const selectedDocuments = useMemo(
     () => documents.filter((document) => selectedIds.includes(document.id)),
     [documents, selectedIds],
+  );
+  const primarySummaryDocument = selectedDocuments[0] ?? null;
+  const sourceLanguageNeedsConfirmation = Boolean(
+    primarySummaryDocument
+    && !primarySummaryDocument.detected_language
+    && ["", "auto", "unknown"].includes((primarySummaryDocument.source_language || "").toLowerCase()),
   );
   const readyDocuments = useMemo(
     () => documents.filter((document) => document.status === "completed"),
@@ -609,6 +661,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     setSummary(null);
     setTranslatedDocument(null);
     setMessages([]);
+    setSourceLanguageOverride("");
     setSelectedIds((current) => checked
       ? current.includes(id) ? current : [...current, id]
       : current.filter((value) => value !== id));
@@ -631,6 +684,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           document_id: documentId,
           summary_style: style,
           response_language: responseLanguage,
+          source_language: sourceLanguageOverride || null,
         }),
       });
       setSummary(result);
@@ -992,9 +1046,17 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
               </select>
             </label>
+            {sourceLanguageNeedsConfirmation && <label className="mt-4 block text-sm font-medium text-slate-700">
+              Confirm document language
+              <select value={sourceLanguageOverride} onChange={(event) => setSourceLanguageOverride(event.target.value)} className="mt-2 w-full rounded-xl border border-amber-300 bg-white p-3 text-sm">
+                <option value="">Choose the source language…</option>
+                {languages.filter((language) => language.code !== "en" || primarySummaryDocument?.source_language === "en").map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+              </select>
+              <span className="mt-2 block text-xs font-normal leading-5 text-amber-700">The page script is ambiguous, so BharatVoice will not guess the language. Confirm it to enable the correct local translation model.</span>
+            </label>}
             <div className="mt-4 space-y-2">
               {(["quick", "detailed", "exam"] as const).map((style) => (
-                <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
+                <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null || (sourceLanguageNeedsConfirmation && !sourceLanguageOverride)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
                   <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Key ideas for a fast review" : style === "detailed" ? "Concepts explained in more depth" : "Prioritize exam-ready concepts and revision"}</span></span>
                   <span className="ml-3 shrink-0 text-xs font-semibold text-rose-700">{summaryBusy === style ? "Generating…" : "Generate →"}</span>
                 </button>
@@ -1009,7 +1071,19 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
                   <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
                 </div>
-                {Boolean(summary.visual_regions_analyzed || summary.visual_regions_sent_to_vision || summary.visual_layout_pages_analyzed || summary.visual_analysis_warning) && <div className="alert alert-info mt-4" role="status">{summary.visual_regions_analyzed ? `${summary.visual_regions_analyzed} visual regions inspected · ${summary.visual_regions_needing_review ?? summary.visual_regions_analyzed} flagged for human review. Mathematical transcriptions are candidates, not verified equations.` : summary.visual_analysis_warning || (summary.visual_regions_sent_to_vision ? `${summary.visual_regions_sent_to_vision} visual region(s) were selected, but inspection did not return a usable result.` : summary.local_layout_enabled ? `Local layout analysis checked ${summary.visual_layout_pages_analyzed ?? 0} page(s); no formula or figure region was sent to the visual model.` : "Visual analysis is not enabled for this document.")}</div>}
+                {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
+                {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} local model interpretation(s) are unverified. No cloud vision API was called.</div>}
+                {(summary.visual_model_status?.startsWith("unavailable:") || summary.visual_model_status === "not_configured") && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local image understanding model: {summary.visual_model_status}. Image and diagram regions are preserved for manual review; no hosted vision service was used.</p>}
+                {(summary.math_model_status?.startsWith("unavailable:") || summary.math_model_status === "not_configured") && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local formula recognition model: {summary.math_model_status}. Original formula OCR is preserved for manual verification.</p>}
+                {(summary.handwriting_model_status?.startsWith("unavailable:") || summary.handwriting_model_status === "not_configured") && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local handwriting model: {summary.handwriting_model_status}. Printed-text OCR remains available; handwriting candidates are not generated until the local model is provisioned.</p>}
+                {Boolean(summary.native_tables?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Tables extracted from PDF</h3><span className="text-xs text-slate-500">Local extraction · verify merged cells</span></div>
+                  <div className="mt-3 space-y-4">{summary.native_tables?.map((table) => <div key={table.table_id} className="overflow-x-auto rounded-lg border border-slate-100">
+                    <div className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">Page {table.page} · {table.columns} columns</div>
+                    <table className="min-w-full border-collapse text-left text-xs"><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-t border-slate-100">{row.map((cell, cellIndex) => rowIndex === 0 ? <th key={cellIndex} className="bg-slate-50 px-3 py-2 font-semibold text-slate-700">{cell}</th> : <td key={cellIndex} className="px-3 py-2 text-slate-700">{cell}</td>)}</tr>)}</tbody></table>
+                    <p className="px-3 py-2 text-[11px] text-amber-700">{table.note}</p>
+                  </div>)}</div>
+                </section>}
                 {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
                   <div className="mt-3 space-y-3">
@@ -1022,14 +1096,14 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </div>
                 </section>}
                 {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
-                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
+                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">Automatic concept maps are disabled in free offline mode to avoid inventing unsupported relationships.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">OCR regions needing review</h3><span className="text-xs text-slate-500">Original OCR preserved · local candidates unverified</span></div>
                   <div className="mt-3 space-y-3">
                     {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
-                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR candidate: <code className="break-words">{item.ocr_text}</code></p>}
-                      {item.transcription && <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">Visual transcription candidate · unverified</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div>}
+                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR text (preserved): <code className="break-words">{item.ocr_text}</code></p>}{item.ocr_confidence != null && <p className="mt-1 text-xs text-slate-500">OCR confidence: {Math.round(item.ocr_confidence * 100)}% · verify against the page</p>}
+                      {item.transcription ? <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">{item.detected_kind === "formula" ? "Math transcription candidate · unverified" : "Local handwriting transcription candidate · unverified"}</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div> : <p className="mt-2 text-xs text-amber-700">{["embedded_image_or_diagram", "vector_graphic_or_diagram"].includes(item.detected_kind) ? "Image/diagram region detected. A local vision description, when available, is only a candidate; inspect labels, arrows and values against the original page." : "No local handwriting candidate is available for this region. Compare the original OCR text with the source image."}</p>}
                       {item.latex_candidate && <div className="mt-2 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">Formula candidate · unverified</p><MathExpression latex={item.latex_candidate} displayMode /></div>}
                       {item.structural_description && <p className="mt-2 text-sm leading-6 text-slate-800">{item.structural_description}</p>}
                       {item.labels != null && <p className="mt-2 text-xs text-slate-600">Labels: {typeof item.labels === "string" ? item.labels : JSON.stringify(item.labels)}</p>}
@@ -1038,6 +1112,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
+                {summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Conceptual understanding</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
+                  <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.conceptual_explanation}</div>
+                  {summary.conceptual_sources?.length ? <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Supporting pages</p><div className="mt-2 flex flex-wrap gap-2">{summary.conceptual_sources.map((source) => <span key={source.reference_id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">[S{source.reference_id}] Page {source.page_number ?? "—"}</span>)}</div></div> : null}
+                  <p className="mt-3 text-xs leading-5 text-slate-500">The second local model pass checks claim support and citations; it is an automated review aid, not a mathematical proof or a guarantee against hallucinations.</p>
+                </section>}
+                {summary.conceptual_review_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.conceptual_review_warning}</p>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
                 <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
               </article>
@@ -1076,11 +1157,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
-                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">[S{source.reference_id}] {source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material"}{source.page_number ? " · Page " + source.page_number : ""}</strong><p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">{source.evidence_type === "web" ? "[W" + (source.reference_id - 1000) + "] Web source" : "[S" + source.reference_id + "] " + (source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material")}{source.page_number ? " · Page " + source.page_number : ""}</strong>{source.evidence_type === "web" && source.url ? <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-rose-700 underline underline-offset-2">{source.title || source.document_name || source.url}</a> : null}<p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
             {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
             {messages.length > 0 && !chatBusy && <div className="flex flex-wrap gap-2">{followUps.map((prompt) => <button key={prompt} type="button" onClick={() => void askQuestion(prompt)} className="rounded-full border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">{prompt}</button>)}</div>}
+            {messages.length > 0 && <p className="text-[11px] leading-5 text-slate-500">A second local model pass filters claims without supporting citations. This is a review aid, not proof that every statement is true; check important steps and equations against the cited page.</p>}
           </div>
           <form onSubmit={(event) => { event.preventDefault(); void askQuestion(question); }} className="border-t border-slate-200 p-4 sm:p-5">
             <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask about a concept, formula, definition, or example…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
@@ -1099,7 +1181,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               </select>
             </label>
             <button type="button" onClick={() => void translateSelectedDocument()} disabled={!selectedIds.length || translationBusy} className="mt-4 w-full rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{translationBusy ? "Translating document…" : "Translate selected document"}</button>
-            <p className="mt-3 text-xs leading-5 text-slate-500">Translation uses the configured language provider and may consume provider credits. Check technical terms, equations and names against the original.</p>
+            <p className="mt-3 text-xs leading-5 text-slate-500">Document translation uses the optional offline IndicTrans2 model from private B2 storage. No hosted translation API is called in this workflow. Check technical terms, equations and names against the original.</p>
           </section>
           <section className="min-h-[360px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             {translatedDocument ? <><div className="border-b border-slate-100 pb-3"><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">TRANSLATED MATERIAL</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</h2></div><div className="mt-4 max-h-[600px] overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div></> : <div className="grid min-h-[320px] place-content-center text-center"><Languages className="mx-auto text-rose-500" size={28} /><h3 className="mt-3 text-base font-semibold text-slate-900">Your translation will appear here</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Select a source document and destination language, then start the translation.</p></div>}
