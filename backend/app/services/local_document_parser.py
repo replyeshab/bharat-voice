@@ -35,9 +35,9 @@ MAX_VISUAL_REGIONS_PER_PAGE = 12
 
 _FORMULA_TEXT_HINT = re.compile(
     r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉]|"
-    r"\\\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
-    r"[A-Za-z0-9]\\s*[\\^_]\\s*[A-Za-z0-9]|"
-    r"\\b(?:dy/dx|d[xy]\\s*/\\s*d[xy]|sin|cos|tan|log|ln)\\s*\\()",
+    r"\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
+    r"[A-Za-z0-9]\s*[\^_]\s*[A-Za-z0-9]|"
+    r"\b(?:dy/dx|d[xy]\s*/\s*d[xy]|sin|cos|tan|log|ln)\s*\()",
     re.IGNORECASE,
 )
 _FORMULA_LABEL_TERMS = ("formula", "equation", "expression", "math")
