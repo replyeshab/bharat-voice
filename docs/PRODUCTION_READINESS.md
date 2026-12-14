@@ -23,7 +23,7 @@ Use the exact environment variable names defined in backend/app/core/config.py a
 - A unique SECRET_KEY of at least 32 characters.
 - CORS_ORIGINS and ALLOWED_HOSTS restricted to the deployed frontend/API domains.
 - DATABASE_URL for PostgreSQL and REDIS_URL for a private Redis instance.
-- STORAGE_BACKEND=s3 with private bucket, endpoint, region and credentials.
+- STORAGE_BACKEND=s3 with a private bucket and credentials; set the endpoint for S3-compatible providers that require one.
 - SARVAM_API_KEY for summary synthesis, translation, live STT/TTS, Sarvam Vision and video dubbing features used by the product.
 - GOOGLE_CLOUD_VISION_API_KEY and/or BODHAN_API_KEY only when those OCR providers are offered to learners.
 - Email credentials and a verified sender when password-reset email is enabled.
