@@ -175,6 +175,17 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_MAX_OVERFLOW cannot be negative")
         return value
 
+    @staticmethod
+    def _is_local_or_unspecified_host(host: str) -> bool:
+        normalized = host.strip().lower().rstrip(".")
+        if normalized == "localhost" or normalized.endswith(".localhost"):
+            return True
+        try:
+            address = ipaddress.ip_address(normalized)
+        except ValueError:
+            return False
+        return address.is_loopback or address.is_unspecified
+
     @model_validator(mode="after")
     def production_security(self):
         if self.app_env in {"production", "staging"}:
@@ -208,18 +219,25 @@ class Settings(BaseSettings):
             if (
                 database.scheme not in {"postgresql+asyncpg", "postgresql", "postgres"}
                 or not database_host
-                or database_host in {"localhost", "127.0.0.1", "::1"}
+                or self._is_local_or_unspecified_host(database_host)
+                or not database.username
+                or not database.password
             ):
-                raise ValueError("DATABASE_URL must point to a non-local PostgreSQL service in production")
+                raise ValueError(
+                    "DATABASE_URL must include credentials and point to a non-local PostgreSQL service in production"
+                )
 
             redis = urlsplit(self.redis_url)
             redis_host = (redis.hostname or "").lower()
             if (
                 redis.scheme not in {"redis", "rediss"}
                 or not redis_host
-                or redis_host in {"localhost", "127.0.0.1", "::1"}
+                or self._is_local_or_unspecified_host(redis_host)
+                or not redis.password
             ):
-                raise ValueError("REDIS_URL must point to a non-local Redis service in production")
+                raise ValueError(
+                    "REDIS_URL must include authentication and point to a non-local Redis service in production"
+                )
         return self
 
     @model_validator(mode="after")
