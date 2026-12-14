@@ -13,6 +13,7 @@ from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingPro
 from app.services.office_documents import extract_office_document_text
 from app.services.storage import StorageError, get_storage
 from app.services.local_ocr import LocalOCRClient, detect_script_language
+from app.services.local_language_detection import detect_document_language
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
     SarvamDubbingClient,
@@ -70,11 +71,22 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 text = parsed["text"]
                 document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
                 document.ocr_provider = "local_ocr"
-                script_hint = detect_script_language(text)
-                document.detected_language = (
-                    script_hint if script_hint == document.source_language else None
-                )
-                document.language_confidence = None
+                if (document.source_language or "").lower() in {"", "auto", "unknown"}:
+                    language_result = detect_document_language(text)
+                    language_code = language_result.get("language")
+                    if not language_code:
+                        script_hint = detect_script_language(text)
+                        # A script hint is useful for uniquely-scripted languages, but
+                        # Latin and shared Bengali/Devanagari/Arabic scripts need review.
+                        if script_hint not in {None, "en", "bn"}:
+                            language_code = script_hint
+                    document.detected_language = language_code
+                    if language_code:
+                        document.source_language = language_code
+                    document.language_confidence = language_result.get("confidence")
+                else:
+                    document.detected_language = document.source_language
+                    document.language_confidence = None
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
             document.ocr_text = text[:100000]
