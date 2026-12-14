@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \\\n    libglib2.0-0 libgomp1 tesseract-ocr \\\n    tesseract-ocr-eng tesseract-ocr-ben tesseract-ocr-hin tesseract-ocr-guj \\\n    tesseract-ocr-kan tesseract-ocr-mal tesseract-ocr-mar tesseract-ocr-ori \\\n    tesseract-ocr-pan tesseract-ocr-tam tesseract-ocr-tel tesseract-ocr-urd \\\n    tesseract-ocr-san \\\n    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
 ARG INSTALL_MATH_OCR=false
