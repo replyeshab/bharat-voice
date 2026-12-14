@@ -10,6 +10,7 @@ from app.models.entities import (  # noqa: F401
     Document,
     Job,
     PasswordResetToken,
+    StoredObject,
     Translation,
     User,
     VideoDubbingProject,
