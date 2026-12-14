@@ -154,7 +154,7 @@ async def test_summarizer_fails_closed_when_no_extracted_claim_has_source_eviden
 
     client = UnsupportedExtractor()
     result = await summarize_educational_content(
-        "--- Page 1 ---\\nThe OCR text is unreadable and incomplete.",
+        "--- Page 1 ---\nThe OCR text is unreadable and incomplete.",
         style="quick",
         response_language="en",
         client=client,
