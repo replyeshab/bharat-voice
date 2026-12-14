@@ -20,7 +20,7 @@ def test_tesseract_language_routes_are_local_and_script_aware():
     ("text", "expected"),
     [
         ("বাংলা ভাষার লেখা এই অংশে যথেষ্ট অক্ষর আছে", "bn"),
-        ("ગુજરાતી ભાષાનું આ પૂરતું લાંબું વાક્ય છે", "gu"),
+        ("ગુજરાતી ભાષાનું આ પૂરતું લાંબું વાક્ય છે જે લખાણ ઓળખવા માટે છે", "gu"),
         ("This is a sufficiently long English sentence for script detection.", "en"),
     ],
 )
@@ -49,7 +49,7 @@ def test_low_confidence_lines_are_separately_marked_for_human_review(monkeypatch
 
     monkeypatch.setattr(local_ocr.pytesseract, "image_to_data", fake_image_to_data)
     monkeypatch.setattr(local_ocr, "_handwriting_candidate", lambda *args: "candidate text")
-    blocks, review = local_ocr._tesseract_blocks(Image.new("RGB", (400, 300)), "en", 1)
+    blocks, review = local_ocr._tesseract_blocks(Image.new("RGB", (400, 300)), "en", 1, max_handwriting_candidates=1)
     assert blocks[0]["text"] == "handwritten line"
     assert blocks[0]["needs_human_review"] is True
     assert blocks[0]["handwriting_transcription_candidate"] == "candidate text"
