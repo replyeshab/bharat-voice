@@ -137,7 +137,7 @@ def test_bodhan_preview_tts_languages_are_marked_separately():
 
 
 @pytest.mark.asyncio
-async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch):
+async def test_language_registry_exposes_local_ocr_and_separate_tts_coverage(monkeypatch):
     from types import SimpleNamespace
     from app.api import languages
 
@@ -145,26 +145,31 @@ async def test_language_registry_exposes_bodhan_ocr_and_tts_coverage(monkeypatch
         languages,
         "settings",
         SimpleNamespace(
-            google_vision_ready=False,
-            bodhan_api_key="test-bodhan-key",
             sravaani_space_id="ARTPARK-IISc/SraVaani-Multilingual-ASR",
             sarvam_ready=False,
+            bodhan_api_key="test-bodhan-key",
         ),
     )
     result = await languages.list_languages()
     entries = {item["code"]: item for item in result["languages"]}
 
-    for code in ("mni", "brx", "sat"):
-        assert entries[code]["capabilities"]["ocr"]["providers"]["bodhan_indic_ocr"]["configured"]
-        assert entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["configured"]
-    assert entries["mni"]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["quality"] == "preview"
+    for code in ("en", "hi", "bn", "mni", "brx", "sat"):
+        ocr = entries[code]["capabilities"]["ocr"]
+        assert "local_tesseract" in ocr["providers"]
+        assert "bodhan_indic_ocr" not in ocr["providers"]
 
+    assert entries["en"]["capabilities"]["ocr"]["status"] == "available"
+    assert entries["mni"]["capabilities"]["ocr"]["status"] == "research_required"
     for code in ("gon", "grt", "trp"):
-        assert not entries[code]["capabilities"]["ocr"]["providers"]["bodhan_indic_ocr"]["supported"]
-        assert not entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["supported"]
+        assert entries[code]["capabilities"]["ocr"]["providers"]["local_tesseract"]["supported"]
+        assert entries[code]["capabilities"]["ocr"]["quality"] == "experimental"
         assert entries[code]["capabilities"]["speech_recognition"]["providers"]["sravaani"]["supported"]
         assert entries[code]["capabilities"]["speech_recognition"]["status"] == "available"
 
+    for code in ("mni", "brx", "sat"):
+        tts = entries[code]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]
+        assert tts["configured"]
+    assert entries["mni"]["capabilities"]["text_to_speech"]["providers"]["bodhan_indic_speak"]["quality"] == "preview"
 
 def test_bodhan_uses_speaker_recorded_in_each_language():
     from app.services.bodhan import BODHAN_LANGUAGE_VOICES
