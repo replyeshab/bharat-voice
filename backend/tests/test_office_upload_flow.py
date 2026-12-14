@@ -21,6 +21,7 @@ async def test_native_office_document_retry_needs_no_paid_ocr_consent(monkeypatc
         ocr_mode="document",
         ocr_provider="native_document",
         status=ProcessingStatus.failed,
+        source_language="en",
         detected_language=None,
         language_confidence=None,
         error_message="Temporary extraction failure",
