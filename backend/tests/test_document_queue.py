@@ -22,14 +22,8 @@ async def test_enqueue_ocr_job_uses_stable_or_retry_scoped_id(monkeypatch, retry
             observed["args"] = args
             observed["job_id"] = kwargs.get("_job_id")
 
-        async def aclose(self):
-            observed["closed"] = True
-
-    async def fake_create_pool(settings):
-        observed["pool_created"] = True
-        return FakeRedis()
-
-    monkeypatch.setattr(documents, "create_pool", fake_create_pool)
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(documents, "get_redis_pool", lambda: fake_redis)
     document_id = uuid4()
     user_id = uuid4()
 
@@ -43,11 +37,10 @@ async def test_enqueue_ocr_job_uses_stable_or_retry_scoped_id(monkeypatch, retry
     assert observed["function_name"] == "run_ocr"
     assert observed["args"] == (str(document_id), str(user_id))
     assert observed["job_id"] == expected_job_id
-    assert observed["closed"] is True
 
 
 @pytest.mark.asyncio
-async def test_enqueue_ocr_job_always_closes_redis_when_enqueue_fails(monkeypatch):
+async def test_enqueue_ocr_job_does_not_close_lifecycle_managed_pool_on_failure(monkeypatch):
     observed = {"closed": False}
 
     class FakeRedis:
@@ -57,15 +50,12 @@ async def test_enqueue_ocr_job_always_closes_redis_when_enqueue_fails(monkeypatc
         async def aclose(self):
             observed["closed"] = True
 
-    async def fake_create_pool(settings):
-        return FakeRedis()
-
-    monkeypatch.setattr(documents, "create_pool", fake_create_pool)
+    monkeypatch.setattr(documents, "get_redis_pool", lambda: FakeRedis())
 
     with pytest.raises(RuntimeError, match="redis unavailable"):
         await documents._enqueue_ocr_job(uuid4(), uuid4())
 
-    assert observed["closed"] is True
+    assert observed["closed"] is False
 
 
 @pytest.mark.asyncio
