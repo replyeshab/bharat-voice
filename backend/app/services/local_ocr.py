@@ -61,6 +61,7 @@ _HANDWRITING_PROCESSOR: Any = None
 _HANDWRITING_MODEL: Any = None
 _HANDWRITING_LOAD_ATTEMPTED = False
 _HANDWRITING_LOAD_ERROR: str | None = None
+_HANDWRITING_MODEL_PATH_OVERRIDE: str | None = None
 
 
 class LocalOCRError(RuntimeError):
@@ -194,7 +195,11 @@ def _native_pdf_blocks(page: fitz.Page) -> list[dict[str, Any]]:
 def _load_handwriting_model() -> tuple[Any, Any] | None:
     global _HANDWRITING_PROCESSOR, _HANDWRITING_MODEL
     global _HANDWRITING_LOAD_ATTEMPTED, _HANDWRITING_LOAD_ERROR
-    model_path = str(getattr(settings, "handwriting_ocr_model_path", "") or "").strip()
+    model_path = str(
+        _HANDWRITING_MODEL_PATH_OVERRIDE
+        or getattr(settings, "handwriting_ocr_model_path", "")
+        or ""
+    ).strip()
     if not bool(getattr(settings, "handwriting_ocr_enabled", False)) or not model_path:
         return None
     with _HANDWRITING_LOCK:
@@ -559,6 +564,19 @@ class LocalOCRClient:
         content_type: str,
         source_language: str,
     ) -> dict[str, Any]:
+        global _HANDWRITING_MODEL_PATH_OVERRIDE
+        if settings.handwriting_ocr_enabled and not settings.handwriting_ocr_model_path:
+            try:
+                from app.services.model_artifacts import prepare_model_artifact
+
+                handwriting_root = await prepare_model_artifact("handwriting")
+                if not any(handwriting_root.iterdir()):
+                    raise LocalOCRError("The private handwriting artifact is empty.")
+                _HANDWRITING_MODEL_PATH_OVERRIDE = str(handwriting_root)
+            except Exception as exc:
+                # Preserve the base OCR; do not invent a handwriting transcription.
+                _HANDWRITING_MODEL_PATH_OVERRIDE = None
+
         math_model_path = None
         if settings.math_ocr_enabled:
             from app.services.local_math_ocr import (
