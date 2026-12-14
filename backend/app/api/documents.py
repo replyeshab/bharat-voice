@@ -15,12 +15,9 @@ from app.core.dependencies import get_current_user
 from app.core.redis import get_redis_pool
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
-from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.file_validation import inspect_file
-from app.services.google_vision import GOOGLE_VISION_LANGUAGES
 from app.services.learning_retrieval import document_page_count
 from app.services.storage import StorageError, get_storage
-from app.services.sarvam import LANGUAGE_CODES
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = structlog.get_logger(__name__)
