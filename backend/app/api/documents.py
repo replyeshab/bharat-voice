@@ -57,7 +57,8 @@ def _document_response(document: Document) -> DocumentResponse:
         content_type=document.content_type, size_bytes=document.size_bytes,
         ocr_mode=document.ocr_mode, ocr_provider=document.ocr_provider,
         page_count=document_page_count(document.ocr_text or ""),
-        status=document.status.value, detected_language=document.detected_language,
+        status=document.status.value, source_language=document.source_language,
+        detected_language=document.detected_language,
         language_confidence=document.language_confidence,
         error_message=document.error_message, created_at=document.created_at,
     )
