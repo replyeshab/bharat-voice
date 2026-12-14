@@ -123,7 +123,7 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
                 ]
             }
         }
-        markdown = {"markdown_texts": ["x^2 + 2x = 0\\nThe result follows from the equation."]}
+        markdown = {"markdown_texts": ["x^2 + 2x = 0\nThe result follows from the equation."]}
 
     class FakePipeline:
         def predict(self, input_path, **kwargs):
@@ -179,6 +179,9 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
     assert formula["status"] == "model_interpretation_unverified"
     assert diagram["candidate_description"].startswith("A chart")
     assert "The result follows" in parsed["text"]
+    # The chart's block text must survive even when page Markdown contains other text.
+    assert "OCR labels: Input, Output" in parsed["text"]
+    assert "[Structured OCR region: chart;" in parsed["text"]
 
 
 
