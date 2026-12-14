@@ -405,6 +405,45 @@ def _tesseract_blocks(
     return lines, review_regions
 
 
+def _native_pdf_tables(page: fitz.Page, page_number: int) -> list[dict[str, Any]]:
+    """Extract native PDF table geometry and cell text without a hosted table service."""
+    output: list[dict[str, Any]] = []
+    finder = getattr(page, "find_tables", None)
+    if not callable(finder):
+        return output
+    try:
+        tables = finder().tables
+    except Exception:
+        return output
+
+    for index, table in enumerate(tables[:12]):
+        try:
+            rows = table.extract()
+            bbox = [float(value) for value in table.bbox]
+        except Exception:
+            continue
+        if not rows or len(bbox) != 4:
+            continue
+        normalized_rows = [
+            [re.sub(r"\s+", " ", str(cell or "")).strip() for cell in row]
+            for row in rows
+        ]
+        nonempty_rows = [row for row in normalized_rows if any(row)]
+        if len(nonempty_rows) < 2:
+            continue
+        output.append({
+            "page": page_number,
+            "table_id": f"p{page_number}-table-{index + 1}",
+            "bbox": bbox,
+            "rows": nonempty_rows[:100],
+            "columns": max((len(row) for row in nonempty_rows), default=0),
+            "status": "native_pdf_table_extracted",
+            "needs_human_review": True,
+            "note": "Cell text and table geometry were extracted locally; verify merged cells and reading order against the original PDF.",
+        })
+    return output
+
+
 def _visual_review_regions(page: fitz.Page, page_number: int) -> list[dict[str, Any]]:
     """Identify substantial embedded images and vector-heavy regions for visual review."""
     regions: list[dict[str, Any]] = []
@@ -434,6 +473,41 @@ def _visual_review_regions(page: fitz.Page, page_number: int) -> list[dict[str, 
                 if len(regions) >= 20:
                     return regions
     except (RuntimeError, ValueError):
+        pass
+
+    # Vector diagrams and plots in born-digital PDFs may not appear in get_images().
+    try:
+        drawings = page.get_drawings()
+        if len(drawings) >= 12:
+            rects = [
+                drawing.get("rect")
+                for drawing in drawings
+                if drawing.get("rect") is not None
+            ]
+            if rects:
+                bounds = fitz.Rect(rects[0])
+                for rect in rects[1:]:
+                    bounds.include_rect(rect)
+                vector_area = max(0.0, float(bounds.width * bounds.height))
+                area_ratio = vector_area / page_area
+                if area_ratio >= 0.04:
+                    regions.append({
+                        "page": page_number,
+                        "region_id": f"p{page_number}-vector-graphic",
+                        "detected_kind": "vector_graphic_or_diagram",
+                        "bbox_norm": [
+                            max(0.0, min(1.0, bounds.x0 / max(page.rect.width, 1.0))),
+                            max(0.0, min(1.0, bounds.y0 / max(page.rect.height, 1.0))),
+                            max(0.0, min(1.0, bounds.x1 / max(page.rect.width, 1.0))),
+                            max(0.0, min(1.0, bounds.y1 / max(page.rect.height, 1.0))),
+                        ],
+                        "area_ratio": round(area_ratio, 4),
+                        "primitive_count": len(drawings),
+                        "status": "needs_visual_review",
+                        "needs_human_review": True,
+                        "note": "A large vector-graphic region was detected. No visual meaning or relationship has been inferred.",
+                    })
+    except (RuntimeError, ValueError, TypeError):
         pass
     return regions
 
@@ -477,6 +551,10 @@ def _extract_document_sync(
             page = document.load_page(page_index)
             page_number = page_index + 1
             native_blocks = _native_pdf_blocks(page) if content_type == "application/pdf" else []
+            native_tables = (
+                _native_pdf_tables(page, page_number)
+                if content_type == "application/pdf" else []
+            )
             native_text = _normalise_text("\n".join(item["text"] for item in native_blocks))
             image: Image.Image | None = None
             if _usable_text(native_text):
@@ -543,6 +621,7 @@ def _extract_document_sync(
                     item for item in formula_candidates if item.get("page") == page_number
                 ],
                 "visual_regions": page_visual_regions,
+                "tables": native_tables,
             })
             if page_text:
                 text_pages.append(f"--- Page {page_number} ---\n{page_text}")
@@ -568,7 +647,10 @@ def _extract_document_sync(
                 "formula_ocr_enabled": bool(math_model_path),
                 "formula_ocr_provider": "Pix2Text MFR-1.5 (local)" if math_model_path else None,
                 "visual_regions": visual_regions[:MAX_REVIEW_REGIONS],
-                "visual_understanding": "not_available_local_review_only" if visual_regions else "no_large_embedded_images_detected",
+                "native_tables": [
+                    table for item in pages for table in item.get("tables", [])
+                ],
+                "visual_understanding": "local_layout_regions_detected_review_required" if visual_regions else "no_large_embedded_images_detected",
                 "handwriting_model_enabled": bool(
                     getattr(settings, "handwriting_ocr_enabled", False)
                     and getattr(settings, "handwriting_ocr_model_path", "")
