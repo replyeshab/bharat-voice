@@ -3,8 +3,8 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 import fitz
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 import structlog
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
