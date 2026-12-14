@@ -49,16 +49,14 @@ from app.services.sravaani import (
     SraVaaniClient,
     SraVaaniProviderError,
 )
-from app.services.education_summarizer import (
+from app.services.free_learning_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     SUMMARY_STYLES,
     generate_concept_map,
     summarize_educational_content,
 )
-from app.services.multimodal_evidence import (
-    get_document_visual_observations,
-    visual_observations_to_evidence,
-)
+from app.services.local_ocr import get_local_visual_observations as get_document_visual_observations
+from app.services.multimodal_evidence import visual_observations_to_evidence
 from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
@@ -439,12 +437,6 @@ async def education_summary(
         raise HTTPException(404, "Learning document not found.")
     if document.status.value != "completed" or not (document.ocr_text or "").strip():
         raise HTTPException(409, "Wait for document processing to finish before generating a study summary.")
-    if not settings.sarvam_ready:
-        raise HTTPException(
-            503,
-            "Study summaries need SARVAM_API_KEY configured on the Render backend.",
-        )
-
     normalized_language = payload.response_language.lower().split("-", 1)[0]
     if normalized_language not in CHAT_RESPONSE_LANGUAGES:
         raise HTTPException(
@@ -518,18 +510,15 @@ async def education_summary(
             source_text,
             style=payload.summary_style,
             response_language=normalized_language,
-            client=SarvamClient(),
             visual_notes=visual_notes,
         )
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
     concept_map = None
     concept_map_warning = None
     try:
-        concept_map = await generate_concept_map(summary, client=SarvamClient())
+        concept_map = generate_concept_map(summary)
     except (SarvamNotConfigured, SarvamProviderError) as exc:
         logger.warning("supplementary_concept_map_failed", error_type=type(exc).__name__)
         concept_map_warning = "The supplementary concept map could not be generated."
