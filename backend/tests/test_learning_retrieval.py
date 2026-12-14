@@ -314,7 +314,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         return "city council approved water project"
 
     async def fake_answer(question, response_language, evidence_block, history=None, **kwargs):
-        captured["system"] = f"Answer in {response_language.title()}."
+        captured["system"] = f"Answer in {ai.CHAT_LANGUAGE_NAMES.get(response_language, response_language)}."
         return "The council approved a water project [S1]."
 
     async def fake_verify(answer, evidence_block, valid_ids):
