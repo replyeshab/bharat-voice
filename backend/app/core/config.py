@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     math_ocr_enabled: bool = False
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
+    math_ocr_model_path: str | None = None
     # Optional semantic retrieval. Keep disabled until model weights and worker RAM are provisioned.
     retrieval_dense_enabled: bool = False
     retrieval_reranker_enabled: bool = False
