@@ -160,6 +160,10 @@ def detect_script_language(value: str) -> str | None:
     if letters < 20:
         return None
     code, count = max(counts.items(), key=lambda item: item[1])
+    # Devanagari and Arabic-derived script blocks are shared by several languages.
+    # Script identification cannot safely decide Hindi/Marathi/Nepali or Urdu/Kashmiri.
+    if code in {"hi", "ur"}:
+        return None
     if count / letters >= 0.60:
         return code
     if latin / letters >= 0.80:
