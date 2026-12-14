@@ -612,7 +612,7 @@ async def summarize_educational_content(
                         "role": "user",
                         "content": (
                             _map_prompt(chunk, index, len(chunks), language)
-                            + "\\n\\nYour previous response was not valid JSON or was incomplete. "
+                            + "\n\nYour previous response was not valid JSON or was incomplete. "
                             "Retry the extraction from the source and return a complete JSON object."
                         ),
                     },
@@ -648,7 +648,7 @@ async def summarize_educational_content(
     )
     if not has_verified_content:
         return (
-            "### Source text needs review\\n"
+            "### Source text needs review\n"
             "BharatVoice could not verify enough extracted facts against exact text from this "
             "document to create reliable study notes. The OCR may have missed or misread content, "
             "which is common with handwriting or low-quality scans. Review the original pages, "
