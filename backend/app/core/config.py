@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     retrieval_reranker_weight: float = 0.35
     retrieval_candidate_multiplier: int = 4
     tesseract_cmd: str = "/usr/bin/tesseract"
+    handwriting_ocr_enabled: bool = False
+    handwriting_ocr_model_path: str | None = None
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
