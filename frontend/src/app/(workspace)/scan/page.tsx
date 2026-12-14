@@ -16,7 +16,7 @@ export default function ScanPage() {
   const batchInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
-  const [language, setLanguage] = useState("");
+  const [language, setLanguage] = useState("auto");
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,11 +80,11 @@ export default function ScanPage() {
 
   async function upload() {
     if (!file) return;
-    if (!officeFile && (!language || !ocrLanguages.includes(language))) { setError("Choose a language supported by the installed local OCR data."); return; }
+    if (!officeFile && language !== "auto" && (!language || !ocrLanguages.includes(language))) { setError("Choose a language supported by the installed local OCR data, or use auto-detect."); return; }
     setBusy(true); setError("");
     const form = new FormData();
     form.append("file", file);
-    form.append("source_language", language || "en");
+    form.append("source_language", language || "auto");
     form.append("ocr_mode", "document");
     form.append("ocr_provider", "local_ocr");
     try {
@@ -102,7 +102,7 @@ export default function ScanPage() {
   }
   async function uploadPdfBatch() {
     if (!batchFiles.length) return;
-    if (!language || !ocrLanguages.includes(language)) { setError("Choose a language supported by the installed local OCR data."); return; }
+    if (language !== "auto" && (!language || !ocrLanguages.includes(language))) { setError("Choose a language supported by the installed local OCR data, or use auto-detect."); return; }
     setBatchBusy(true);
     setError("");
     const queued: DocumentRecord[] = [];
@@ -146,15 +146,15 @@ export default function ScanPage() {
         <div>
           <label className="form-label" htmlFor="source-language">What language is this material written in?</label>
           <select id="source-language" className="field" value={language} onChange={e=>{setLanguage(e.target.value);setError("");}} disabled={capabilityLoading || ocrLanguages.length===0}>
-            <option value="">Choose source language…</option>
+            <option value="auto">Auto-detect language and script (recommended)</option>
             {languageOptions.filter(lang=>ocrLanguages.includes(lang.code)).map(lang=><option key={lang.code} value={lang.code}>{lang.native} — {lang.name}</option>)}
           </select>
           <p className="field-help">
             {officeFile
               ? "DOCX and PPTX are parsed locally."
-              : "BharatVoice automatically uses local Tesseract OCR with installed language data. Low-confidence regions are flagged for review. No cloud OCR provider, paid API or provider selection is used."}
+              : "BharatVoice detects the page script locally, then selects the installed OCR language pack. Ambiguous languages and low-confidence regions are flagged for review. No cloud OCR provider or paid OCR API is used."}
           </p>
         </div>
-      </div>{capabilityError&&<div className="alert alert-danger" role="alert">{capabilityError}</div>}{error && <div className="alert alert-danger" role="alert">{error}</div>}{batchProgress && <div className="alert alert-info" role="status">{batchProgress}</div>}<button className="btn btn-primary" disabled={!file || busy || (!officeFile && (!language || capabilityLoading || !ocrLanguages.includes(language)))} onClick={()=>void upload()}>{busy ? <><LoaderCircle size={15} className="animate-spin"/> Uploading & queuing OCR…</> : <><FileScan size={15}/> Upload & extract text</>}</button>{batchFiles.length>0&&<button className="btn btn-primary" style={{marginTop:8}} disabled={batchBusy||!language||capabilityLoading||!ocrLanguages.includes(language)} onClick={()=>void uploadPdfBatch()}>{batchBusy?<><LoaderCircle size={15} className="animate-spin"/> {batchProgress||"Uploading PDFs…"}</>:<><FileScan size={15}/> Upload {batchFiles.length} PDFs</>}</button>}
-    </section><aside className="card instructions-card"><h3>What happens next</h3><div className="step-list"><div className="step-item"><span className="step-number">1</span><div><strong>Private upload</strong><p>Your file is validated and stored in private storage. It is not made public.</p></div></div><div className="step-item"><span className="step-number">2</span><div><strong>OCR on your device pipeline</strong><p>The backend worker uses free local Tesseract OCR or the PDF text layer. Uncertain regions are flagged for manual review; no paid OCR API is called.</p></div></div><div className="step-item"><span className="step-number">3</span><div><strong>Prepare your study material</strong><p>After OCR completes, BharatVoice keeps the extracted content available for study summaries, document-grounded questions, explanations and translation.</p></div></div><div className="step-item"><span className="step-number">4</span><div><strong>Understand and revise</strong><p>Open the Study Workspace to generate structured notes, ask questions with page references, translate the material and listen to supported speech output.</p></div></div></div><div className="alert alert-info" style={{marginTop:20}}><ShieldCheck size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>Your uploaded study materials remain private to your account. You control their deletion.</div></aside></div>{cropOpen&&preview&&<ImageCropper src={preview} onCancel={()=>setCropOpen(false)} onApply={blob=>{const cropped=new File([blob],(file?.name??"study-notes").replace(/\.[^.]+$/,"")+"-cropped.jpg",{type:"image/jpeg"});setFile(cropped);setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);setPreview(URL.createObjectURL(cropped));setCropOpen(false)}}/>}{cameraOpen&&<div className="crop-overlay" role="dialog" aria-modal="true" aria-label="Take a page photo"><div className="crop-dialog"><div className="crop-head"><div><strong>Capture page</strong><small>Keep the page flat and make sure the text is in focus.</small></div><button className="icon-button" onClick={()=>setCameraOpen(false)} aria-label="Close camera">×</button></div><div className="camera-stage"><video ref={videoRef} playsInline muted aria-label="Live camera preview"/>{cameraError&&<div className="alert alert-danger">{cameraError}</div>}</div><div className="crop-foot"><span>Camera indicator is active while preview is open.</span><button className="btn btn-primary" onClick={capturePhoto} disabled={!!cameraError}><Camera size={14}/> Capture photo</button></div></div></div>}</>;
+      </div>{capabilityError&&<div className="alert alert-danger" role="alert">{capabilityError}</div>}{error && <div className="alert alert-danger" role="alert">{error}</div>}{batchProgress && <div className="alert alert-info" role="status">{batchProgress}</div>}<button className="btn btn-primary" disabled={!file || busy || (!officeFile && (capabilityLoading || (language !== "auto" && (!language || !ocrLanguages.includes(language)))))} onClick={()=>void upload()}>{busy ? <><LoaderCircle size={15} className="animate-spin"/> Uploading & queuing OCR…</> : <><FileScan size={15}/> Upload & extract text</>}</button>{batchFiles.length>0&&<button className="btn btn-primary" style={{marginTop:8}} disabled={batchBusy||capabilityLoading||(language !== "auto"&&(!language||!ocrLanguages.includes(language)))} onClick={()=>void uploadPdfBatch()}>{batchBusy?<><LoaderCircle size={15} className="animate-spin"/> {batchProgress||"Uploading PDFs…"}</>:<><FileScan size={15}/> Upload {batchFiles.length} PDFs</>}</button>}
+    </section><aside className="card instructions-card"><h3>What happens next</h3><div className="step-list"><div className="step-item"><span className="step-number">1</span><div><strong>Private upload</strong><p>Your file is validated and stored in private storage. It is not made public.</p></div></div><div className="step-item"><span className="step-number">2</span><div><strong>OCR on your device pipeline</strong><p>The worker detects page script, selects a local OCR language pack, preserves page regions and flags uncertain OCR for manual review. No paid OCR API is called.</p></div></div><div className="step-item"><span className="step-number">3</span><div><strong>Prepare your study material</strong><p>After OCR completes, BharatVoice keeps the extracted content available for study summaries, document-grounded questions, explanations and translation.</p></div></div><div className="step-item"><span className="step-number">4</span><div><strong>Understand and revise</strong><p>Open the Study Workspace to generate structured notes, ask questions with page references, translate the material and listen to supported speech output.</p></div></div></div><div className="alert alert-info" style={{marginTop:20}}><ShieldCheck size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>Your uploaded study materials remain private to your account. You control their deletion.</div></aside></div>{cropOpen&&preview&&<ImageCropper src={preview} onCancel={()=>setCropOpen(false)} onApply={blob=>{const cropped=new File([blob],(file?.name??"study-notes").replace(/\.[^.]+$/,"")+"-cropped.jpg",{type:"image/jpeg"});setFile(cropped);setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);setPreview(URL.createObjectURL(cropped));setCropOpen(false)}}/>}{cameraOpen&&<div className="crop-overlay" role="dialog" aria-modal="true" aria-label="Take a page photo"><div className="crop-dialog"><div className="crop-head"><div><strong>Capture page</strong><small>Keep the page flat and make sure the text is in focus.</small></div><button className="icon-button" onClick={()=>setCameraOpen(false)} aria-label="Close camera">×</button></div><div className="camera-stage"><video ref={videoRef} playsInline muted aria-label="Live camera preview"/>{cameraError&&<div className="alert alert-danger">{cameraError}</div>}</div><div className="crop-foot"><span>Camera indicator is active while preview is open.</span><button className="btn btn-primary" onClick={capturePhoto} disabled={!!cameraError}><Camera size={14}/> Capture photo</button></div></div></div>}</>;
 }
