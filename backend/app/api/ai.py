@@ -755,8 +755,8 @@ async def education_summary(
             if item.get("status") in {"model_interpretation_unverified", "needs_human_review"}
             and item.get("detected_kind") in {
                 "figure", "table", "handwriting", "low_confidence_region",
-                "low_confidence_text", "embedded_image_or_diagram", "formula",
-                "mathematical_formula",
+                "low_confidence_text", "embedded_image_or_diagram",
+                "vector_graphic_or_diagram", "formula", "mathematical_formula",
             }
         ],
         "visual_analysis_warning": visual_analysis_warning,
