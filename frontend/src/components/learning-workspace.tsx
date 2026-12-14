@@ -1024,10 +1024,11 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
                 {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Handwriting and visual review</h3><span className="text-xs text-slate-500">AI reading candidates · unverified</span></div>
                   <div className="mt-3 space-y-3">
                     {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind === "handwriting" || item.detected_kind === "low_confidence_region" ? "Handwriting / low-confidence text" : item.detected_kind} · Page {item.page ?? "—"}</p>
+                      {(item.detected_kind === "handwriting" || item.detected_kind === "low_confidence_region") && <p className="mt-2 text-xs leading-5 text-amber-700">This is a second visual reading candidate, not a corrected transcript. Compare every word, name, number and symbol with the page image before relying on it.</p>
                       {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR candidate: <code className="break-words">{item.ocr_text}</code></p>}
                       {item.transcription && <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">Visual transcription candidate · unverified</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div>}
                       {item.latex_candidate && <div className="mt-2 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">Formula candidate · unverified</p><MathExpression latex={item.latex_candidate} displayMode /></div>}
@@ -1039,7 +1040,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </div>
                 </section>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
-                <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
+                <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · Evidence checks reduce unsupported claims but cannot guarantee zero hallucinations. Verify handwriting, equations, numerical values and important facts against the original material.</p>
               </article>
             ) : summaryBusy ? (
               <div className="grid min-h-[360px] place-content-center text-center">
