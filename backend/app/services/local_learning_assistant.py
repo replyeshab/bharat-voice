@@ -136,6 +136,9 @@ async def generate_grounded_answer(
         "en": "English", "hi": "Hindi", "bn": "Bengali", "mr": "Marathi",
         "te": "Telugu", "ta": "Tamil", "gu": "Gujarati", "kn": "Kannada",
         "ml": "Malayalam", "or": "Odia", "pa": "Punjabi",
+        "as": "Assamese", "brx": "Bodo", "doi": "Dogri", "ks": "Kashmiri",
+        "kok": "Konkani", "mai": "Maithili", "mni": "Manipuri", "sa": "Sanskrit",
+        "sat": "Santali", "sd": "Sindhi", "ne": "Nepali",
     }
     language = language_names.get(response_language, "English")
     system = (
