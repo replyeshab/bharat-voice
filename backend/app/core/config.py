@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     api_docs_enabled: bool = False
     app_name: str = "Bharat Voice API"
     api_v1_prefix: str = "/api/v1"
-    secret_key: str = "development-only-change-me"
+    secret_key: str = "development-only-placeholder-key-not-for-production"
     access_token_expire_minutes: int = 30
     cors_origins: str = "http://localhost:3000"
     allowed_hosts: str = "localhost,127.0.0.1"
@@ -146,7 +146,7 @@ class Settings(BaseSettings):
     @field_validator("secret_key")
     @classmethod
     def warn_about_default_secret(cls, value: str) -> str:
-        if len(value) < 32 and value != "development-only-change-me":
+        if len(value) < 32 and value != "development-only-placeholder-key-not-for-production":
             raise ValueError("SECRET_KEY must contain at least 32 characters")
         return value
 
@@ -192,7 +192,7 @@ class Settings(BaseSettings):
         if self.app_env in {"production", "staging"}:
             if self.api_docs_enabled:
                 raise ValueError("API_DOCS_ENABLED must be false outside development")
-            if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
+            if len(self.secret_key) < 32 or self.secret_key == "development-only-placeholder-key-not-for-production":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
             if (
