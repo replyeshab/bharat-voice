@@ -72,7 +72,7 @@ async def upload_document(
     source_language: str = Form(default="en"),
     paid_ocr_consent: bool = Form(default=False),
     ocr_mode: str = Form(default="document"),
-    ocr_provider: str = Form(default="google_vision"),
+    ocr_provider: str = Form(default="local_ocr"),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -100,54 +100,12 @@ async def upload_document(
     if is_office_document:
         if ocr_mode != "document":
             raise HTTPException(422, "DOCX and PPTX uploads support document extraction only.")
-        # OOXML files are parsed locally; they do not consume cloud OCR credits.
+        # Office parsing and all OCR are local; provider/consent fields are ignored
+        # for backward compatibility with older clients.
         ocr_provider = "native_document"
     else:
-        if ocr_provider == "bodhan_indic_ocr":
-            ocr_provider = "bodhan"
-        if ocr_provider not in {"google_vision", "bodhan", "sarvam_vision"}:
-            raise HTTPException(422, "Choose Sarvam Vision, Google Vision or Bodhan IndicOCR.")
-
-        if ocr_provider == "sarvam_vision":
-            if source_language not in LANGUAGE_CODES:
-                raise HTTPException(422, "Sarvam Vision does not list this source language.")
-            if not settings.sarvam_ready:
-                raise HTTPException(503, "The selected OCR service is not available on this deployment.")
-            if ocr_mode != "document":
-                raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
-        elif ocr_provider == "google_vision":
-            if source_language not in GOOGLE_VISION_LANGUAGES:
-                raise HTTPException(
-                    422,
-                    "Google Cloud Vision does not list this language in its OCR language support table.",
-                )
-            if not settings.google_vision_ready:
-                raise HTTPException(
-                    503,
-                    "The selected OCR service is not available on this deployment.",
-                )
-        else:
-            if source_language not in BODHAN_OCR_LANGUAGES:
-                raise HTTPException(
-                    422,
-                    "Bodhan IndicOCR does not list this source language in its published OCR coverage.",
-                )
-            if ocr_mode != "document":
-                raise HTTPException(
-                    422,
-                    "Bodhan IndicOCR is a document OCR service. Choose Document OCR; scene OCR remains on Google Vision.",
-                )
-            if not settings.bodhan_api_key:
-                raise HTTPException(
-                    503,
-                    "The selected OCR service is not available on this deployment.",
-                )
-
-        if not paid_ocr_consent:
-            raise HTTPException(
-                400,
-                "Confirm that the selected cloud OCR provider may process this file and consume its API credits.",
-            )
+        # No upload can select a hosted OCR provider or trigger metered processing.
+        ocr_provider = "local_ocr"
 
     if suffix == ".pdf":
         try:
@@ -247,20 +205,9 @@ async def retry_document_ocr(
         raise HTTPException(404, "Document not found.")
     if document.status != ProcessingStatus.failed:
         raise HTTPException(409, "Only a failed document can be retried.")
-    if document.ocr_provider != "native_document" and not paid_ocr_consent:
-        raise HTTPException(
-            400,
-            "Confirm that the selected cloud OCR provider may process this file and consume API credits.",
-        )
-
-    if document.ocr_provider == "google_vision" and not settings.google_vision_ready:
-        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
-    if document.ocr_provider == "sarvam_vision" and not settings.sarvam_ready:
-        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
-    if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
-        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
-    if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan", "native_document"}:
-        raise HTTPException(422, "This document uses an unsupported OCR provider.")
+    # Legacy documents are reprocessed with the local OCR engine as well.
+    if document.ocr_provider != "native_document":
+        document.ocr_provider = "local_ocr"
 
     job = await db.scalar(
         select(Job).where(
