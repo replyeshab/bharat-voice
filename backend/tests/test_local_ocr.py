@@ -50,6 +50,7 @@ def test_low_confidence_lines_are_separately_marked_for_human_review(monkeypatch
     assert blocks[0]["candidate_status"] == "unverified"
     assert review[0]["candidate_transcription"] == "candidate text"
     assert review[0]["status"] == "candidate_unverified"
+    assert review[0]["detected_kind"] == "low_confidence_text"
 
 
 def test_local_ocr_does_not_overwrite_original_text_with_handwriting_candidate():
@@ -58,7 +59,7 @@ def test_local_ocr_does_not_overwrite_original_text_with_handwriting_candidate()
             "review_regions": [{
                 "page": 2,
                 "region_id": "p2-line-1",
-                "detected_kind": "handwriting",
+                "detected_kind": "low_confidence_text",
                 "ocr_text": "origlnal OCR",
                 "ocr_confidence": 0.31,
                 "candidate_transcription": "original OCR",
