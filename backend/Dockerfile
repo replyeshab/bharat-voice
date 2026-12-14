@@ -10,6 +10,8 @@ RUN pip install --upgrade pip && \
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
+COPY entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
 EXPOSE 8000
-# Ensure Neon tables exist before the API accepts registration/login requests.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Migrate once, then keep the API and ARQ worker alive in the same web container.
+CMD ["./entrypoint.sh"]

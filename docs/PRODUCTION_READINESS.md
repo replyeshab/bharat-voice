@@ -8,7 +8,7 @@ Run these as separate services:
 
 - **Next.js frontend** — same-origin API proxy to the FastAPI service.
 - **FastAPI API** — authenticated routes, upload orchestration, summaries, Q&A, translation and live WebSocket.
-- **ARQ worker** — required for document OCR and uploaded-video dubbing.
+- **ARQ worker** — required for document OCR and uploaded-video dubbing. The Docker entrypoint runs it beside FastAPI by default (`RUN_ARQ_WORKER=true`) for a single Render web service. Set `RUN_ARQ_WORKER=false` on the API only when a separate worker service is deployed.
 - **PostgreSQL** — persistent user, document, job, transcript and video-dubbing state.
 - **Redis** — ARQ queue, request rate limiting and worker heartbeat.
 - **File storage** — local storage is supported for demos and temporary deployments. Render's free filesystem is ephemeral, so uploaded files can disappear after restarts, redeploys or spin-down. Use private S3-compatible storage for durable production uploads.
@@ -38,7 +38,7 @@ Before deploying this release:
 
 1. Take a database backup and verify that it can be restored.
 2. Run alembic upgrade head against the production database. This release adds the selected OCR provider column, user-owned video transcript session/segment tables, sampled player-clock offsets and the separate visual-consent flag on video sessions.
-3. Deploy the API and ARQ worker from the same repository revision.
+3. Deploy the API and ARQ worker from the same repository revision. With the Dockerfile's default entrypoint, Render runs both processes together; set `RUN_ARQ_WORKER=false` only when a separate ARQ worker is deployed.
 4. Confirm the API and worker connect to the same private Redis and PostgreSQL services.
 5. Verify GET /health returns the generic liveness response and GET /ready returns only an aggregate HTTP 200/503 status. Run `python -m app.ops.production_preflight` from a controlled operator environment for database, migration, Redis and worker diagnostics; do not publish that report.
 6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable outside development.

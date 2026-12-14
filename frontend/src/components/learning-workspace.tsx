@@ -387,6 +387,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [mathSpeechBusy, setMathSpeechBusy] = useState<string | null>(null);
   const mathAudioRef = useRef<HTMLAudioElement | null>(null);
   const mathAudioUrlRef = useRef<string | null>(null);
+  const autoSummaryStartedFor = useRef<string | null>(null);
   const [translatedDocument, setTranslatedDocument] = useState<string | null>(null);
   const [translationBusy, setTranslationBusy] = useState(false);
   const [error, setError] = useState("");
@@ -484,11 +485,14 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   }
 
   useEffect(() => {
-    if (loading || !requestedDocumentId || !documents.some((document) => document.id === requestedDocumentId && document.status === "completed")) return;
-    setSelectedIds([requestedDocumentId]);
-    setSummary(null);
-    setTranslatedDocument(null);
-    setMessages([]);
+    if (loading || !requestedDocumentId) return;
+    const requestedDocument = documents.find((document) => document.id === requestedDocumentId);
+    if (!requestedDocument || requestedDocument.status !== "completed") return;
+    setSelectedIds((current) => (
+      current.length === 1 && current[0] === requestedDocumentId
+        ? current
+        : [requestedDocumentId]
+    ));
   }, [documents, loading, requestedDocumentId]);
 
   useEffect(() => {
@@ -610,8 +614,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       : current.filter((value) => value !== id));
   }
 
-  async function generateSummary(style: SummaryStyle) {
-    const documentId = selectedIds[0];
+  async function generateSummary(style: SummaryStyle, documentIdOverride?: string) {
+    const documentId = documentIdOverride ?? selectedIds[0];
     if (!documentId) {
       setError("Select one completed learning document before generating a summary.");
       return;
@@ -636,6 +640,21 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       setSummaryBusy(null);
     }
   }
+
+  useEffect(() => {
+    if (
+      loading
+      || initialSection !== "summaries"
+      || !requestedDocumentId
+      || autoSummaryStartedFor.current === requestedDocumentId
+    ) return;
+    const requestedDocument = documents.find((document) => document.id === requestedDocumentId);
+    if (!requestedDocument || requestedDocument.status !== "completed") return;
+
+    // Mark before starting the request so React Strict Mode and polling cannot duplicate it.
+    autoSummaryStartedFor.current = requestedDocumentId;
+    void generateSummary("quick", requestedDocumentId);
+  }, [documents, initialSection, loading, requestedDocumentId]);
 
   async function speakMath(latex: string, candidateId: string) {
     if (!latex.trim() || mathSpeechBusy) return;
@@ -1022,6 +1041,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
                 <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
               </article>
+            ) : summaryBusy ? (
+              <div className="grid min-h-[360px] place-content-center text-center">
+                <Sparkles className="mx-auto animate-pulse text-rose-500" size={28} />
+                <h3 className="mt-3 text-base font-semibold text-slate-900">Generating {styleLabel(summaryBusy)}…</h3>
+                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Your extracted document text is ready. BharatVoice is building study notes from it now. Keep this page open until the summary appears.</p>
+              </div>
             ) : (
               <div className="grid min-h-[360px] place-content-center text-center">
                 <Sparkles className="mx-auto text-rose-500" size={28} />
