@@ -838,10 +838,17 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             item.get("candidate_transcription")
             or item.get("handwriting_transcription_candidate")
         )
-        is_formula = bool(latex_candidate) or kind == "mathematical_formula"
-        is_embedded_visual = kind == "embedded_image_or_diagram"
+        visual_candidate = item.get("candidate_description")
+        visual_labels = item.get("candidate_visible_text")
+        visual_relationships = item.get("candidate_relationships")
+        visual_uncertainties = item.get("candidate_uncertainties")
+        is_formula = bool(latex_candidate) or kind in {"mathematical_formula", "formula"}
+        is_embedded_visual = kind in {
+            "embedded_image_or_diagram",
+            "vector_graphic_or_diagram",
+        }
         if is_formula:
-            status = "candidate_unverified" if latex_candidate else "needs_human_review"
+            status = "model_interpretation_unverified" if latex_candidate else "needs_human_review"
             uncertainty = (
                 "The LaTeX candidate is unverified. Compare operators, superscripts, "
                 "subscripts and symbols with the original image."
@@ -849,24 +856,26 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
                 "A mathematical region was flagged but no formula transcription was available."
             )
         elif is_embedded_visual:
-            status = "needs_visual_review"
+            status = "model_interpretation_unverified" if visual_candidate else "needs_human_review"
             uncertainty = (
-                "The original embedded image or diagram is retained in the source PDF. "
-                "Its meaning has not been interpreted."
+                "The local vision model's description and labels are candidates, not ground truth. "
+                "Check every label, arrow, value and relationship against the original page."
+                if visual_candidate else
+                "The image/diagram was detected, but no local vision model is provisioned to interpret it."
             )
         else:
             status = "model_interpretation_unverified" if handwriting_candidate else "needs_human_review"
             uncertainty = (
                 "This local handwriting candidate has not been verified against the original page."
                 if handwriting_candidate else
-                "No local handwriting candidate is available; compare the original OCR text with the source page."
+                "No local handwriting candidate is available; compare the original OCR text with the source image."
             )
 
         observations.append({
             "page": page,
             "region_id": region_id,
             "detected_kind": kind,
-            "detection_source": item.get("recognizer") or item.get("detection_source")
+            "detection_source": item.get("visual_model") or item.get("recognizer") or item.get("detection_source")
             or "Tesseract local OCR and PDF layout metadata",
             "ocr_text": item.get("ocr_text") or "",
             "ocr_confidence": item.get("ocr_confidence"),
@@ -881,7 +890,10 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
                 ),
                 "transcription": latex_candidate or handwriting_candidate,
                 "latex_candidate": latex_candidate,
-                "uncertainties": [uncertainty],
+                "structural_description": visual_candidate,
+                "labels": visual_labels,
+                "relationships": visual_relationships,
+                "uncertainties": visual_uncertainties or [uncertainty],
                 "needs_human_review": True,
             },
         })
