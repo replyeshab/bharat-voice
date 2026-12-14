@@ -423,8 +423,9 @@ async def _verify_summary(
                 "### Source verification\n"
                 f"The second-pass evidence check flagged {len(flagged_claims)} "
                 "unsupported or uncertain claim(s). "
-                f"{removed} line(s) were removed rather than presented as fact. "
-                "Compare formulas, numbers and "
+                f"{removed} line(s) were removed. "
+                "Any flagged quotation that could not be matched remains visibly unresolved "
+                "and requires manual review. Compare formulas, numbers and "
                 "uncertain handwriting with the original pages."
             )
             if unresolved:
