@@ -43,6 +43,7 @@ math-ocr = ["pix2text>=1.1.7,<2.0"]
 handwriting-ocr = ["transformers>=4.44,<5.0", "torch>=2.4,<3.0", "sentencepiece>=0.2,<1.0"]
 local-translation = ["transformers>=4.44,<5.0", "torch>=2.4,<3.0", "sentencepiece>=0.2,<1.0", "IndicTransToolkit @ git+https://github.com/VarunGumma/IndicTransToolkit.git"]
 local-learning = ["llama-cpp-python>=0.3,<1.0"]
+local-vision = ["transformers>=4.50,<5.0", "torch>=2.4,<3.0", "qwen-vl-utils>=0.0.8,<1.0"]
 retrieval = ["sentence-transformers>=3.0,<6.0"]
 
 [tool.pytest.ini_options]
