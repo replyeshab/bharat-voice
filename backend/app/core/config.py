@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     storage_backend: str = "local"
     local_storage_path: str = "./var/uploads"
     max_upload_bytes: int = 15 * 1024 * 1024
+    # Keep PostgreSQL BYTEA storage for small private documents; use S3 for larger media.
+    postgres_storage_max_file_bytes: int = 10 * 1024 * 1024
     s3_endpoint_url: str | None = None
     s3_region: str = "auto"
     s3_bucket: str = "bharat-voice-private"
@@ -93,8 +95,8 @@ class Settings(BaseSettings):
     @field_validator("storage_backend")
     @classmethod
     def validate_storage_backend(cls, value: str) -> str:
-        if value not in {"local", "s3"}:
-            raise ValueError("STORAGE_BACKEND must be 'local' or 's3'")
+        if value not in {"local", "postgres", "s3"}:
+            raise ValueError("STORAGE_BACKEND must be 'local', 'postgres' or 's3'")
         return value
 
     @field_validator("retrieval_bm25_k1")
@@ -169,6 +171,13 @@ class Settings(BaseSettings):
             raise ValueError("Runtime connection and timeout settings must be positive")
         return value
 
+    @field_validator("postgres_storage_max_file_bytes")
+    @classmethod
+    def validate_postgres_storage_limit(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("POSTGRES_STORAGE_MAX_FILE_BYTES must be positive")
+        return value
+
     @field_validator("database_max_overflow")
     @classmethod
     def validate_database_max_overflow(cls, value: int) -> int:
@@ -195,14 +204,15 @@ class Settings(BaseSettings):
             if len(self.secret_key) < 32 or self.secret_key == "development-only-placeholder-key-not-for-production":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
-            if (
-                self.storage_backend.lower() != "s3"
-                or not self.s3_bucket
-                or not self.s3_access_key_id
-                or not self.s3_secret_access_key
+            if self.storage_backend == "local":
+                raise ValueError(
+                    "Production STORAGE_BACKEND must be postgres or s3; local storage is ephemeral"
+                )
+            if self.storage_backend == "s3" and (
+                not self.s3_bucket or not self.s3_access_key_id or not self.s3_secret_access_key
             ):
                 raise ValueError(
-                    "Production storage requires S3 with a bucket and dedicated storage credentials"
+                    "S3 storage requires a bucket and dedicated storage credentials"
                 )
 
             origins = self.allowed_origins
