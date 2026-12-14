@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     tesseract_cmd: str = "/usr/bin/tesseract"
     handwriting_ocr_enabled: bool = False
     handwriting_ocr_model_path: str | None = None
+    # Local-only AI4Bharat IndicTrans2 model bundle root; expects en-indic, indic-en and indic-indic subfolders.
+    indictrans2_model_root: str | None = None
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
