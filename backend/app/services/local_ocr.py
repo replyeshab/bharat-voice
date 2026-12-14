@@ -1,9 +1,9 @@
-"""Offline OCR with explicit uncertainty and optional local handwriting candidates.
+"""Mandatory local multimodal document OCR plus legacy offline OCR utilities.
 
-All OCR runs inside the BharatVoice worker. No file is sent to a hosted OCR API.
-Tesseract handles printed/scanned text; an optional locally provisioned TrOCR model
-may produce a separate, unverified candidate for low-confidence English text lines.
-The candidate never replaces the primary OCR transcript.
+The production async path delegates to PaddleOCR-VL 1.8 and required local visual
+understanding. The synchronous Tesseract/TrOCR/Pix2Text helpers remain only as
+legacy utilities and are not a successful fallback for production document jobs.
+No document is sent to a hosted OCR inference API.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from pytesseract import Output
 
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+from app.services.local_document_parser import extract_document_with_paddleocr_vl
 from app.services.local_math_ocr import recognize_formula_candidates
 from app.services.local_visual_understanding import (
     describe_visual_regions_sync,
@@ -765,62 +766,14 @@ class LocalOCRClient:
         content_type: str,
         source_language: str,
     ) -> dict[str, Any]:
-        global _HANDWRITING_MODEL_PATH_OVERRIDE
-        optional_model_status = {
-            "handwriting": "disabled" if not settings.handwriting_ocr_enabled else "not_configured",
-            "math": "disabled" if not settings.math_ocr_enabled else "not_configured",
-            "visual": "disabled" if not settings.local_vision_enabled else "not_configured",
-        }
-        if settings.handwriting_ocr_enabled and not settings.handwriting_ocr_model_path:
-            try:
-                from app.services.model_artifacts import prepare_model_artifact
-
-                handwriting_root = await prepare_model_artifact("handwriting")
-                if not any(handwriting_root.iterdir()):
-                    raise LocalOCRError("The private handwriting artifact is empty.")
-                _HANDWRITING_MODEL_PATH_OVERRIDE = str(handwriting_root)
-                optional_model_status["handwriting"] = "provisioned"
-            except Exception as exc:
-                # Preserve the base OCR; do not invent a handwriting transcription.
-                optional_model_status["handwriting"] = f"unavailable:{type(exc).__name__}"
-                _HANDWRITING_MODEL_PATH_OVERRIDE = None
-        elif settings.handwriting_ocr_enabled:
-            optional_model_status["handwriting"] = "mounted_path_configured"
-
-        visual_model_path = None
-        if settings.local_vision_enabled:
-            try:
-                visual_model_path = await prepare_local_vision_model_path()
-                optional_model_status["visual"] = "provisioned" if visual_model_path else "not_configured"
-            except Exception as exc:
-                # Vision is supplementary; OCR and document text remain available.
-                optional_model_status["visual"] = f"unavailable:{type(exc).__name__}"
-                visual_model_path = None
-
-        math_model_path = None
-        if settings.math_ocr_enabled:
-            from app.services.local_math_ocr import (
-                LocalMathOCRError,
-                prepare_math_model_path,
-            )
-
-            try:
-                math_model_path = await prepare_math_model_path()
-                optional_model_status["math"] = "provisioned" if math_model_path else "not_configured"
-            except LocalMathOCRError as exc:
-                # OCR still succeeds; unsupported math regions are left for review.
-                optional_model_status["math"] = f"unavailable:{type(exc).__name__}"
-                math_model_path = None
-        return await asyncio.to_thread(
-            _extract_document_sync,
+        """Run the mandatory multimodal parser; no Tesseract-only success fallback."""
+        return await extract_document_with_paddleocr_vl(
             content,
             filename,
             content_type,
             source_language,
-            math_model_path,
-            visual_model_path,
-            optional_model_status,
         )
+
 
 
 async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
@@ -860,11 +813,28 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
         visual_labels = item.get("candidate_visible_text")
         visual_relationships = item.get("candidate_relationships")
         visual_uncertainties = item.get("candidate_uncertainties")
-        is_formula = bool(latex_candidate) or kind in {"mathematical_formula", "formula"}
-        is_embedded_visual = kind in {
-            "embedded_image_or_diagram",
-            "vector_graphic_or_diagram",
-        }
+        is_formula = bool(latex_candidate) or kind in {"mathematical_formula", "formula", "equation", "expression"}
+        is_embedded_visual = (
+            kind in {
+                "embedded_image_or_diagram",
+                "vector_graphic_or_diagram",
+                "image",
+                "figure",
+                "diagram",
+                "chart",
+                "graph",
+                "illustration",
+            }
+            or any(
+                token in str(kind).lower()
+                for token in ("image", "figure", "diagram", "chart", "graph", "illustration")
+            )
+        )
+        is_handwriting = (
+            bool(handwriting_candidate)
+            or item.get("task_kind") == "handwriting_ocr"
+            or kind in {"handwriting", "handwritten", "low_confidence_text"}
+        )
         if is_formula:
             status = "model_interpretation_unverified" if latex_candidate else "needs_human_review"
             uncertainty = (
@@ -881,20 +851,23 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
                 if visual_candidate else
                 "The image/diagram was detected, but no local vision model is provisioned to interpret it."
             )
-        else:
+        elif is_handwriting:
             status = "model_interpretation_unverified" if handwriting_candidate else "needs_human_review"
             uncertainty = (
-                "This local handwriting candidate has not been verified against the original page."
+                "This local Qwen transcription candidate has not been verified against the original page."
                 if handwriting_candidate else
-                "No local handwriting candidate is available; compare the original OCR text with the source image."
+                "The text region was routed to local handwriting/transcription review, but no usable candidate was returned."
             )
+        else:
+            status = "needs_human_review"
+            uncertainty = "The region requires comparison with the original source page."
 
         observations.append({
             "page": page,
             "region_id": region_id,
             "detected_kind": kind,
             "detection_source": item.get("visual_model") or item.get("recognizer") or item.get("detection_source")
-            or "Tesseract local OCR and PDF layout metadata",
+            or "PaddleOCR-VL local document parser",
             "ocr_text": item.get("ocr_text") or "",
             "ocr_confidence": item.get("ocr_confidence"),
             "pix2text_latex_candidate": latex_candidate,
@@ -904,7 +877,7 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             "needs_human_review": True,
             "observation": {
                 "kind": "formula" if is_formula else (
-                    "embedded_image_or_diagram" if is_embedded_visual else "handwriting"
+                    "embedded_image_or_diagram" if is_embedded_visual else "handwriting" if is_handwriting else kind
                 ),
                 "transcription": latex_candidate or handwriting_candidate,
                 "latex_candidate": latex_candidate,

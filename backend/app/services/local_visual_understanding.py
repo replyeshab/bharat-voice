@@ -1,4 +1,4 @@
-"""Optional local Qwen2.5-VL image/diagram understanding.
+"""Required local Qwen2.5-VL image/diagram understanding.
 
 The model is loaded only from a mounted path or a SHA-256-verified private B2 archive.
 Every output is a candidate description, never a replacement for OCR or source evidence.
@@ -23,34 +23,40 @@ _MODEL_LOCK = threading.Lock()
 
 
 class LocalVisionError(RuntimeError):
-    """Raised when the optional local vision model is unavailable."""
+    """Raised when the required local vision model is unavailable."""
 
 
-async def prepare_local_vision_model_path() -> Path | None:
+async def prepare_local_vision_model_path() -> Path:
+    """Resolve the mandatory local Qwen model from a mounted path or private B2."""
     if not settings.local_vision_enabled:
-        return None
+        raise LocalVisionError("LOCAL_VISION_ENABLED must remain true; image/diagram understanding is a core capability.")
     configured = (settings.local_vision_model_path or "").strip()
     if configured:
         path = Path(configured).expanduser().resolve()
-        if not path.is_dir() or not any(path.iterdir()):
-            raise LocalVisionError("LOCAL_VISION_MODEL_PATH is not a populated model directory.")
-        return path
+    else:
+        try:
+            from app.services.model_artifacts import (
+                ModelArtifactError,
+                prepare_model_artifact,
+                validate_core_model_bundle,
+            )
 
-    from app.services.model_artifacts import (
-        ModelArtifactError,
-        is_model_artifact_configured,
-        prepare_model_artifact,
+            root = await prepare_model_artifact("local_vision")
+            validate_core_model_bundle("local_vision", root)
+            path = root
+        except Exception as exc:
+            raise LocalVisionError(
+                "The required local Qwen vision model is unavailable. Provision the local_vision "
+                "private B2 archive before starting the OCR worker."
+            ) from exc
+    if not path.is_dir() or not (path / "config.json").is_file():
+        raise LocalVisionError("LOCAL_VISION_MODEL_PATH must contain a complete local model snapshot.")
+    has_weights = any(path.glob("*.safetensors")) or any(path.glob("*.safetensors.index.json")) or any(
+        path.glob("pytorch_model*.bin")
     )
-
-    if not is_model_artifact_configured("local_vision"):
-        return None
-    try:
-        root = await prepare_model_artifact("local_vision")
-    except ModelArtifactError as exc:
-        raise LocalVisionError("The configured local vision model could not be staged from private B2.") from exc
-    if not any(root.iterdir()):
-        raise LocalVisionError("The private local_vision archive is empty.")
-    return root
+    if not has_weights:
+        raise LocalVisionError("The local vision model snapshot does not contain model weights.")
+    return path
 
 
 def _memory_limit_gb() -> float | None:
@@ -76,6 +82,30 @@ def _memory_limit_gb() -> float | None:
         return None
 
 
+
+def validate_local_vision_resources() -> None:
+    """Fail worker startup when the mandatory local vision model cannot fit."""
+    try:
+        import torch
+    except Exception as exc:
+        raise LocalVisionError("PyTorch is required for local Qwen image/diagram understanding.") from exc
+    if torch.cuda.is_available():
+        try:
+            _, total_vram = torch.cuda.mem_get_info()
+        except Exception as exc:
+            raise LocalVisionError("GPU memory could not be inspected for the local vision model.") from exc
+        if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
+            raise LocalVisionError(
+                f"Local vision requires at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
+            )
+        return
+    memory_limit = _memory_limit_gb()
+    if memory_limit is not None and memory_limit < float(settings.local_vision_min_ram_gb):
+        raise LocalVisionError(
+            f"Local vision requires at least {settings.local_vision_min_ram_gb:.1f} GB container RAM."
+        )
+
+
 def _load_model(model_path: Path):
     global _MODEL, _PROCESSOR, _MODEL_PATH
     resolved = str(model_path.resolve())
@@ -86,20 +116,8 @@ def _load_model(model_path: Path):
             import torch
             from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
-            if torch.cuda.is_available():
-                _, total_vram = torch.cuda.mem_get_info()
-                if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
-                    raise LocalVisionError(
-                        f"Local vision needs at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
-                    )
-                target_device = "cuda"
-            else:
-                memory_limit = _memory_limit_gb()
-                if memory_limit is not None and memory_limit < float(settings.local_vision_min_ram_gb):
-                    raise LocalVisionError(
-                        f"Local vision needs at least {settings.local_vision_min_ram_gb:.1f} GB container RAM."
-                    )
-                target_device = "cpu"
+            validate_local_vision_resources()
+            target_device = "cuda" if torch.cuda.is_available() else "cpu"
 
             processor = AutoProcessor.from_pretrained(
                 resolved,
@@ -174,15 +192,28 @@ def _describe_sync(
         crop = _crop_region(image, item["bbox_norm"])
         if crop is None:
             continue
-        instructions = (
-            "Inspect this crop from a study document. Return a JSON object with keys "
-            "description, visible_labels, visible_text, relationships, and uncertainties. "
-            "Describe only what is visually present. Transcribe labels exactly when legible. "
-            "Do not guess the subject, values, causal meaning, or missing steps. "
-            "For a chart, distinguish axis labels, legend labels, units and plotted trends. "
-            "For a diagram, distinguish visible boxes, arrows and labels from inferred meaning. "
-            "For a photograph, describe only observable content. Mark unreadable content as uncertain."
-        )
+        if item.get("task_kind") == "handwriting_ocr":
+            instructions = (
+                "Inspect this crop from a multilingual study document. First decide whether "
+                "the text is handwritten, printed, or mixed. Return a JSON object with keys "
+                "handwriting_detected, transcription, script, language_guess, confidence, "
+                "and uncertainties. Transcribe every legible word exactly in its original "
+                "writing system and preserve line breaks, punctuation, numbers, symbols and "
+                "diacritics. Do not translate, normalize spelling, complete missing words, "
+                "or invent unclear characters. Use [unclear] only for unreadable spans. "
+                "If the crop is printed, still transcribe it faithfully and set "
+                "handwriting_detected to false. Mark language_guess as null when uncertain."
+            )
+        else:
+            instructions = (
+                "Inspect this crop from a study document. Return a JSON object with keys "
+                "description, visible_labels, visible_text, relationships, and uncertainties. "
+                "Describe only what is visually present. Transcribe labels exactly when legible. "
+                "Do not guess the subject, values, causal meaning, or missing steps. "
+                "For a chart, distinguish axis labels, legend labels, units and plotted trends. "
+                "For a diagram, distinguish visible boxes, arrows and labels from inferred meaning. "
+                "For a photograph, describe only observable content. Mark unreadable content as uncertain."
+            )
         messages = [{
             "role": "user",
             "content": [
@@ -190,6 +221,7 @@ def _describe_sync(
                 {"type": "text", "text": instructions},
             ],
         }]
+        generation_failed = False
         try:
             prompt = processor.apply_chat_template(
                 messages,
@@ -223,6 +255,7 @@ def _describe_sync(
             )[0].strip()
         except Exception:
             raw = ""
+            generation_failed = True
 
         parsed: dict[str, Any] = {}
         try:
@@ -231,18 +264,27 @@ def _describe_sync(
         except (json.JSONDecodeError, TypeError, ValueError):
             parsed = {}
 
-        description = str(parsed.get("description") or raw).strip()[:1800]
+        description = "" if item.get("task_kind") == "handwriting_ocr" else str(parsed.get("description") or raw).strip()[:1800]
+        transcription = str(
+            parsed.get("transcription") or parsed.get("text") or ""
+        ).strip()[:1800]
         visible_text = parsed.get("visible_text") or parsed.get("visible_labels") or []
         relationships = parsed.get("relationships") or []
         uncertainties = parsed.get("uncertainties") or []
+        candidate_ok = bool(transcription) if item.get("task_kind") == "handwriting_ocr" else bool(description)
         results.append({
             **item,
             "candidate_description": description or None,
+            "candidate_transcription": transcription or None,
+            "handwriting_detected": parsed.get("handwriting_detected"),
+            "candidate_language_guess": parsed.get("language_guess"),
+            "candidate_confidence": parsed.get("confidence"),
             "candidate_visible_text": visible_text,
             "candidate_relationships": relationships,
             "candidate_uncertainties": uncertainties,
             "visual_model": "Qwen2.5-VL (local)",
-            "status": "model_interpretation_unverified" if description else "needs_visual_review",
+            "vision_error": "inference_failed" if generation_failed else None,
+            "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
             "needs_human_review": True,
         })
     return results

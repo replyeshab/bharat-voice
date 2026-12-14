@@ -81,6 +81,41 @@ def test_model_manifest_rejects_invalid_hash(monkeypatch):
         model_artifacts._manifest_entry("local_llm")
 
 
+def test_core_manifest_requires_every_backbone_archive():
+    config = SimpleNamespace(local_model_artifacts_json=json.dumps({
+        "document_parser": {"key": "private/models/parser.tar.gz", "sha256": "a" * 64},
+        "local_vision": {"key": "private/models/vision.tar.gz", "sha256": "b" * 64},
+        "local_llm": {"key": "private/models/tutor.tar.gz", "sha256": "c" * 64},
+    }))
+    issues = model_artifacts.core_model_manifest_issues(config)
+    assert any("indictrans2" in issue for issue in issues)
+
+
+def test_core_model_bundle_validates_paddleocr_and_indictrans2_layouts(tmp_path):
+    for name in ("layout", "vl_rec", "en-indic", "indic-en", "indic-indic"):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "config.json").write_text("{}", encoding="utf-8")
+    model_artifacts.validate_core_model_bundle("document_parser", tmp_path)
+    model_artifacts.validate_core_model_bundle("indictrans2", tmp_path)
+
+
+def test_core_model_bundle_requires_one_gguf_and_vision_weights(tmp_path):
+    vision = tmp_path / "vision"
+    vision.mkdir()
+    (vision / "config.json").write_text("{}", encoding="utf-8")
+    (vision / "model.safetensors").write_bytes(b"weights")
+    model_artifacts.validate_core_model_bundle("local_vision", vision)
+
+    tutor = tmp_path / "tutor"
+    tutor.mkdir()
+    (tutor / "model.gguf").write_bytes(b"weights")
+    model_artifacts.validate_core_model_bundle("local_llm", tutor)
+    (tutor / "other.gguf").write_bytes(b"weights")
+    with pytest.raises(model_artifacts.ModelArtifactError, match="exactly one GGUF"):
+        model_artifacts.validate_core_model_bundle("local_llm", tutor)
+
+
 def test_safe_model_archive_extracts_regular_files(tmp_path):
     archive = _archive([
         ("weights", b"", "dir"),

@@ -13,7 +13,7 @@ async def test_worker_ignores_legacy_provider_and_uses_local_ocr(monkeypatch, le
     document = SimpleNamespace(
         id=uuid4(), user_id=uuid4(), storage_key="private/source.pdf",
         original_filename="source.pdf", content_type="application/pdf",
-        source_language="bn", ocr_mode="document", ocr_provider=legacy_provider,
+        source_language="auto", ocr_mode="document", ocr_provider=legacy_provider,
         status=ProcessingStatus.queued, error_message=None, ocr_text=None,
         ocr_structured=None, detected_language=None, language_confidence=None,
     )

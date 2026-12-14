@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     sarvam_conversation_model: str = "sarvam-105b-conversations"
     sarvam_vision_model: str = "glm5.3-flash"
     sarvam_vision_max_regions: int = 6
+    document_parser_model_path: str | None = None
+    document_parser_device: str = "cpu"
     math_ocr_enabled: bool = True
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
@@ -89,8 +91,8 @@ class Settings(BaseSettings):
     local_vision_model_path: str | None = None
     local_vision_max_pages: int = 8
     local_vision_max_regions: int = 8
-    local_vision_min_ram_gb: float = 12.0
-    local_vision_min_vram_gb: float = 8.0
+    local_vision_min_ram_gb: float = 32.0
+    local_vision_min_vram_gb: float = 16.0
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"

@@ -208,3 +208,25 @@ async def translate_text(text: str, source_language: str, target_language: str) 
     return await asyncio.to_thread(
         translate_text_sync, text, source, target, model_root
     )
+
+
+
+async def prepare_translation_bundle() -> Path:
+    """Stage and validate all three IndicTrans2 directions before the worker is ready."""
+    model_root = settings.indictrans2_model_root
+    if model_root:
+        root = Path(model_root).expanduser().resolve()
+    else:
+        try:
+            from app.services.model_artifacts import prepare_model_artifact
+            root = await prepare_model_artifact("indictrans2")
+        except Exception as exc:
+            raise LocalTranslationError(
+                "The required offline IndicTrans2 model bundle is not available from private B2."
+            ) from exc
+    required = ("en-indic", "indic-en", "indic-indic")
+    if any(not (root / family).is_dir() or not any((root / family).iterdir()) for family in required):
+        raise LocalTranslationError(
+            "IndicTrans2 must include populated en-indic/, indic-en/ and indic-indic/ model directories."
+        )
+    return root

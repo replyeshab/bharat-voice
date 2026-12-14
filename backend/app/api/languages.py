@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 from fastapi import APIRouter
@@ -14,7 +13,8 @@ from app.services.bodhan import (
     BODHAN_TTS_LANGUAGES,
     BODHAN_TTS_PREVIEW_LANGUAGES,
 )
-from app.services.local_ocr import TESSERACT_LANGUAGES
+from app.services.local_document_parser import PRINTED_OCR_LANGUAGES
+from app.services.model_artifacts import is_model_artifact_configured, is_model_artifact_ready
 from app.services.local_translation import LANGUAGE_TAGS as LOCAL_TRANSLATION_LANGUAGES
 from app.services.sravaani import SUPPORTED_LANGUAGE_CODES as SRAVAANI_LANGUAGE_CODES
 
@@ -69,48 +69,65 @@ async def list_languages():
     langs = []
     for item in LANGUAGES:
         code = item["code"]
-        local_ocr_supported = code in TESSERACT_LANGUAGES
-        script_baseline = code in {"gon", "unr", "kha", "grt", "trp", "as", "ne"}
+        local_ocr_supported = code in PRINTED_OCR_LANGUAGES
+        parser_path = Path(settings.document_parser_model_path or "").expanduser()
+        vision_path = Path(settings.local_vision_model_path or "").expanduser()
+        parser_ready = (
+            parser_path.is_dir()
+            and (parser_path / "layout").is_dir()
+            and (parser_path / "vl_rec").is_dir()
+        ) if settings.document_parser_model_path else is_model_artifact_ready("document_parser")
+        vision_ready = (
+            vision_path.is_dir()
+            and (vision_path / "config.json").is_file()
+            and (
+                any(vision_path.glob("*.safetensors"))
+                or any(vision_path.glob("*.safetensors.index.json"))
+                or any(vision_path.glob("pytorch_model*.bin"))
+            )
+        ) if settings.local_vision_model_path else is_model_artifact_ready("local_vision")
+        parser_configured = parser_ready and vision_ready
         local_provider_options = {
-            "local_tesseract": {
+            "paddleocr_vl_1_8": {
                 "supported": local_ocr_supported,
-                "configured": True,
+                "configured": parser_configured,
                 "modes": ["document"] if local_ocr_supported else [],
-                "quality": "experimental" if script_baseline else "supported",
+                "quality": "experimental" if local_ocr_supported else "research",
             }
         }
         ocr_capability = {
-            "status": "available" if local_ocr_supported else "research_required",
-            "provider": "Tesseract OCR (local, offline)" if local_ocr_supported else None,
-            "quality": "experimental" if script_baseline else "supported" if local_ocr_supported else "research",
+            "status": (
+                "available"
+                if local_ocr_supported and parser_configured
+                else "model_required"
+                if local_ocr_supported
+                else "research_required"
+            ),
+            "provider": "PaddleOCR-VL 1.8 + local Qwen visual model" if local_ocr_supported else None,
+            "quality": "experimental" if local_ocr_supported else "research",
             "modes": ["document"] if local_ocr_supported else [],
             "supported_modes": ["document"] if local_ocr_supported else [],
+            "handwriting": {
+                "status": "integrated_experimental" if local_ocr_supported else "research_required",
+                "note": "Handwriting quality is not yet validated for every listed language or script."
+            },
             "providers": local_provider_options,
             "note": (
-                "Document OCR uses local Tesseract with the language data installed in the backend image; no hosted OCR API is called. "
-                "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
-                "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
-                "Translation, speech recognition and TTS remain separate product capabilities."
+                "Document OCR, handwriting, formulas, tables, charts and visual-region routing use the mandatory local PaddleOCR-VL and local vision bundles. "
+                "The worker refuses readiness when required bundles or runtimes are missing; no hosted OCR fallback is used. "
+                "Exact-language detection abstains on ambiguous shared scripts and may request confirmation. "
+                "Per-language handwriting and chart/diagram accuracy must be validated against source images."
             ),
         }
 
         local_translation_supported = code in LOCAL_TRANSLATION_LANGUAGES
         configured_model_root = getattr(settings, "indictrans2_model_root", None)
         model_root = Path(configured_model_root or "").expanduser()
-        local_model_present = any(
+        local_model_present = all(
             (model_root / family).is_dir()
             for family in ("en-indic", "indic-en", "indic-indic")
-        ) if configured_model_root else False
-        try:
-            configured_artifacts = json.loads(
-                getattr(settings, "local_model_artifacts_json", None) or "{}"
-            )
-        except (TypeError, json.JSONDecodeError):
-            configured_artifacts = {}
-        b2_artifact_configured = (
-            isinstance(configured_artifacts, dict)
-            and isinstance(configured_artifacts.get("indictrans2"), dict)
-        )
+        ) if configured_model_root else is_model_artifact_ready("indictrans2")
+        b2_artifact_configured = is_model_artifact_configured("indictrans2")
         translation = {
             "status": (
                 "available"
@@ -217,14 +234,14 @@ async def list_languages():
         }
 
         detection = {
-            "status": "script_detection_available" if code in TESSERACT_LANGUAGES else "research_required",
-            "provider": "Unicode script detection (local, offline)" if code in TESSERACT_LANGUAGES else None,
+            "status": "local_language_identification_available" if code in PRINTED_OCR_LANGUAGES else "research_required",
+            "provider": "Local Unicode script + Lingua language identification" if code in PRINTED_OCR_LANGUAGES else None,
             "quality": "experimental",
             "paid_api_used": False,
             "note": (
-                "Automatic script detection is local. Shared scripts such as Devanagari, Bengali-Assamese and Arabic-derived writing require the user to confirm the exact language."
-                if code in TESSERACT_LANGUAGES else
-                "No local script detector is integrated for this language's writing system."
+                "Language identification runs locally. Shared scripts such as Devanagari, Bengali-Assamese and Arabic-derived writing require confirmation unless the local text-language classifier has sufficient independent evidence."
+                if code in PRINTED_OCR_LANGUAGES else
+                "No validated local language identification route is currently advertised for this language."
             ),
         }
 
@@ -242,9 +259,9 @@ async def list_languages():
     return {
         "languages": langs,
         "note": (
-            "Document OCR uses local Tesseract with the language data installed in the backend image. "
-            "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
-            "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
-            "Translation, speech recognition and TTS remain separate product capabilities."
+            "Document OCR and multimodal layout parsing use the required local PaddleOCR-VL 1.8 and local Qwen visual bundles. "
+            "Handwriting, formula, chart and diagram quality remains experimental until evaluated per language and document type. "
+            "Missing model bundles block worker readiness; there is no paid OCR or AI inference fallback. "
+            "Translation uses local IndicTrans2. Speech recognition and TTS are separate product capabilities."
         ),
     }

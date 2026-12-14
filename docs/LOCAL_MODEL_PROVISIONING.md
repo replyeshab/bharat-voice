@@ -1,110 +1,117 @@
-# Free local OCR, vision, translation and study models
+# BharatVoice required offline document-intelligence backbone
 
-BharatVoice keeps uploaded documents in Backblaze B2. The ARQ worker downloads each document to memory for processing; it does not use the Render filesystem as permanent document storage. Model archives are also stored in a private B2 bucket and copied to a local cache only for inference.
+BharatVoice's document pipeline is not a Tesseract-only fallback with optional model add-ons. Every production OCR worker requires all four local model bundles below. A missing, corrupt, incompatible or unloadable backbone model blocks worker readiness; a document is never marked fully processed after silently skipping a core stage.
 
-The OCR, document-summary, study-chat, translation and optional vision routes described here do not call paid hosted AI inference APIs. Public web search is a separate, on-demand metasearch route. Speech recognition, speech synthesis and video dubbing are separate product features and may still use configured hosted providers.
+The document pipeline performs local page layout and region routing, multilingual text extraction, equations/formulas, tables and charts. Low-confidence text regions and blocks explicitly labelled as handwriting are additionally routed to local Qwen2.5-VL for an original-script transcription candidate; this candidate never overwrites the PaddleOCR-VL transcript. The same local vision model describes detected image/diagram/chart regions. Handwriting quality remains experimental and must be measured by script and document type. The learning workspace uses the local GGUF tutor, evidence checks, source-page references and local IndicTrans2 translation. Public web search remains a separate on-demand research tool; it does not process uploaded documents.
 
-## What runs automatically
+## Required private B2 model archives
 
-- Searchable PDFs use their embedded text layer. Scanned PDFs and raster uploads use local Tesseract with the selected or script-detected language packs.
-- Shared writing systems are not treated as language identification. Devanagari is OCRed with the installed Hindi, Marathi and Sanskrit packs together; Bengali-Assamese pages use the Bengali script baseline. The exact language must still be confirmed before translating when it is ambiguous.
-- Native PDF tables are extracted locally, added to the searchable page text and shown with their cell structure.
-- Formula-like regions can receive a separate Pix2Text MFR-1.5 LaTeX candidate. It is always shown as unverified; it never overwrites the original OCR text.
-- Low-confidence English handwriting lines can receive an optional local TrOCR candidate. This current TrOCR adapter is **English-only** and is not a multilingual handwriting solution.
-- Embedded images and large vector regions are detected. When a Qwen2.5-VL bundle is configured and the worker has sufficient RAM/VRAM, BharatVoice generates separate, unverified descriptions of those visual regions.
-- The extractive study notes are built from source spans. The conceptual tutor uses a separate local GGUF model and a second-pass evidence review. The verifier is a review aid, not a formal proof of correctness.
-- IndicTrans2 translates the summary and conceptual explanation into the user's selected output language when the required local model family is present.
-- Current/freshness-sensitive questions and explicit web-search requests can trigger public metasearch. Returned result snippets are shown as web citations, separate from document page citations.
+Upload four gzip-compressed tar archives (.tar.gz) to the existing private Backblaze bucket. All keys must begin with private/models/. The configured SHA-256 must match the exact uploaded archive bytes.
 
-## B2 archive contract
+| Manifest key | Required archive structure | Purpose |
+|---|---|---|
+| document_parser | layout/ and vl_rec/ at archive root, both populated | PaddleOCR-VL 1.8 with PP-DocLayoutV4 and its local vision-language recogniser |
+| local_vision | A complete Qwen2.5-VL Hugging Face snapshot at archive root, including config.json, processor/tokenizer files and model weights | Required descriptions of figures/diagrams/charts and original-script transcription candidates for handwritten or low-confidence text regions |
+| local_llm | Exactly one .gguf chat model file in the archive | Required local conceptual tutor and answer-verification pass |
+| indictrans2 | en-indic/, indic-en/, indic-indic/ at archive root, each containing a complete local Hugging Face snapshot | Required offline translation in both directions and Indic-to-Indic |
 
-Upload each archive to the existing private bucket under a `private/models/` key. The archive must be a gzip-compressed tar file (`.tar.gz`). The SHA-256 in the deployment manifest must match the exact uploaded bytes.
+The loader streams archives to the worker cache, verifies SHA-256 before extraction, rejects links/special files/path traversal, enforces archive and expansion limits, then atomically promotes the extracted directory. The configured upper bounds are 32 GB compressed and 48 GB expanded per artifact; set lower per-artifact limits when possible.
 
-| Manifest name | Required archive contents |
-|---|---|
-| `indictrans2` | Three top-level directories: `en-indic/`, `indic-en/`, `indic-indic/`. Each contains a complete local Hugging Face snapshot for that model family, including tokenizer/config/weight files. |
-| `pix2text` | Top-level `mfr-1.5-onnx/` directory containing the complete MFR-1.5 ONNX model files. |
-| `handwriting` | A TrOCR-compatible model snapshot at archive root (for example `config.json`, processor/tokenizer files and model weights). The current adapter uses it only for low-confidence English lines. |
-| `local_llm` | Exactly one `.gguf` chat model file anywhere in the archive. Use a quantized model whose chat template is supported by llama.cpp. |
-| `local_vision` | A complete local Qwen2.5-VL Hugging Face snapshot at archive root, including the processor, tokenizer, config and model weights. This model is optional and resource-intensive. |
+### Preparing the PaddleOCR-VL bundle
 
-Do not put secrets in these archives. The loader accepts only keys beginning with `private/`, validates the SHA-256, limits compressed and expanded size, rejects symlinks/special files/path traversal, and extracts into a staging directory before making the model cache visible.
+Use a trusted staging machine with the same supported Python/runtime dependencies. Install the pinned document-parser extra, initialise PaddleOCR-VL 1.8 once with network access so its official model files are downloaded, then package the selected PP-DocLayoutV4 layout model and VL recognition model directories together at archive root:
 
-Example archive creation commands (run on a trusted machine after downloading the upstream model files):
+    document-parser.tar.gz
+    ├── layout/
+    │   └── ... PP-DocLayoutV4 model files ...
+    └── vl_rec/
+        └── ... PaddleOCR-VL 1.8 recognition model files ...
 
-```bash
-# Pix2Text: the archive contains the mfr-1.5-onnx/ directory.
-tar -czf pix2text.tar.gz -C /path/to/pix2text-cache mfr-1.5-onnx
+The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extracted local directories. Do not package a cache containing only model-name pointers or symlinks. The parser uses pipeline_version="v1.8", layout detection, chart recognition and layout-deformation correction. No model-hub download is permitted during document processing.
 
-# IndicTrans2: the three directories must be at archive root.
-tar -czf indictrans2.tar.gz -C /path/to/indictrans2-models en-indic indic-en indic-indic
+### Preparing the other bundles
 
-# TrOCR: files such as config.json must be at archive root.
-tar -czf handwriting.tar.gz -C /path/to/trocr-model .
+For Qwen2.5-VL, package a complete local Hugging Face snapshot (not a symlinked cache):
 
-# GGUF: the archive must contain one .gguf model.
-tar -czf local-learning.tar.gz -C /path/to/gguf-model model-q4.gguf
+    tar -czf qwen2.5-vl.tar.gz -C /path/to/qwen2.5-vl-snapshot .
 
-# Qwen2.5-VL: the snapshot files must be at archive root.
-tar -czf qwen2.5-vl.tar.gz -C /path/to/qwen2.5-vl-snapshot .
-sha256sum pix2text.tar.gz indictrans2.tar.gz handwriting.tar.gz local-learning.tar.gz qwen2.5-vl.tar.gz
-```
+For IndicTrans2, the archive root must contain the three family folders:
 
-Upload the files to B2, then set `LOCAL_MODEL_ARTIFACTS_JSON` in the backend/worker environment to one minified JSON object. Replace the example keys, hashes and sizes with the real values:
+    tar -czf indictrans2.tar.gz -C /path/to/indictrans2-models en-indic indic-en indic-indic
 
-```json
-{
-  "indictrans2": {"key":"private/models/indictrans2.tar.gz","sha256":"<64-hex-sha256>","max_bytes":3500000000,"max_unpacked_bytes":7000000000},
-  "pix2text": {"key":"private/models/pix2text.tar.gz","sha256":"<64-hex-sha256>","max_bytes":1800000000,"max_unpacked_bytes":4000000000},
-  "handwriting": {"key":"private/models/handwriting.tar.gz","sha256":"<64-hex-sha256>","max_bytes":1800000000,"max_unpacked_bytes":4000000000},
-  "local_llm": {"key":"private/models/local-learning.tar.gz","sha256":"<64-hex-sha256>","max_bytes":2500000000,"max_unpacked_bytes":5000000000},
-  "local_vision": {"key":"private/models/qwen2.5-vl.tar.gz","sha256":"<64-hex-sha256>","max_bytes":8000000000,"max_unpacked_bytes":12000000000}
-}
-```
+For the local tutor, select a quantized GGUF model with a chat template supported by llama.cpp:
 
-Only include entries for archives you actually uploaded. A missing archive is treated as an unavailable optional model, not as a reason to send the document to a hosted provider.
+    tar -czf local-learning.tar.gz -C /path/to/gguf-model model-q4.gguf
 
-## Docker build options
+Calculate actual hashes after the archives are final:
 
-Build both the API and ARQ worker with the same optional extras. The Tesseract base packages are already installed in the Dockerfiles; the following extras add Python inference libraries only:
+    sha256sum document-parser.tar.gz qwen2.5-vl.tar.gz indictrans2.tar.gz local-learning.tar.gz
 
-```bash
-# From the backend/ directory:
-docker build -f Dockerfile \
-  --build-arg INSTALL_MATH_OCR=true \
-  --build-arg INSTALL_HANDWRITING_OCR=true \
-  --build-arg INSTALL_LOCAL_TRANSLATION=true \
-  --build-arg INSTALL_LOCAL_LLM=true \
-  --build-arg INSTALL_LOCAL_VISION=true \
-  -t bharatvoice-api .
+Then configure LOCAL_MODEL_ARTIFACTS_JSON in the API/worker environment with the actual B2 keys and SHA-256 values:
 
-docker build -f worker.Dockerfile \
-  --build-arg INSTALL_MATH_OCR=true \
-  --build-arg INSTALL_HANDWRITING_OCR=true \
-  --build-arg INSTALL_LOCAL_TRANSLATION=true \
-  --build-arg INSTALL_LOCAL_LLM=true \
-  --build-arg INSTALL_LOCAL_VISION=true \
-  -t bharatvoice-worker .
-```
+    {
+      "document_parser": {
+        "key": "private/models/document-parser.tar.gz",
+        "sha256": "<64-character-actual-sha256>",
+        "max_bytes": 8000000000,
+        "max_unpacked_bytes": 14000000000
+      },
+      "local_vision": {
+        "key": "private/models/qwen2.5-vl.tar.gz",
+        "sha256": "<64-character-actual-sha256>",
+        "max_bytes": 8000000000,
+        "max_unpacked_bytes": 16000000000
+      },
+      "local_llm": {
+        "key": "private/models/local-learning.tar.gz",
+        "sha256": "<64-character-actual-sha256>",
+        "max_bytes": 4000000000,
+        "max_unpacked_bytes": 8000000000
+      },
+      "indictrans2": {
+        "key": "private/models/indictrans2.tar.gz",
+        "sha256": "<64-character-actual-sha256>",
+        "max_bytes": 24000000000,
+        "max_unpacked_bytes": 40000000000
+      }
+    }
 
-On Render, pass the same build arguments to the Docker service that runs the worker. When the API and worker are separate services, configure the extras and environment variables on both. If one service runs the ARQ worker through `RUN_ARQ_WORKER=true`, the API image must include the same optional extras.
+The values above are shape examples, not real checksums or a statement that any model archive has already been uploaded. Keep actual model files and credentials out of Git. Review each upstream model's current license and redistribution terms before storing or packaging it.
 
-## Runtime settings
+## Docker/runtime requirements
 
-- Keep the existing Backblaze S3-compatible settings and `STORAGE_BACKEND=s3`. Do not switch document storage to local.
-- Keep `LOCAL_MODEL_CACHE_DIR` on a persistent worker disk when one is already available. Without a persistent disk, model archives are re-downloaded after the worker instance is replaced/restarted; source documents remain in B2.
-- `MATH_OCR_ENABLED=true` and `HANDWRITING_OCR_ENABLED=true` mean “use this feature automatically when its local artifact and optional dependency exist.” They do not download weights from public model hubs.
-- `LOCAL_VISION_ENABLED=true` similarly auto-selects the local vision model only when its private B2 archive is present. The default preflight requires 12 GB RAM on CPU or 8 GB GPU memory. A smaller Render worker skips visual-model inference and keeps the image region marked for manual review.
-- Translation and the local conceptual tutor load lazily when the relevant feature is used. Missing model files produce a clear unavailable response; they never fall back to paid hosted translation or chat.
+Both backend/Dockerfile and backend/worker.Dockerfile install the complete offline runtime unconditionally. There are no build arguments to disable a backbone component. Each image installs the PaddleOCR-VL document-parser extra, CPU PaddlePaddle runtime, Transformers/PyTorch/Qwen vision stack, IndicTrans2 runtime, and llama.cpp GGUF runtime. The Dockerfiles include the system build libraries and Git needed by those packages.
 
-Example local model build configuration does not include model weights in Git. Keep all actual model files in private B2 storage and verify the license and redistribution terms of each upstream checkpoint before packaging it.
+Both images must be built from the same backend/pyproject.toml. Do not replace either image with a reduced OCR-only image or a hosted AI fallback configuration.
 
-## Known quality boundaries
+Use a persistent worker disk for LOCAL_MODEL_CACHE_DIR large enough for the expanded required archives plus temporary staging headroom. Every API/worker instance that executes a relevant feature must have the matching Python dependencies and private B2 access. Do not set RUN_ARQ_WORKER=false unless a separate, identically provisioned ARQ worker is deployed.
 
-1. A local TrOCR candidate is currently English-only. Other handwriting scripts remain OCR/review candidates until matching, evaluated local handwriting checkpoints are provisioned.
-2. Qwen2.5-VL outputs are candidate descriptions. Labels, chart values, units, arrow directions and relationships must be checked against the source image.
-3. Tesseract script detection can identify a script without knowing the language. Shared scripts require explicit user confirmation; script-compatible output is not represented as validated language recognition.
-4. OCR/vision confidence scores and LLM second-pass checks are useful triage signals, not guarantees of correctness.
-5. Public search snippets are not equivalent to reading and evaluating full source documents. Their original URLs are retained for user inspection.
+The local visual model preflight in this release requires at least 32 GB container RAM on CPU or 16 GB GPU memory. This is a conservative startup/runtime threshold, not a measured speed guarantee. PaddleOCR-VL 1.8 CPU parsing can be slow; benchmark the actual chosen model files, page sizes, concurrency and hardware before public rollout. A Render instance that does not meet these requirements must not be treated as a production document-intelligence worker.
 
-Upstream implementation references: [Qwen2.5-VL official usage](https://github.com/QwenLM-corp/Qwen2.5-VL) and [Pix2Text](https://github.com/breezedeus/Pix2Text).
+## Behaviour and trust boundaries
+
+- No hosted OCR, vision, chat or translation inference provider is used for the document-intelligence backbone. There is no paid-provider fallback.
+- PaddleOCR-VL is the primary document parser. It returns structured layout blocks, reading order, page Markdown and candidate formula/table/chart content.
+- Local Qwen descriptions are stored separately from verbatim OCR. Retrieval labels them as UNVERIFIED visual-model interpretations and includes page/region provenance.
+- Handwriting, formulas, chart values and diagram relationships remain subject to source-image verification. Model output is not ground truth.
+- Bengali-Assamese, Devanagari and Arabic-derived script overlap is not resolved by script detection alone. When local language identification cannot confidently identify the exact language, the UI must request confirmation rather than guessing.
+- Source-grounded extractive notes remain the safe default summary. The local GGUF model powers conceptual explanations and a second-pass evidence check; that check is helpful but is not a mathematical proof or a zero-hallucination guarantee.
+- Unsupported or unreadable content must retain review regions and uncertainty. A failed required model stage must fail the job instead of producing a misleading completed result.
+
+## Evaluation before release
+
+Build a representative held-out corpus of printed PDFs, photographs/scans, handwritten notes, maths-heavy pages, multi-column pages, tables, charts, diagrams and the target Indic languages/scripts. Store ground-truth transcripts and boxes privately with explicit consent.
+
+Measure at least:
+- CER/WER per language and per document type;
+- handwritten versus printed accuracy separately;
+- formula symbol/expression accuracy and LaTeX exact-match or normalized edit distance;
+- table cell precision/recall and structure accuracy;
+- chart value/axis/legend extraction accuracy;
+- diagram label and relationship precision/recall;
+- page/region coverage, reading order and unhandled-region rate;
+- language ID accuracy, abstention quality and confusion matrices for shared scripts;
+- grounded-summary claim support, citation coverage and unsupported-claim rate;
+- p50/p95 latency, peak RAM/VRAM and worker failure rate.
+
+Do not describe handwriting or visual understanding as production-validated until those language/task-specific evaluation gates pass.
