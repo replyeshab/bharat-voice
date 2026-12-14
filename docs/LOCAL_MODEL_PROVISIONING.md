@@ -2,7 +2,7 @@
 
 BharatVoice's document pipeline is not a Tesseract-only fallback with optional model add-ons. Every production OCR worker requires all four local model bundles below. A missing, corrupt, incompatible or unloadable backbone model blocks worker readiness; a document is never marked fully processed after silently skipping a core stage.
 
-The document pipeline performs local page layout and region routing, multilingual text extraction, equations/formulas, tables and charts. Low-confidence text regions and blocks explicitly labelled as handwriting are additionally routed to local Qwen2.5-VL for an original-script transcription candidate; this candidate never overwrites the PaddleOCR-VL transcript. The same local vision model describes detected image/diagram/chart regions. Handwriting quality remains experimental and must be measured by script and document type. The learning workspace uses the local GGUF tutor, evidence checks, source-page references and local IndicTrans2 translation. Public web search remains a separate on-demand research tool; it does not process uploaded documents.
+The document pipeline performs local page layout and region routing, multilingual text extraction, equations/formulas, tables and charts. PaddleOCR-VL image-block OCR is explicitly enabled so labels and text inside scanned figures are included in the primary page extraction where legible. Formula/equation regions are additionally cropped and routed to local Qwen2.5-VL for a separate LaTeX transcription candidate; the candidate is stored beside, and never overwrites, the original PaddleOCR-VL formula text. Low-confidence text regions and blocks explicitly labelled as handwriting are separately routed to Qwen for original-script transcription candidates. The same local vision model describes image/diagram/chart regions, including visible labels and relationships as unverified observations. Handwriting quality remains experimental and must be measured by script and document type. The learning workspace uses the local GGUF tutor, evidence checks, source-page references and local IndicTrans2 translation. Public web search remains a separate on-demand research tool; it does not process uploaded documents.
 
 ## Required private B2 model archives
 
@@ -27,7 +27,7 @@ Use a trusted staging machine with the same supported Python/runtime dependencie
     └── vl_rec/
         └── ... PaddleOCR-VL 1.8 recognition model files ...
 
-The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extracted local directories. Do not package a cache containing only model-name pointers or symlinks. The parser uses pipeline_version="v1.8", layout detection, chart recognition and layout-deformation correction. No model-hub download is permitted during document processing.
+The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extracted local directories. Do not package a cache containing only model-name pointers or symlinks. The parser uses pipeline_version="v1.8", layout detection, chart recognition, image-block OCR (use_ocr_for_image_block=true), Markdown-formatted block content (format_block_content=true) and layout-deformation correction. Formula/equation crops are passed to the separate local Qwen LaTeX-candidate step. No model-hub download is permitted during document processing.
 
 ### Preparing the other bundles
 
