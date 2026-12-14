@@ -492,10 +492,7 @@ async def education_summary(
             "detection_source": item.get("detection_source"),
         })
 
-    visual_notes = [
-        item for item in visual_regions
-        if item.get("status") in {"model_interpretation_unverified", "visual_analysis_failed"}
-    ]
+    visual_notes = visual_regions
     visual_failures = [
         item for item in visual_regions if item.get("status") == "visual_analysis_failed"
     ]
@@ -537,8 +534,9 @@ async def education_summary(
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
         "visual_regions_failed": len(visual_failures),
         "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
-        "visual_regions_sent_to_vision": len(visual_regions),
-        "local_layout_enabled": bool(settings.math_ocr_enabled),
+        "visual_regions_sent_to_vision": 0,
+        "local_ocr_review_regions": len(visual_regions),
+        "local_layout_enabled": False,
         "formula_candidates": formula_candidates,
         "visual_observations": [
             {
@@ -567,6 +565,9 @@ async def education_summary(
                     if isinstance(item.get("observation"), dict) else None
                 ),
                 "ocr_text": item.get("ocr_text") or "",
+                "ocr_confidence": item.get("ocr_confidence"),
+                "needs_human_review": bool(item.get("needs_human_review", True)),
+                "candidate_type": item.get("candidate_type"),
                 "uncertainties": (
                     item.get("observation", {}).get("uncertainties")
                     if isinstance(item.get("observation"), dict) else []
@@ -574,8 +575,8 @@ async def education_summary(
                 "review_status": "unverified",
             }
             for item in visual_notes
-            if item.get("status") == "model_interpretation_unverified"
-            and item.get("detected_kind") in {"figure", "table", "handwriting", "low_confidence_region"}
+            if item.get("status") in {"model_interpretation_unverified", "needs_human_review"}
+            and item.get("detected_kind") in {"figure", "table", "handwriting", "low_confidence_region", "low_confidence_text"}
         ],
         "visual_analysis_warning": visual_analysis_warning,
     }
