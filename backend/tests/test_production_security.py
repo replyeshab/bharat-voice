@@ -88,7 +88,6 @@ def test_arq_redis_pool_has_explicit_connection_and_retry_limits():
     assert redis_settings.retry_on_timeout is True
 
 
-
 def test_untrusted_peer_cannot_spoof_forwarded_for():
     assert resolve_client_ip(
         "198.51.100.10",
@@ -113,7 +112,6 @@ def test_invalid_forwarded_ip_values_are_ignored():
     ) == "10.0.0.10"
 
 
-
 def test_invalid_trusted_proxy_cidr_is_rejected():
     with pytest.raises(ValidationError, match="TRUSTED_PROXY_CIDRS"):
         Settings(_env_file=None, trusted_proxy_cidrs="not-a-network")
@@ -123,7 +121,6 @@ def test_empty_trusted_proxy_cidr_list_is_allowed_by_default():
     settings = Settings(_env_file=None, trusted_proxy_cidrs="")
 
     assert settings.trusted_proxy_cidrs == ""
-
 
 
 def test_production_rejects_http_cors_origins():
@@ -163,7 +160,6 @@ def test_database_url_normalizes_common_postgres_schemes():
     )
 
 
-
 def test_production_rejects_api_docs_even_when_explicitly_enabled():
     with pytest.raises(ValidationError, match="API_DOCS_ENABLED"):
         Settings(
@@ -176,7 +172,6 @@ def test_production_rejects_api_docs_even_when_explicitly_enabled():
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
             redis_url="rediss://default:password@redis.internal:6379/0",
         )
-
 
 
 def test_environment_aliases_are_normalized():
