@@ -103,7 +103,10 @@ def apply_security_headers(response: Response) -> Response:
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     if settings.app_env in {"production", "staging"}:
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    response.headers["Cache-Control"] = "no-store"
+    # Preserve explicit safe cache policies (e.g. public language metadata).
+    # All other API responses remain private and non-cacheable by default.
+    if "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
