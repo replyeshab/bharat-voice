@@ -91,6 +91,42 @@ def _usable_text(value: str) -> bool:
     return sum(char.isalnum() for char in value) >= 24
 
 
+def _resolve_tesseract_language(image: Image.Image, source_language: str) -> tuple[str, str | None]:
+    """Resolve a Tesseract model from an explicit language or local script detection."""
+    normalized = (source_language or "auto").strip().lower()
+    if normalized not in {"", "auto", "unknown"}:
+        return _tesseract_language(normalized), None
+
+    script_to_model = {
+        "Latin": "eng",
+        "Devanagari": "hin+eng",
+        "Bengali": "ben+eng",
+        "Gujarati": "guj+eng",
+        "Gurmukhi": "pan+eng",
+        "Oriya": "ori+eng",
+        "Tamil": "tam+eng",
+        "Telugu": "tel+eng",
+        "Kannada": "kan+eng",
+        "Malayalam": "mal+eng",
+        "Arabic": "urd+eng",
+    }
+    try:
+        osd = pytesseract.image_to_osd(image, output_type=Output.DICT)
+        script = str(osd.get("script") or "").strip()
+    except (pytesseract.TesseractError, pytesseract.TesseractNotFoundError, OSError) as exc:
+        raise LocalOCRError(
+            "Automatic script detection could not read this page. Choose the source language "
+            "manually or upload a sharper, upright scan."
+        ) from exc
+    model = script_to_model.get(script)
+    if not model:
+        raise LocalOCRError(
+            f"Automatic OCR does not yet have a local model for the detected script '{script}'. "
+            "Choose a supported source language or use a clearer scan."
+        )
+    return model, script
+
+
 def detect_script_language(value: str) -> str | None:
     """Return only high-confidence, script-distinct hints; ambiguous scripts abstain."""
     counts = {"bn": 0, "gu": 0, "pa": 0, "or": 0, "ta": 0, "te": 0, "kn": 0, "ml": 0}
@@ -242,7 +278,7 @@ def _tesseract_blocks(
     page_number: int,
     max_handwriting_candidates: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    lang = _tesseract_language(source_language)
+    lang, detected_script = _resolve_tesseract_language(image, source_language)
     try:
         data = pytesseract.image_to_data(
             image,
@@ -418,6 +454,10 @@ def _extract_document_sync(
                 "image_height": int(page.rect.height),
                 "blocks": blocks,
                 "extraction_method": extraction_method,
+                "detected_script": next(
+                    (item.get("detected_script") for item in blocks if item.get("detected_script")),
+                    detect_script_language(page_text) if page_text else None,
+                ),
             })
             if page_text:
                 text_pages.append(f"--- Page {page_number} ---\n{page_text}")
@@ -436,6 +476,7 @@ def _extract_document_sync(
                 "provider": "Tesseract OCR (local)",
                 "provider_version": version[:80],
                 "language_hint": source_language,
+                "language_detection_mode": "local_script_osd" if source_language in {"", "auto", "unknown"} else "user_language_hint",
                 "pages": pages,
                 "review_regions": review_regions[:MAX_REVIEW_REGIONS],
                 "handwriting_model_enabled": bool(
