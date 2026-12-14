@@ -11,8 +11,8 @@ import asyncio
 import importlib.util
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 from typing import Any
+from urllib.parse import urlsplit
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -111,8 +111,9 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
         settings.redis_url,
         decode_responses=True,
         max_connections=settings.redis_max_connections,
-        socket_connect_timeout=3,
-        socket_timeout=3,
+        socket_connect_timeout=settings.redis_connect_timeout_seconds,
+        socket_timeout=settings.redis_connect_timeout_seconds,
+        socket_keepalive=True,
         health_check_interval=30,
     )
     try:
