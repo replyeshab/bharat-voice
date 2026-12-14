@@ -695,7 +695,7 @@ async def education_summary(
         "summary_mode": "offline_extractive_then_local_translation",
         "document_id": str(document.id),
         "document_name": document.original_filename,
-        "source_language": document.source_language,
+        "source_language": source_language,
         "characters_processed": len(source_text),
         "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
@@ -743,7 +743,11 @@ async def education_summary(
             }
             for item in visual_notes
             if item.get("status") in {"model_interpretation_unverified", "needs_human_review"}
-            and item.get("detected_kind") in {"figure", "table", "handwriting", "low_confidence_region", "low_confidence_text"}
+            and item.get("detected_kind") in {
+                "figure", "table", "handwriting", "low_confidence_region",
+                "low_confidence_text", "embedded_image_or_diagram", "formula",
+                "mathematical_formula",
+            }
         ],
         "visual_analysis_warning": visual_analysis_warning,
     }
@@ -993,7 +997,7 @@ async def learning_chat(
     response_language = requested_response_language
     question_language = (
         detected_language
-        if detected_language in TRANSLATION_LANGUAGES
+        if detected_language in LOCAL_TRANSLATION_LANGUAGES
         else response_language
     )
     if response_language not in CHAT_RESPONSE_LANGUAGES:
