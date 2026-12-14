@@ -109,13 +109,14 @@ def _video_dubbing_payload(project: VideoDubbingProject) -> dict:
 
 
 
-CHAT_RESPONSE_LANGUAGES = {
-    "en", "hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa",
-}
+CHAT_RESPONSE_LANGUAGES = set(LOCAL_TRANSLATION_LANGUAGES)
 CHAT_LANGUAGE_NAMES = {
     "en": "English", "hi": "Hindi", "bn": "Bengali", "mr": "Marathi",
     "te": "Telugu", "ta": "Tamil", "gu": "Gujarati", "kn": "Kannada",
-    "ml": "Malayalam", "or": "Odia", "pa": "Punjabi",
+    "ml": "Malayalam", "or": "Odia", "pa": "Punjabi", "as": "Assamese",
+    "brx": "Bodo", "doi": "Dogri", "ks": "Kashmiri", "kok": "Konkani",
+    "mai": "Maithili", "mni": "Manipuri", "ne": "Nepali", "sa": "Sanskrit",
+    "sat": "Santali", "sd": "Sindhi", "ur": "Urdu",
 }
 
 class LearningChatTurn(BaseModel):
@@ -989,7 +990,7 @@ async def learning_chat(
     if response_language not in CHAT_RESPONSE_LANGUAGES:
         raise HTTPException(
             422,
-            "The current conversational model is configured for English, Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Odia and Punjabi responses.",
+            "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
     prior_user_context = [
         turn.content for turn in payload.history[-6:] if turn.role == "user"
