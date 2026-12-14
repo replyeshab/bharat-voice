@@ -101,7 +101,9 @@ def _resolve_tesseract_language(image: Image.Image, source_language: str) -> tup
 
     script_to_model = {
         "Latin": "eng",
-        "Devanagari": "hin+eng",
+        # These scripts are shared by multiple languages. Load the locally installed
+        # script-compatible packs together and keep language identification separate.
+        "Devanagari": "hin+mar+san+eng",
         "Bengali": "ben+eng",
         "Gujarati": "guj+eng",
         "Gurmukhi": "pan+eng",
