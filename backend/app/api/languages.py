@@ -213,9 +213,9 @@ async def list_languages():
     return {
         "languages": langs,
         "note": (
-            "Google Cloud Vision supports document and scene OCR; Bodhan IndicOCR is an optional metered document-OCR provider that processes PDF pages separately. "
-            "Khasi is mapped to Google's Latin recognition model and should be treated as lower-confidence. "
-            "Bodhan lists scheduled Indian languages including Manipuri, Bodo and Santali; neither provider should be assumed to support Gondi, Mundari, Garo or Kokborok OCR. "
-            "Translation, speech recognition and TTS are separate capabilities and continue to use their configured language services."
+            "Document OCR uses local Tesseract with the language data installed in the backend image. "
+            "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
+            "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
+            "Translation, speech recognition and TTS remain separate product capabilities."
         ),
     }
