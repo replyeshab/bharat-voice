@@ -191,7 +191,7 @@ async def retry_document_ocr(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Explicitly retry a failed OCR job after fresh confirmation of metered processing."""
+    """Retry a failed document through the free local OCR worker."""
     document = await db.scalar(
         select(Document).where(
             Document.id == document_id,
