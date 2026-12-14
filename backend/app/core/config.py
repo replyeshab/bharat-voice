@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     sarvam_conversation_model: str = "sarvam-105b-conversations"
     sarvam_vision_model: str = "glm5.3-flash"
     sarvam_vision_max_regions: int = 6
-    math_ocr_enabled: bool = False
+    math_ocr_enabled: bool = True
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
     math_ocr_model_path: str | None = None
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     retrieval_reranker_weight: float = 0.35
     retrieval_candidate_multiplier: int = 4
     tesseract_cmd: str = "/usr/bin/tesseract"
-    handwriting_ocr_enabled: bool = False
+    handwriting_ocr_enabled: bool = True
     handwriting_ocr_model_path: str | None = None
     # Local-only AI4Bharat IndicTrans2 model bundle root; expects en-indic, indic-en and indic-indic subfolders.
     indictrans2_model_root: str | None = None
