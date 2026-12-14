@@ -102,3 +102,66 @@ def test_searchable_pdf_uses_its_native_text_layer_without_tesseract(monkeypatch
     assert "searchable document contains native text" in result["text"]
     assert result["structure"]["remote_processing"] is False
     assert result["structure"]["pages"][0]["extraction_method"] == "embedded_pdf_text"
+
+
+def test_auto_script_resolution_uses_combined_packs_for_shared_scripts(monkeypatch):
+    monkeypatch.setattr(
+        local_ocr.pytesseract,
+        "image_to_osd",
+        lambda *args, **kwargs: {"script": "Devanagari"},
+    )
+    lang, script = local_ocr._resolve_tesseract_language(
+        Image.new("RGB", (200, 200)), "auto"
+    )
+    assert lang == "hin+mar+san+eng"
+    assert script == "Devanagari"
+
+    monkeypatch.setattr(
+        local_ocr.pytesseract,
+        "image_to_osd",
+        lambda *args, **kwargs: {"script": "Bengali"},
+    )
+    lang, script = local_ocr._resolve_tesseract_language(
+        Image.new("RGB", (200, 200)), "auto"
+    )
+    assert lang == "ben+eng"
+    assert script == "Bengali"
+
+
+def test_native_pdf_table_extraction_keeps_cell_structure():
+    class FakeTable:
+        bbox = (10, 20, 190, 160)
+
+        def extract(self):
+            return [["Topic", "Value"], ["Latency", "42 ms"], ["Throughput", "80/s"]]
+
+    class FakePage:
+        def find_tables(self):
+            return SimpleNamespace(tables=[FakeTable()])
+
+    tables = local_ocr._native_pdf_tables(FakePage(), 3)
+    assert len(tables) == 1
+    assert tables[0]["page"] == 3
+    assert tables[0]["rows"][1] == ["Latency", "42 ms"]
+    assert tables[0]["columns"] == 2
+    assert tables[0]["needs_human_review"] is True
+
+
+def test_vector_graphic_regions_are_detected_without_claiming_meaning():
+    class FakePage:
+        rect = fitz.Rect(0, 0, 1000, 800)
+
+        def get_images(self, full=True):
+            return []
+
+        def get_drawings(self):
+            return [
+                {"rect": fitz.Rect(100 + index, 100 + index, 600 + index, 500 + index)}
+                for index in range(12)
+            ]
+
+    regions = local_ocr._visual_review_regions(FakePage(), 4)
+    assert regions
+    assert regions[-1]["detected_kind"] == "vector_graphic_or_diagram"
+    assert regions[-1]["needs_human_review"] is True
+    assert "No visual meaning" in regions[-1]["note"]
