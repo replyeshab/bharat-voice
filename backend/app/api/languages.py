@@ -70,13 +70,15 @@ async def list_languages():
     for item in LANGUAGES:
         code = item["code"]
         local_ocr_supported = code in PRINTED_OCR_LANGUAGES
-        parser_path = Path(settings.document_parser_model_path or "").expanduser()
-        vision_path = Path(settings.local_vision_model_path or "").expanduser()
+        parser_model_path = getattr(settings, "document_parser_model_path", None)
+        parser_path = Path(parser_model_path or "").expanduser()
+        vision_model_path = getattr(settings, "local_vision_model_path", None)
+        vision_path = Path(vision_model_path or "").expanduser()
         parser_ready = (
             parser_path.is_dir()
             and (parser_path / "layout").is_dir()
             and (parser_path / "vl_rec").is_dir()
-        ) if settings.document_parser_model_path else is_model_artifact_ready("document_parser")
+        ) if parser_model_path else is_model_artifact_ready("document_parser")
         vision_ready = (
             vision_path.is_dir()
             and (vision_path / "config.json").is_file()
@@ -85,7 +87,7 @@ async def list_languages():
                 or any(vision_path.glob("*.safetensors.index.json"))
                 or any(vision_path.glob("pytorch_model*.bin"))
             )
-        ) if settings.local_vision_model_path else is_model_artifact_ready("local_vision")
+        ) if vision_model_path else is_model_artifact_ready("local_vision")
         parser_configured = parser_ready and vision_ready
         local_provider_options = {
             "paddleocr_vl_1_8": {
