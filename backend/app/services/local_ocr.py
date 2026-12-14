@@ -607,6 +607,31 @@ def _extract_document_sync(
 
             page_visual_regions = _visual_review_regions(page, page_number)
             visual_regions.extend(page_visual_regions)
+            for table in native_tables:
+                table_rows = table.get("rows") or []
+                table_text = "\n".join(
+                    " | ".join(str(cell or "") for cell in row)
+                    for row in table_rows
+                ).strip()
+                if not table_text:
+                    continue
+                x0, y0, x1, y1 = table["bbox"]
+                blocks.append({
+                    "block_id": table["table_id"],
+                    "text": f"[Extracted table]\\n{table_text}",
+                    "layout_tag": "Table",
+                    "reading_order": len(blocks),
+                    "coordinates": {"x1": x0, "y1": y0, "x2": x1, "y2": y1},
+                    "bbox_norm": [
+                        max(0.0, min(1.0, x0 / max(page.rect.width, 1.0))),
+                        max(0.0, min(1.0, y0 / max(page.rect.height, 1.0))),
+                        max(0.0, min(1.0, x1 / max(page.rect.width, 1.0))),
+                        max(0.0, min(1.0, y1 / max(page.rect.height, 1.0))),
+                    ],
+                    "confidence": 0.95,
+                    "confidence_source": "pymupdf_native_table_extractor",
+                    "needs_human_review": True,
+                })
             page_text = "\n".join(
                 str(item.get("text") or "").strip()
                 for item in blocks
