@@ -297,6 +297,11 @@ def _tesseract_blocks(
     max_handwriting_candidates: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     lang, detected_script = _resolve_tesseract_language(image, source_language)
+    normalized_source_language = (source_language or "auto").lower().replace("_", "-").split("-", 1)[0]
+    handwriting_candidate_eligible = (
+        normalized_source_language == "en"
+        or normalized_source_language in {"", "auto", "unknown"} and detected_script == "Latin"
+    )
     try:
         data = pytesseract.image_to_data(
             image,
@@ -378,7 +383,7 @@ def _tesseract_blocks(
         if confidence < LOW_CONFIDENCE_THRESHOLD:
             candidate = None
             if (
-                source_language.lower().split("-", 1)[0] == "en"
+                handwriting_candidate_eligible
                 and sum(bool(item.get("candidate_transcription")) for item in review_regions)
                     < max_handwriting_candidates
             ):
@@ -653,7 +658,10 @@ def _extract_document_sync(
                 "visual_understanding": "local_layout_regions_detected_review_required" if visual_regions else "no_large_embedded_images_detected",
                 "handwriting_model_enabled": bool(
                     getattr(settings, "handwriting_ocr_enabled", False)
-                    and getattr(settings, "handwriting_ocr_model_path", "")
+                    and (
+                        _HANDWRITING_MODEL_PATH_OVERRIDE
+                        or getattr(settings, "handwriting_ocr_model_path", "")
+                    )
                 ),
                 "handwriting_model_error": _HANDWRITING_LOAD_ERROR,
                 "remote_processing": False,
