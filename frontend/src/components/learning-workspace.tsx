@@ -85,6 +85,16 @@ type SummaryResult = {
   conceptual_claims_verified?: boolean;
   conceptual_review_warning?: string | null;
   source_language?: string;
+  native_tables?: Array<{
+    page: number;
+    table_id: string;
+    bbox: number[];
+    rows: string[][];
+    columns: number;
+    status: string;
+    needs_human_review: boolean;
+    note: string;
+  }>;
   local_ocr_review_regions?: number;
   document_name: string;
   characters_processed: number;
@@ -1060,6 +1070,14 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </div>
                 {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} optional local handwriting candidate(s) are unverified. No cloud vision model was called.</div>}
+                {Boolean(summary.native_tables?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Tables extracted from PDF</h3><span className="text-xs text-slate-500">Local extraction · verify merged cells</span></div>
+                  <div className="mt-3 space-y-4">{summary.native_tables?.map((table) => <div key={table.table_id} className="overflow-x-auto rounded-lg border border-slate-100">
+                    <div className="bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">Page {table.page} · {table.columns} columns</div>
+                    <table className="min-w-full border-collapse text-left text-xs"><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-t border-slate-100">{row.map((cell, cellIndex) => rowIndex === 0 ? <th key={cellIndex} className="bg-slate-50 px-3 py-2 font-semibold text-slate-700">{cell}</th> : <td key={cellIndex} className="px-3 py-2 text-slate-700">{cell}</td>)}</tr>)}</tbody></table>
+                    <p className="px-3 py-2 text-[11px] text-amber-700">{table.note}</p>
+                  </div>)}</div>
+                </section>}
                 {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
                   <div className="mt-3 space-y-3">
