@@ -195,6 +195,16 @@ class Settings(BaseSettings):
             if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
+            if (
+                self.storage_backend.lower() != "s3"
+                or not self.s3_bucket
+                or not self.s3_access_key_id
+                or not self.s3_secret_access_key
+            ):
+                raise ValueError(
+                    "Production storage requires S3 with a bucket and dedicated storage credentials"
+                )
+
             origins = self.allowed_origins
             if not origins or any(
                 urlsplit(origin).scheme != "https"
