@@ -1268,10 +1268,17 @@ async def text_to_speech(
                 primary_error_type=type(sarvam_error).__name__,
                 fallback="not_configured",
             )
-            raise HTTPException(
-                503,
-                "Speech synthesis is not available on this deployment right now. Please try again later.",
-            ) from sarvam_error
+            if isinstance(sarvam_error, SarvamUnsupportedLanguage):
+                detail = (
+                    "The selected language is not supported by the configured speech provider, "
+                    "and no compatible fallback is available."
+                )
+            else:
+                detail = (
+                    "Speech synthesis is not configured on this deployment. "
+                    "Please contact the operator."
+                )
+            raise HTTPException(503, detail) from sarvam_error
         except BodhanProviderError as bodhan_error:
             logger.warning(
                 "speech_synthesis_provider_failed",
