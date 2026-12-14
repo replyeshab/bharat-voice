@@ -78,6 +78,7 @@ async def test_failed_document_retry_uses_local_ocr_without_consent(monkeypatch)
         ocr_mode="document",
         ocr_provider="google_vision",
         status=ProcessingStatus.failed,
+        source_language="en",
         detected_language="en",
         language_confidence=0.9,
         error_message="Provider timeout",
