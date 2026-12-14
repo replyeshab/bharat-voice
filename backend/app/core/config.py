@@ -132,6 +132,16 @@ class Settings(BaseSettings):
             raise ValueError("Retrieval candidate multiplier and RRF constant must be positive")
         return value
 
+    @field_validator("app_env")
+    @classmethod
+    def normalize_app_env(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        aliases = {"dev": "development", "prod": "production"}
+        normalized = aliases.get(normalized, normalized)
+        if normalized not in {"development", "test", "staging", "production"}:
+            raise ValueError("APP_ENV must be development, test, staging or production")
+        return normalized
+
     @field_validator("secret_key")
     @classmethod
     def warn_about_default_secret(cls, value: str) -> str:
@@ -167,9 +177,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def production_security(self):
-        if self.app_env.lower() == "production":
+        if self.app_env in {"production", "staging"}:
             if self.api_docs_enabled:
-                raise ValueError("API_DOCS_ENABLED must be false in production")
+                raise ValueError("API_DOCS_ENABLED must be false outside development")
             if len(self.secret_key) < 32 or self.secret_key == "development-only-change-me":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
