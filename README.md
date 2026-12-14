@@ -10,8 +10,8 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 
 | Workflow | Current status | What it does |
 |---|---|---|
-| Notes and image intake | Implemented prototype | Upload PDFs, PNG, JPG/JPEG, WebP, BMP, GIF and TIFF images to private storage, enqueue OCR in Redis/ARQ, preserve extracted text and show processing/failure/retry states. Multi-page TIFF uploads retain page boundaries; animated GIFs use the first frame. |
-| Structured study summaries | Implemented prototype | Quick, detailed and exam-oriented summaries with educational concepts, formulas, examples, matrices and page context. |
+| Notes and image intake | Free local implementation | Upload PDFs, PNG, JPG/JPEG, WebP, BMP, GIF and TIFF images to private storage and enqueue OCR in Redis/ARQ. Searchable PDF text layers are preserved; scanned pages use local Tesseract with installed language packs, reading-order lines, bounding boxes and confidence metadata. No hosted OCR API is called. |
+| Structured study summaries | Free offline extractive implementation | Quick, detailed and exam-oriented revision notes rank and select verbatim source spans, retain page references and reject any excerpt that is not present in the source OCR. They stay in the source language; no hosted LLM or translation API is called. |
 | Document Q&A | Implemented prototype | Multi-document BM25 retrieval, page references, answer citations and a separate claim-verification pass. |
 | Concept explanation | Partial | The learning assistant can explain retrieved concepts and formula steps when the selected material supports them. |
 | Document translation | Implemented | Translate extracted text into a supported language and retain a link to the source document. |
@@ -19,74 +19,77 @@ The BharatVoice Live Chrome extension adds an experimental, segment-based transl
 | YouTube live video voice-over | Experimental | Capture active YouTube or other supported tab audio after a user action, transcribe speech, save finalized transcript segments with audio-relative offsets after explicit consent, translate finalized segments and play synthesized speech while the video continues. |
 | Video summaries and transcript-grounded Q&A | Implemented prototype | Summarize saved live-video transcripts and answer questions with model-verified citations to captured-audio offsets. Offsets are not synchronized to the video media clock. |
 | External search integration | Planned | Supplement document-grounded answers with clearly separated, cited external sources. |
-| Visual formula/diagram understanding | Implemented prototype · opt-in layout model | Preserve page layout, detect candidate formula/figure/table regions, inspect selected crops with a vision model, and keep unverified candidates separate from OCR text. Requires the optional Pix2Text extra for local DocLayout-YOLO/MFD/MFR detection. |
+| Low-confidence OCR review | Implemented prototype | Original OCR remains unchanged. Low-confidence lines are stored with page, region, confidence and human-review status. An optional locally installed TrOCR model can produce an English transcription candidate; it is clearly unverified and is never treated as ground truth. No hosted vision model is called. |
 
 **Image intake:** raster uploads are normalized to bounded, orientation-correct image pages before provider processing. PNG, JPEG, WebP, BMP, GIF and TIFF are accepted; multi-page TIFF pages are preserved, while GIF uses its first frame. SVG and other vector formats are intentionally not accepted as untrusted active content.
 
 **Accuracy note:** passing software tests does not establish OCR, summary, translation or answer quality. Visual formula and figure interpretations are candidates that remain unverified until checked against the source page. The evaluation targets in [the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) are proposed acceptance criteria, not measured product scores. The current Q&A retriever is BM25 lexical retrieval; it is not dense, hybrid or multimodal RAG.
 
-### Layout-aware document and math understanding
+### Free local OCR and evidence-first study notes
 
-BharatVoice keeps the original upload in private storage and keeps OCR text separate
-from machine-generated visual interpretations. The current prototype uses a selective
-pipeline rather than sending every page to a vision model:
+The document OCR and educational-summary endpoints run without hosted OCR,
+vision, LLM or translation APIs. The upload screen has no provider selector or
+cloud-cost consent because these two workflows do not send the document to a
+paid service.
 
-1. **Document parsing:** Sarvam Vision Document AI Parse extracts structured JSON
-   blocks, reading order, page dimensions, normalized bounding boxes and block
-   confidence. Parse jobs are split into batches of at most 20 pages.
-2. **Region detection:** PyMuPDF detects embedded page images and vector-heavy
-   regions. When the optional local layout model is enabled, Pix2Text runs its
-   DocLayout-YOLO page layout and MFD/MFR formula detection on a bounded number of
-   pages. Formula, figure and table candidates retain their source page and box.
-3. **Selective visual inspection:** only a bounded number of candidate crops are sent
-   to Sarvam's image-capable `glm5.3-flash` model. Nearby OCR is supplied as context,
-   not treated as proof. The model returns visible labels, structural descriptions,
-   mathematical transcription candidates and uncertainties.
-4. **Study synthesis:** Sarvam `sarvam-105b` synthesizes the structured text and
-   visual observations into Quick Revision, Detailed Concept Notes or Exam-Oriented
-   Notes. It is instructed not to present unverified image transcriptions as exact
-   formulas.
-5. **Review:** Pix2Text and VLM equation outputs are shown separately. Agreement
-   between two model candidates is a useful signal, not mathematical verification.
-   The original page remains the authority.
+1. **Searchable PDF:** retain the embedded PDF text layer and its line geometry
+   whenever it contains a usable amount of text.
+2. **Scanned PDF and raster image:** normalize raster formats into page images,
+   render PDF pages locally at 300 DPI, and run Tesseract with the installed
+   language data. Store line text, reading order, bounding boxes, confidence,
+   extraction method and source page in the structured OCR record.
+3. **Review uncertain text:** a Tesseract confidence below the configured
+   threshold marks a region for human review. That score is a recognizer signal,
+   not a calibrated probability that the text is correct. The original OCR text
+   is preserved.
+4. **Optional local handwriting candidate:** TrOCR can be enabled only when its
+   model files are already mounted on the backend and local-only loading works.
+   The current adapter attempts English low-confidence lines only. Its
+   transcription is a separate unverified candidate; it never replaces OCR.
+   No automatic model download or external inference request is made.
+5. **Source-grounded summaries:** quick, detailed and exam styles rank source
+   sentences and select verbatim excerpts. The summary engine checks every
+   factual bullet against the normalized source text and keeps the page marker.
+   It does not invent explanations, worked solutions or concept-map edges.
 
-The layout parser's generic tags are not assumed to be equation or diagram labels.
-The local Pix2Text route is optional because model weights are downloaded on first
-use and can be expensive on a small CPU host. It is disabled by default.
+The offline summary remains in the document's source language. A requested
+different response language is not translated in this free mode; the API reports
+translation_applied=false instead of silently invoking a paid translation route.
+When source OCR is weak, the summary can only select weak text; human review of
+the original scan remains necessary.
 
-To enable the local math/layout route on a backend that has enough memory and disk:
+**Known accuracy limits:** Tesseract is a practical open-source baseline for
+printed text, not a reliable general cursive-handwriting recognizer. The optional
+TrOCR route is candidate generation for English only and still needs a human-
+reviewed evaluation corpus. This implementation does not claim exact LaTeX,
+matrix-cell, table or diagram recognition. OCR confidence is not a substitute
+for character/word error rate (CER/WER) on a held-out, human-transcribed dataset.
+
+### Local OCR setup
+
+The backend Docker images install Tesseract and the language packs currently
+supported by the local OCR registry. For a local non-Docker backend, install the
+matching Tesseract binary and language data in the operating system, then install
+the backend dependencies:
 
 ```bash
 cd backend
-python -m pip install -e ".[math-ocr]"
+python -m pip install -e ".[dev]"
+tesseract --list-langs
 ```
 
-For Docker deployments, build the backend image with
-`--build-arg INSTALL_MATH_OCR=true` so the optional package is installed. Keep
-`MATH_OCR_ENABLED=false` until the runtime has enough memory and disk for the
-first model-weight download.
+Optional local English handwriting candidates require a model folder placed on
+the backend host ahead of time. Install the optional dependencies and set:
 
-Set these backend environment variables (in addition to the existing
-`SARVAM_API_KEY`):
-
-```dotenv
-SARVAM_VISION_MODEL=glm5.3-flash
-SARVAM_VISION_MAX_REGIONS=6
-MATH_OCR_ENABLED=true
-MATH_OCR_DEVICE=cpu
-MATH_OCR_MAX_PAGES=8
+```bash
+python -m pip install -e ".[handwriting-ocr]"
+HANDWRITING_OCR_ENABLED=true
+HANDWRITING_OCR_MODEL_PATH=/models/trocr-handwritten
 ```
 
-The VLM region budget is capped at 12 per summary request; the default is 6.
-The local full-page layout pass is capped at 20 pages and defaults to 8 selected
-pages. Documents without the optional extra still retain Sarvam structured OCR and
-the native PDF image/vector detection path. Provider calls may incur charges.
-
-This prototype does **not** yet claim LaTeX exact-match accuracy, diagram accuracy,
-or latency savings. Math-to-speech normalization and formula-preserving translation
-for un-delimited OCR equations remain follow-up work. See
-[the learning quality benchmark](docs/ACCURACY_BENCHMARK.md) for the metrics and
-held-out evaluation protocol.
+The model path must contain already-downloaded model files. The runtime loads it
+with local-only flags and does not fetch weights. This option is disabled by
+default because TrOCR weights can consume substantial memory and CPU.
 
 ## Product architecture
 
@@ -111,9 +114,9 @@ flowchart TD
 
 - **FastAPI:** authentication, upload, translation, educational summaries, document Q&A, transcript-backed video summaries/Q&A, speech APIs, uploaded-video dubbing and the browser live-translation WebSocket.
 - **PostgreSQL / SQLAlchemy / Alembic:** users, documents, processing jobs, translations and uploaded-video dubbing projects.
-- **Redis / ARQ:** background OCR for Google Vision, Bodhan and Sarvam Vision, uploaded-video dubbing jobs, worker heartbeat and request rate limiting.
+- **Redis / ARQ:** background local Tesseract OCR, uploaded-video dubbing jobs, worker heartbeat and request rate limiting.
 - **Private storage:** source uploads and generated video/audio exports, using the configured local or S3-compatible backend.
-- **OCR and document understanding:** Sarvam Vision Document AI Parse, Google Cloud Vision and optional Bodhan IndicOCR, subject to configured language/task capabilities. Optional Pix2Text adds local layout and formula detection; selected crops are inspected by GLM-5.3 Flash.
+- **OCR and document understanding:** local Tesseract OCR plus local PDF text extraction. Optional TrOCR candidates are generated only from a pre-provisioned local model directory. The summary engine is extractive and source-span-checked; no paid model is used in document OCR or study summaries.
 - **Language providers:** Sarvam for translation, chat, speech and dubbing; configured Gemini/SraVaani speech integrations where applicable.
 - **Next.js:** the student dashboard, upload intake, Study Workspace, material history, language settings and extension-token management.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback.
@@ -152,7 +155,7 @@ docs/                 Architecture, benchmark and implementation plans
 - Python 3.11 or newer (CI uses Python 3.12).
 - Node.js 22 or newer.
 - PostgreSQL and Redis.
-- API credentials for the OCR, translation and speech providers you intend to use.
+- No API key is required for local OCR or offline study summaries. API credentials are still needed only for separate hosted features such as translation, speech and video dubbing.
 
 ### Backend
 
