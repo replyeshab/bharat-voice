@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import json
 import time
 from uuid import UUID
@@ -10,15 +11,24 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
-from app.services.office_documents import extract_office_document_text
-from app.services.storage import StorageError, get_storage
-from app.services.local_ocr import LocalOCRClient, detect_script_language
+from app.services.local_document_parser import LocalDocumentParserError, prepare_document_parser_root
 from app.services.local_language_detection import detect_document_language
+from app.services.local_learning_assistant import LocalLearningModelError, prepare_local_learning_bundle
+from app.services.local_ocr import LocalOCRClient
+from app.services.local_translation import LocalTranslationError, prepare_translation_bundle
+from app.services.local_visual_understanding import (
+    LocalVisionError,
+    prepare_local_vision_model_path,
+    validate_local_vision_resources,
+)
+from app.services.model_artifacts import ModelArtifactError, prepare_core_model_artifacts
+from app.services.office_documents import extract_office_document_text
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
     SarvamDubbingClient,
     normalize_dubbing_language,
 )
+from app.services.storage import StorageError, get_storage
 
 
 logger = structlog.get_logger(__name__)
@@ -60,8 +70,8 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                     ensure_ascii=False,
                 )
             else:
-                # All legacy provider selections are deliberately ignored. Reprocessing
-                # always uses the local Tesseract pipeline; no cloud OCR API is called.
+                # All legacy provider selections are ignored. Documents always use
+                # the required local PaddleOCR-VL + local vision pipeline.
                 parsed = await LocalOCRClient().extract_document_async(
                     content,
                     document.original_filename,
@@ -74,12 +84,6 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 if (document.source_language or "").lower() in {"", "auto", "unknown"}:
                     language_result = detect_document_language(text)
                     language_code = language_result.get("language")
-                    if not language_code:
-                        script_hint = detect_script_language(text)
-                        # A script hint is useful for uniquely-scripted languages, but
-                        # Latin and shared Bengali/Devanagari/Arabic scripts need review.
-                        if script_hint not in {None, "en", "bn"}:
-                            language_code = script_hint
                     document.detected_language = language_code
                     if language_code:
                         document.source_language = language_code
@@ -113,7 +117,15 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 await db.commit()
                 raise Retry(defer=5) from exc
             safe_message = (
-                "OCR processing failed. Try again with a clearer file or contact support."
+                "Document intelligence could not finish because a required local model is "
+                "missing, incompatible, or exceeded worker resources. Check the core model "
+                "bundles and worker memory, then retry."
+                if isinstance(
+                    exc,
+                    (LocalDocumentParserError, LocalVisionError, ModelArtifactError,
+                     LocalTranslationError, LocalLearningModelError),
+                )
+                else "OCR processing failed. Try again with a clearer file or contact support."
             )
             document.status = ProcessingStatus.failed
             document.error_message = safe_message
@@ -244,7 +256,55 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             return {"status": "failed", "reason": safe_message}
 
 
+async def prepare_document_intelligence_backbone(ctx):
+    """Stage every required local model before ARQ advertises worker health."""
+    del ctx
+    required_modules = {
+        "paddleocr": "PaddleOCR document parser",
+        "paddle": "PaddlePaddle inference runtime",
+        "torch": "PyTorch local vision and IndicTrans2 runtime",
+        "transformers": "local vision and translation model loader",
+        "qwen_vl_utils": "Qwen image preprocessing",
+        "lingua": "offline language identification",
+        "llama_cpp": "local GGUF learning model runtime",
+        "IndicTransToolkit": "IndicTrans2 preprocessing",
+    }
+    missing = [
+        label for module, label in required_modules.items()
+        if importlib.util.find_spec(module) is None
+    ]
+    if missing:
+        raise RuntimeError(
+            "Required local model runtime dependencies are missing: " + ", ".join(missing)
+        )
+    try:
+        validate_local_vision_resources()
+        bundles = await prepare_core_model_artifacts()
+        parser_root = await prepare_document_parser_root()
+        vision_root = await prepare_local_vision_model_path()
+        translation_root = await prepare_translation_bundle()
+        learning_model = await prepare_local_learning_bundle()
+        logger.info(
+            "document_intelligence_backbone_ready",
+            artifacts=sorted(bundles),
+            parser_root_valid=parser_root.is_dir(),
+            vision_root_valid=vision_root.is_dir(),
+            translation_root_valid=translation_root.is_dir(),
+            learning_model_valid=learning_model.is_file(),
+        )
+    except Exception as exc:
+        logger.error(
+            "document_intelligence_backbone_not_ready",
+            error_type=type(exc).__name__,
+        )
+        raise RuntimeError(
+            "BharatVoice worker startup blocked: all required local document-intelligence "
+            "models must be provisioned and valid before processing uploads."
+        ) from exc
+
+
 class WorkerSettings:
+    on_startup = prepare_document_intelligence_backbone
     functions = [run_ocr, run_video_dubbing]
     redis_settings = get_arq_redis_settings()
     health_check_key = "bharatvoice:arq:worker-health"

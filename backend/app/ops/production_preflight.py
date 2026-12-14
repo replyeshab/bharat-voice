@@ -21,6 +21,7 @@ from sqlalchemy import text as sql_text
 
 from app.core.config import settings
 from app.core.database import engine
+from app.services.model_artifacts import core_model_manifest_issues
 
 
 def configuration_issues(config: Any) -> list[str]:
@@ -67,15 +68,33 @@ def configuration_issues(config: Any) -> list[str]:
             issues.append("S3_ENDPOINT_URL must be an absolute HTTPS endpoint when STORAGE_BACKEND=s3.")
         if not str(getattr(config, "s3_region", "") or "").strip():
             issues.append("S3_REGION is required when STORAGE_BACKEND=s3.")
-    if not getattr(config, "sarvam_api_key", None):
-        issues.append("SARVAM_API_KEY is required for the configured learning and live speech features.")
-    if not (
-        getattr(config, "google_cloud_vision_api_key", None)
-        or getattr(config, "bodhan_api_key", None)
-    ):
-        issues.append("Configure at least one supported cloud OCR provider.")
-    if getattr(config, "math_ocr_enabled", False) and importlib.util.find_spec("pix2text") is None:
-        issues.append("MATH_OCR_ENABLED is true but the optional pix2text package is not installed.")
+    # Document intelligence is fully offline. Hosted OCR/chat/translation keys are
+    # not deployment prerequisites and are never used as a fallback.
+    issues.extend(core_model_manifest_issues(config))
+    return issues
+
+
+
+def runtime_model_dependency_issues() -> list[str]:
+    """Ensure every required local inference runtime is installed in this image."""
+    required = {
+        "paddleocr": "paddleocr (document parser)",
+        "paddle": "paddlepaddle (document parser runtime)",
+        "torch": "torch (local vision/translation runtime)",
+        "transformers": "transformers (local vision/translation runtime)",
+        "qwen_vl_utils": "qwen-vl-utils (local visual parsing)",
+        "llama_cpp": "llama-cpp-python (local GGUF tutor)",
+        "IndicTransToolkit": "IndicTransToolkit (local translation)",
+        "lingua": "lingua-language-detector (local language identification)",
+    }
+    issues = []
+    for module, label in required.items():
+        try:
+            available = importlib.util.find_spec(module) is not None
+        except (ImportError, ModuleNotFoundError, ValueError):
+            available = False
+        if not available:
+            issues.append(f"Required offline model dependency is missing: {label}.")
     return issues
 
 
@@ -92,6 +111,7 @@ def _migration_head() -> str:
 async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
     results: dict[str, Any] = {
         "configuration": {"ok": False, "issues": []},
+        "models": {"ok": False, "issues": []},
         "database": {"ok": False},
         "migration": {"ok": False},
         "redis": {"ok": False},
@@ -100,7 +120,9 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
     }
     issues = configuration_issues(settings)
     results["configuration"] = {"ok": not issues, "issues": issues}
-    if issues:
+    model_issues = runtime_model_dependency_issues()
+    results["models"] = {"ok": not model_issues, "issues": model_issues}
+    if issues or model_issues:
         results["ready"] = False
         return results
 
@@ -165,7 +187,7 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
 
     results["ready"] = all(
         results[name]["ok"]
-        for name in ("configuration", "database", "migration", "redis", "worker", "storage")
+        for name in ("configuration", "models", "database", "migration", "redis", "worker", "storage")
     )
     return results
 

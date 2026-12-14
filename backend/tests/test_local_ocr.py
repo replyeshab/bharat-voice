@@ -165,3 +165,63 @@ def test_vector_graphic_regions_are_detected_without_claiming_meaning():
     assert regions[-1]["detected_kind"] == "vector_graphic_or_diagram"
     assert regions[-1]["needs_human_review"] is True
     assert "No visual meaning" in regions[-1]["note"]
+
+
+
+def test_formula_observations_keep_qwen_and_pix2text_candidates_separate():
+    document = SimpleNamespace(
+        ocr_structured=json.dumps({
+            "formula_candidates": [{
+                "page": 1,
+                "region_id": "p1-formula-1",
+                "detected_kind": "mathematical_formula",
+                "task_kind": "math_formula_ocr",
+                "ocr_text": "x^2 + 2x = 0",
+                "paddle_formula_text": "x^2 + 2x = 0",
+                "qwen_latex_candidate": r"\frac{a}{b}",
+                "candidate_latex": r"\frac{a}{b}",
+                "visual_model": "Qwen2.5-VL (local)",
+                "status": "model_interpretation_unverified",
+            }]
+        })
+    )
+
+    observations = asyncio_run(local_ocr.get_local_visual_observations(document))
+
+    assert len(observations) == 1
+    formula = observations[0]
+    assert formula["detected_kind"] == "mathematical_formula"
+    assert formula["ocr_text"] == "x^2 + 2x = 0"
+    assert formula["pix2text_latex_candidate"] is None
+    assert formula["qwen_latex_candidate"] == r"\frac{a}{b}"
+    assert formula["candidate_latex"] == r"\frac{a}{b}"
+    assert formula["observation"]["kind"] == "formula"
+    assert formula["observation"]["transcription"] == r"\frac{a}{b}"
+    assert formula["status"] == "model_interpretation_unverified"
+
+
+def test_diagram_and_chart_region_candidates_reach_learning_observations():
+    document = SimpleNamespace(
+        ocr_structured=json.dumps({
+            "visual_regions": [{
+                "page": 2,
+                "region_id": "p2-chart-1",
+                "detected_kind": "chart",
+                "task_kind": None,
+                "ocr_text": "X axis: time",
+                "candidate_description": "A line chart with time on the x-axis.",
+                "candidate_visible_text": ["time", "value"],
+                "candidate_relationships": ["value changes over time"],
+                "visual_model": "Qwen2.5-VL (local)",
+                "status": "model_interpretation_unverified",
+            }]
+        })
+    )
+
+    observations = asyncio_run(local_ocr.get_local_visual_observations(document))
+
+    assert len(observations) == 1
+    assert observations[0]["detected_kind"] == "chart"
+    assert observations[0]["observation"]["kind"] == "embedded_image_or_diagram"
+    assert observations[0]["observation"]["structural_description"].startswith("A line chart")
+    assert observations[0]["observation"]["labels"] == ["time", "value"]

@@ -17,13 +17,14 @@ from typing import Any
 from app.core.config import settings
 from app.services.storage import StorageError, get_storage
 
-_ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm", "local_vision"}
+_ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm", "local_vision", "document_parser"}
+CORE_MODEL_ARTIFACTS = ("document_parser", "local_vision", "local_llm", "indictrans2")
 _ARTIFACT_LOCKS: dict[str, threading.Lock] = {}
 _LOCK_GUARD = threading.Lock()
 
 
 class ModelArtifactError(RuntimeError):
-    """Raised when an optional local model artifact cannot be staged safely."""
+    """Raised when a required local model artifact cannot be staged safely."""
 
 
 def _artifact_lock(name: str) -> threading.Lock:
@@ -61,16 +62,16 @@ def _manifest_entry(name: str) -> dict[str, Any]:
     except ValueError as exc:
         raise ModelArtifactError("The configured model SHA-256 is not hexadecimal.") from exc
     max_bytes = entry.get("max_bytes", 4_000_000_000)
-    if not isinstance(max_bytes, int) or max_bytes < 1 or max_bytes > 8_000_000_000:
-        raise ModelArtifactError("Model artifact max_bytes must be between 1 and 8 GB.")
+    if not isinstance(max_bytes, int) or max_bytes < 1 or max_bytes > 32_000_000_000:
+        raise ModelArtifactError("Model artifact max_bytes must be between 1 byte and 32 GB.")
     max_unpacked_bytes = entry.get("max_unpacked_bytes", 8_000_000_000)
     if (
         not isinstance(max_unpacked_bytes, int)
         or max_unpacked_bytes < 1
-        or max_unpacked_bytes > 16_000_000_000
+        or max_unpacked_bytes > 48_000_000_000
     ):
         raise ModelArtifactError(
-            "Model artifact max_unpacked_bytes must be between 1 and 16 GB."
+            "Model artifact max_unpacked_bytes must be between 1 byte and 48 GB."
         )
     return {
         "key": key,
@@ -88,6 +89,109 @@ def is_model_artifact_configured(name: str) -> bool:
         return True
     except ModelArtifactError:
         return False
+
+
+
+def core_model_manifest_issues(config: Any | None = None) -> list[str]:
+    """Require checksummed private-B2 archives for every backbone model."""
+    config = config or settings
+    raw = (getattr(config, "local_model_artifacts_json", None) or "").strip()
+    if not raw:
+        return [
+            "LOCAL_MODEL_ARTIFACTS_JSON must configure document_parser, local_vision, "
+            "local_llm and indictrans2 as private B2 archives with SHA-256 checksums."
+        ]
+    try:
+        manifest = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return ["LOCAL_MODEL_ARTIFACTS_JSON must be valid JSON."]
+    if not isinstance(manifest, dict):
+        return ["LOCAL_MODEL_ARTIFACTS_JSON must be a JSON object."]
+    issues: list[str] = []
+    for name in CORE_MODEL_ARTIFACTS:
+        entry = manifest.get(name)
+        if not isinstance(entry, dict):
+            issues.append(f"Required core model artifact '{name}' is missing.")
+            continue
+        key = entry.get("key")
+        digest = entry.get("sha256")
+        if (
+            not isinstance(key, str)
+            or not key.startswith("private/")
+            or any(part in {"", ".", ".."} for part in key.split("/"))
+        ):
+            issues.append(f"Core model '{name}' must use a safe private/ B2 object key.")
+        if not isinstance(digest, str) or len(digest) != 64:
+            issues.append(f"Core model '{name}' must have a 64-character SHA-256 checksum.")
+            continue
+        try:
+            int(digest, 16)
+        except ValueError:
+            issues.append(f"Core model '{name}' has a non-hexadecimal SHA-256 checksum.")
+    return issues
+
+
+def validate_core_model_bundle(name: str, root: Path) -> None:
+    """Validate archive shape before a worker marks the model bundle ready."""
+    if name == "document_parser":
+        required = ("layout", "vl_rec")
+        if any(not (root / part).is_dir() or not any((root / part).iterdir()) for part in required):
+            raise ModelArtifactError(
+                "The document_parser archive must contain populated layout/ and vl_rec/ directories."
+            )
+    elif name == "indictrans2":
+        required = ("en-indic", "indic-en", "indic-indic")
+        if any(not (root / part).is_dir() or not any((root / part).iterdir()) for part in required):
+            raise ModelArtifactError(
+                "The indictrans2 archive must contain populated en-indic/, indic-en/ and indic-indic/ directories."
+            )
+    elif name == "local_llm":
+        if len(list(root.rglob("*.gguf"))) != 1:
+            raise ModelArtifactError("The local_llm archive must contain exactly one GGUF model.")
+    elif name == "local_vision":
+        has_config = (root / "config.json").is_file()
+        has_weights = (
+            any(root.glob("*.safetensors"))
+            or any(root.glob("*.safetensors.index.json"))
+            or any(root.glob("pytorch_model*.bin"))
+        )
+        if not has_config or not has_weights:
+            raise ModelArtifactError(
+                "The local_vision archive must contain a Hugging Face config.json and model weights at its root."
+            )
+
+
+def is_model_artifact_ready(name: str) -> bool:
+    """Return true only for a staged artifact matching the current manifest checksum."""
+    try:
+        entry = _manifest_entry(name)
+        cache_root = Path(settings.local_model_cache_dir).expanduser().resolve()
+        root = (cache_root / name).resolve()
+        if cache_root not in root.parents:
+            return False
+        marker = root / ".artifact-sha256"
+        if not marker.is_file() or marker.read_text(encoding="utf-8").strip() != entry["sha256"]:
+            return False
+        validate_core_model_bundle(name, root)
+        return True
+    except (ModelArtifactError, OSError, ValueError):
+        return False
+
+
+async def prepare_core_model_artifacts() -> dict[str, Path]:
+    """Stage and validate every model required by BharatVoice's core workflow."""
+    issues = core_model_manifest_issues()
+    if issues:
+        raise ModelArtifactError(
+            "Core document-intelligence models are not configured: " + " ".join(issues)
+        )
+    staged: dict[str, Path] = {}
+    for name in CORE_MODEL_ARTIFACTS:
+        root = await prepare_model_artifact(name)
+        validate_core_model_bundle(name, root)
+        staged[name] = root
+    return staged
+
 
 
 def _safe_extract(

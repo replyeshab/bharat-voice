@@ -13,7 +13,7 @@ async def test_worker_ignores_legacy_provider_and_uses_local_ocr(monkeypatch, le
     document = SimpleNamespace(
         id=uuid4(), user_id=uuid4(), storage_key="private/source.pdf",
         original_filename="source.pdf", content_type="application/pdf",
-        source_language="bn", ocr_mode="document", ocr_provider=legacy_provider,
+        source_language="auto", ocr_mode="document", ocr_provider=legacy_provider,
         status=ProcessingStatus.queued, error_message=None, ocr_text=None,
         ocr_structured=None, detected_language=None, language_confidence=None,
     )
@@ -46,7 +46,7 @@ async def test_worker_ignores_legacy_provider_and_uses_local_ocr(monkeypatch, le
         async def extract_document_async(self, *args):
             return {
                 "text": "--- Page 1 ---\nবাংলা ভাষার শিক্ষামূলক পাঠ্য উপাদান এখানে লেখা রয়েছে",
-                "structure": {"provider": "Tesseract OCR (local)", "remote_processing": False},
+                "structure": {"provider": "PaddleOCR-VL 1.8 (local, offline)", "remote_processing": False},
             }
 
     monkeypatch.setattr(worker, "SessionLocal", FakeDatabase)
@@ -61,7 +61,8 @@ async def test_worker_ignores_legacy_provider_and_uses_local_ocr(monkeypatch, le
     assert job.attempts == 1
     assert document.ocr_text.startswith("--- Page 1 ---")
     assert document.ocr_provider == "local_ocr"
-    assert document.detected_language == "bn"
+    assert document.detected_language is None
+    assert document.source_language == "auto"
     assert document.language_confidence is None
     assert '"remote_processing": false' in document.ocr_structured.lower()
 

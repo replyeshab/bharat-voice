@@ -21,7 +21,7 @@ def test_visual_crop_rejects_invalid_or_tiny_regions():
 
 
 @pytest.mark.asyncio
-async def test_visual_model_is_not_downloaded_without_a_private_b2_manifest(monkeypatch):
+async def test_worker_requires_private_b2_visual_model_manifest(monkeypatch):
     from app.services import model_artifacts
 
     monkeypatch.setattr(
@@ -35,17 +35,19 @@ async def test_visual_model_is_not_downloaded_without_a_private_b2_manifest(monk
         raise AssertionError("No model download should occur without a manifest entry.")
 
     monkeypatch.setattr(model_artifacts, "prepare_model_artifact", unexpected_download)
-    assert await local_visual_understanding.prepare_local_vision_model_path() is None
+    with pytest.raises(local_visual_understanding.LocalVisionError, match="required local Qwen vision model is unavailable"):
+        await local_visual_understanding.prepare_local_vision_model_path()
 
 
 @pytest.mark.asyncio
-async def test_visual_model_can_be_disabled_without_importing_optional_dependencies(monkeypatch):
+async def test_core_visual_model_cannot_be_disabled(monkeypatch):
     monkeypatch.setattr(
         local_visual_understanding,
         "settings",
         SimpleNamespace(local_vision_enabled=False, local_vision_model_path=None),
     )
-    assert await local_visual_understanding.prepare_local_vision_model_path() is None
+    with pytest.raises(local_visual_understanding.LocalVisionError, match="must remain true"):
+        await local_visual_understanding.prepare_local_vision_model_path()
 
 
 def test_vision_adapter_returns_no_candidates_when_no_model_is_configured():

@@ -155,14 +155,14 @@ async def test_language_registry_exposes_local_ocr_and_separate_tts_coverage(mon
 
     for code in ("en", "hi", "bn", "mni", "brx", "sat"):
         ocr = entries[code]["capabilities"]["ocr"]
-        assert "local_tesseract" in ocr["providers"]
+        assert "paddleocr_vl_1_8" in ocr["providers"]
         assert "bodhan_indic_ocr" not in ocr["providers"]
 
-    assert entries["en"]["capabilities"]["ocr"]["status"] == "available"
-    assert entries["mni"]["capabilities"]["ocr"]["status"] == "research_required"
+    assert entries["en"]["capabilities"]["ocr"]["status"] == "model_required"
+    assert entries["mni"]["capabilities"]["ocr"]["status"] == "model_required"
     for code in ("gon", "grt", "trp"):
-        assert entries[code]["capabilities"]["ocr"]["providers"]["local_tesseract"]["supported"]
-        assert entries[code]["capabilities"]["ocr"]["quality"] == "experimental"
+        assert not entries[code]["capabilities"]["ocr"]["providers"]["paddleocr_vl_1_8"]["supported"]
+        assert entries[code]["capabilities"]["ocr"]["quality"] == "research"
         assert entries[code]["capabilities"]["speech_recognition"]["providers"]["sravaani"]["supported"]
         assert entries[code]["capabilities"]["speech_recognition"]["status"] == "available"
 

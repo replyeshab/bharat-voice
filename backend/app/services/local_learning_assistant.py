@@ -254,3 +254,9 @@ async def verify_grounded_answer(
             used_ids.update(supporting)
     all_supported = verified_indices == set(range(len(sentences)))
     return " ".join(verified), used_ids, all_supported
+
+
+
+async def prepare_local_learning_bundle() -> Path:
+    """Resolve the required local GGUF tutor model before the worker advertises readiness."""
+    return await _resolve_model_path()

@@ -57,6 +57,7 @@ from app.services.free_learning_summarizer import (
     summarize_educational_content,
 )
 from app.services.local_ocr import get_local_visual_observations as get_document_visual_observations
+from app.services.local_language_detection import detect_document_language
 from app.services.multimodal_evidence import visual_observations_to_evidence
 from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
@@ -414,33 +415,23 @@ async def translation_history(
 async def detect_language(payload: TextDetectionRequest, user: User = Depends(get_current_user)):
     if len(payload.text) > 12000:
         raise HTTPException(413, "Text exceeds the 12,000 character limit")
-    if not settings.sarvam_ready:
-        return {
-            "detected": False,
-            "language": None,
-            "confidence": None,
-            "needs_review": True,
-            "note": "Automatic language detection is temporarily unavailable.",
-        }
-    try:
-        prediction = await SarvamClient().detect_language(payload.text)
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
-    if prediction is None:
-        return {
-            "detected": False,
-            "language": None,
-            "confidence": None,
-            "needs_review": True,
-            "note": "Text language detection is not available for this language/script",
-        }
-    code, confidence = prediction
+    prediction = await asyncio.to_thread(detect_document_language, payload.text)
+    language = prediction.get("language")
     return {
-        "detected": True,
-        "language": code,
-        "confidence": confidence,
-        "needs_review": True,
-        "note": "Sarvam text-LID does not return a confidence score; confirm the result.",
+        "detected": bool(language),
+        "language": language,
+        "confidence": prediction.get("confidence"),
+        "script_family": prediction.get("script_family"),
+        "script_purity": prediction.get("script_purity"),
+        "needs_review": bool(prediction.get("needs_review", True)),
+        "provider": "Lingua + local Unicode script identification",
+        "paid_api_used": False,
+        "note": (
+            "The exact language could not be identified confidently. Shared scripts such as "
+            "Bengali-Assamese, Devanagari and Arabic-derived writing need user confirmation."
+            if not language else
+            "Local language identification is a candidate. Confirm the source language before translation."
+        ),
     }
 
 
@@ -493,22 +484,31 @@ async def education_summary(
         visual_analysis_warning = "Supplementary visual inspection could not be completed."
     await db.commit()
 
-    layout_status: dict = {}
     def normalize_latex(value: str) -> str:
         value = re.sub(r"\\(?:left|right)\b", "", value)
         return re.sub(r"\s+", "", value)
 
     formula_candidates = []
     for item in visual_regions:
-        if item.get("detected_kind") not in {"formula", "mixed_page"}:
+        if item.get("detected_kind") not in {"formula", "mixed_page", "mathematical_formula", "equation", "expression"}:
             continue
         observation = item.get("observation")
         observation = observation if isinstance(observation, dict) else {}
         pix2text_candidate = item.get("pix2text_latex_candidate")
-        vision_candidate = observation.get("latex_candidate")
+        vision_candidate = (
+            item.get("qwen_latex_candidate")
+            or observation.get("latex_candidate")
+        )
         if not vision_candidate and str(observation.get("kind") or "").lower() == "formula":
             vision_candidate = observation.get("transcription")
-        if not pix2text_candidate and not vision_candidate:
+        paddle_formula_text = (
+            item.get("paddle_formula_text")
+            or item.get("ocr_text")
+            or ""
+        )
+        # Keep detected formulas visible even when the second-pass candidate is
+        # unavailable. The primary Paddle OCR text remains the source transcription.
+        if not pix2text_candidate and not vision_candidate and not paddle_formula_text:
             continue
         agreement = None
         if isinstance(pix2text_candidate, str) and isinstance(vision_candidate, str):
@@ -517,6 +517,7 @@ async def education_summary(
             "page": item.get("page"),
             "region_id": item.get("region_id"),
             "ocr_text": item.get("ocr_text") or "",
+            "paddle_ocr_formula_text": paddle_formula_text,
             "pix2text_latex_candidate": pix2text_candidate,
             "vision_latex_candidate": vision_candidate,
             "independent_candidates_agree": agreement,
@@ -661,25 +662,26 @@ async def education_summary(
                         normalized_language,
                     )
         except LocalLearningModelError as exc:
-            logger.warning(
-                "local_concept_explanation_unavailable",
+            logger.error(
+                "required_local_concept_explanation_failed",
                 error_type=type(exc).__name__,
             )
-            conceptual_review_warning = (
-                "The local conceptual-explanation model is not provisioned. "
-                "Only the evidence-preserving extractive revision notes were generated."
-            )
+            raise HTTPException(
+                503,
+                "The required local learning model could not generate a conceptual explanation. "
+                "The document remains available; retry after the worker model is healthy.",
+            ) from exc
         except LocalTranslationError as exc:
-            logger.warning(
-                "local_concept_translation_unavailable",
+            logger.error(
+                "required_local_concept_translation_failed",
                 source_language=source_language,
                 target_language=normalized_language,
             )
-            conceptual_review_warning = (
-                "The conceptual explanation was generated in the source language, "
-                "but the local translation model is unavailable for the selected language pair."
-            )
-            conceptual_explanation = conceptual_explanation_source
+            raise HTTPException(
+                503,
+                "The required local IndicTrans2 model could not translate the conceptual explanation. "
+                "No paid translation fallback was used.",
+            ) from exc
 
     concept_map = generate_concept_map(summary)
     concept_map_warning = (
@@ -701,7 +703,7 @@ async def education_summary(
         "requested_response_language": normalized_language,
         "translation_applied": translation_applied,
         "translation_provider": "IndicTrans2 (local)" if translation_applied else None,
-        "summary_mode": "offline_extractive_then_local_translation",
+        "summary_mode": "offline_source_grounded_notes_plus_local_conceptual_explanation_and_translation",
         "document_id": str(document.id),
         "document_name": document.original_filename,
         "source_language": source_language,
@@ -709,10 +711,19 @@ async def education_summary(
         "visual_regions_analyzed": len([item for item in visual_regions if item.get("status") == "model_interpretation_unverified"]),
         "visual_regions_needing_review": len([item for item in visual_regions if item.get("needs_human_review")]),
         "visual_regions_failed": len(visual_failures),
-        "visual_layout_pages_analyzed": int(layout_status.get("local_layout_pages_analyzed") or 0),
-        "visual_regions_sent_to_vision": 0,
+        "visual_layout_pages_analyzed": sum(
+            1 for page in (document_structure.get("pages", []) if isinstance(document_structure, dict) else [])
+            if isinstance(page, dict) and page.get("extraction_method") == "paddleocr_vl_1_8_local"
+        ),
+        "visual_regions_sent_to_vision": len([
+            item for item in visual_regions
+            if "Qwen2.5-VL" in str(item.get("detection_source") or "")
+        ]),
         "local_ocr_review_regions": len(visual_regions),
-        "local_layout_enabled": False,
+        "local_layout_enabled": any(
+            isinstance(page, dict) and page.get("extraction_method") == "paddleocr_vl_1_8_local"
+            for page in (document_structure.get("pages", []) if isinstance(document_structure, dict) else [])
+        ),
         "formula_candidates": formula_candidates,
         "native_tables": native_tables,
         "visual_model_status": document_structure.get("visual_model_status", "not_checked"),
@@ -760,6 +771,9 @@ async def education_summary(
                 "figure", "table", "handwriting", "low_confidence_region",
                 "low_confidence_text", "embedded_image_or_diagram",
                 "vector_graphic_or_diagram", "formula", "mathematical_formula",
+                "equation", "expression", "image", "diagram", "chart", "graph",
+                "illustration", "flowchart", "plot", "schematic", "infographic",
+                "picture", "graphic",
             }
         ],
         "visual_analysis_warning": visual_analysis_warning,

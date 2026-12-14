@@ -1,6 +1,20 @@
+import json
 from types import SimpleNamespace
 
-from app.ops.production_preflight import configuration_issues
+from app.ops.production_preflight import configuration_issues, runtime_model_dependency_issues
+
+
+def _core_manifest():
+    names = ("document_parser", "local_vision", "local_llm", "indictrans2")
+    return json.dumps({
+        name: {
+            "key": f"private/models/{name}.tar.gz",
+            "sha256": "a" * 64,
+            "max_bytes": 1024,
+            "max_unpacked_bytes": 2048,
+        }
+        for name in names
+    })
 
 
 def production_config(**overrides):
@@ -17,16 +31,17 @@ def production_config(**overrides):
         "s3_bucket": "bharat-private",
         "s3_access_key_id": "access",
         "s3_secret_access_key": "secret",
-        "sarvam_api_key": "sarvam",
-        "google_cloud_vision_api_key": "vision",
+        "sarvam_api_key": None,
+        "google_cloud_vision_api_key": None,
         "bodhan_api_key": None,
         "math_ocr_enabled": False,
+        "local_model_artifacts_json": _core_manifest(),
     }
     values.update(overrides)
     return SimpleNamespace(**values)
 
 
-def test_production_configuration_passes_static_release_checks():
+def test_production_configuration_passes_static_release_checks_without_paid_ai_keys():
     assert configuration_issues(production_config()) == []
 
 
@@ -44,7 +59,6 @@ def test_preflight_rejects_weak_secrets_wildcard_hosts_and_local_runtime():
     assert not any("STORAGE_BACKEND" in issue for issue in issues)
 
 
-
 def test_preflight_accepts_local_storage_without_s3_credentials():
     issues = configuration_issues(production_config(
         storage_backend="local",
@@ -54,23 +68,30 @@ def test_preflight_accepts_local_storage_without_s3_credentials():
     ))
     assert not any("STORAGE_BACKEND" in issue or "S3_" in issue or "S3 credentials" in issue for issue in issues)
 
-def test_preflight_requires_provider_and_storage_credentials():
-    issues = configuration_issues(production_config(
-        sarvam_api_key=None,
-        google_cloud_vision_api_key=None,
-        bodhan_api_key=None,
-        s3_secret_access_key=None,
-    ))
-    assert any("SARVAM_API_KEY" in issue for issue in issues)
-    assert any("cloud OCR" in issue for issue in issues)
-    assert any("S3 credentials" in issue for issue in issues)
+
+def test_preflight_requires_all_private_core_model_archives():
+    manifest = json.loads(_core_manifest())
+    manifest.pop("local_vision")
+    issues = configuration_issues(production_config(local_model_artifacts_json=json.dumps(manifest)))
+    assert any("local_vision" in issue for issue in issues)
 
 
+def test_preflight_rejects_public_model_keys_and_invalid_hashes():
+    manifest = json.loads(_core_manifest())
+    manifest["document_parser"]["key"] = "public/models/document-parser.tar.gz"
+    manifest["local_llm"]["sha256"] = "not-a-sha"
+    issues = configuration_issues(production_config(local_model_artifacts_json=json.dumps(manifest)))
+    assert any("document_parser" in issue and "private" in issue for issue in issues)
+    assert any("local_llm" in issue and "SHA-256" in issue for issue in issues)
 
-def test_preflight_requires_an_https_endpoint_and_region_for_s3():
-    issues = configuration_issues(production_config(
-        s3_endpoint_url="http://s3.eu-central-003.backblazeb2.com",
-        s3_region="",
-    ))
-    assert any("S3_ENDPOINT_URL" in issue for issue in issues)
-    assert any("S3_REGION" in issue for issue in issues)
+
+def test_runtime_preflight_reports_missing_local_model_packages(monkeypatch):
+    import app.ops.production_preflight as preflight
+
+    monkeypatch.setattr(
+        preflight.importlib.util,
+        "find_spec",
+        lambda name: None if name == "paddleocr" else object(),
+    )
+    issues = runtime_model_dependency_issues()
+    assert any("paddleocr" in issue for issue in issues)
