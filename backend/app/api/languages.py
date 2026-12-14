@@ -213,18 +213,17 @@ async def list_languages():
             ),
         }
 
-        if code in FOCUS_LANGUAGES:
-            detection = {
-                "status": "research_required",
-                "provider": None,
-                "quality": "research",
-            }
-        else:
-            detection = _provider_capability(
-                code in DETECTION_LANGUAGES,
-                settings.sarvam_ready,
-                "Sarvam Text-LID",
-            )
+        detection = {
+            "status": "script_detection_available" if code in TESSERACT_LANGUAGES else "research_required",
+            "provider": "Unicode script detection (local, offline)" if code in TESSERACT_LANGUAGES else None,
+            "quality": "experimental",
+            "paid_api_used": False,
+            "note": (
+                "Automatic script detection is local. Shared scripts such as Devanagari, Bengali-Assamese and Arabic-derived writing require the user to confirm the exact language."
+                if code in TESSERACT_LANGUAGES else
+                "No local script detector is integrated for this language's writing system."
+            ),
+        }
 
         langs.append({
             **item,
