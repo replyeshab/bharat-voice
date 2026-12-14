@@ -5,7 +5,6 @@ unverified and is never allowed to overwrite the primary OCR transcription.
 """
 from __future__ import annotations
 
-import asyncio
 import re
 import threading
 from pathlib import Path
@@ -17,7 +16,7 @@ from app.core.config import settings
 
 _FORMULA_HINT = re.compile(
     r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉]|"
-    r"\\\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
+    r"\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
     r"[A-Za-z0-9]\s*[\^_]\s*[A-Za-z0-9]|"
     r"\b(?:sin|cos|tan|log|ln)\s*\()",
     re.IGNORECASE,
