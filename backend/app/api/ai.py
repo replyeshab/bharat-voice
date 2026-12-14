@@ -175,6 +175,7 @@ class EducationSummaryRequest(BaseModel):
     document_id: UUID
     summary_style: Literal["quick", "detailed", "exam"] = "quick"
     response_language: str = Field(default="en", min_length=2, max_length=12)
+    source_language: str | None = Field(default=None, min_length=2, max_length=12)
 
 
 
@@ -536,12 +537,20 @@ async def education_summary(
         raise HTTPException(422, str(exc)) from exc
 
     source_language = (
-        document.detected_language or document.source_language or ""
+        payload.source_language
+        or document.detected_language
+        or document.source_language
+        or ""
     ).lower().replace("_", "-").split("-", 1)[0]
     if source_language in {"", "auto", "unknown"}:
         raise HTTPException(
             422,
-            "The source language is ambiguous. Confirm the document's language before generating a translated conceptual explanation.",
+            "The source language is ambiguous. Choose the document language before generating its summary.",
+        )
+    if source_language not in LOCAL_TRANSLATION_LANGUAGES:
+        raise HTTPException(
+            422,
+            "This source language is not supported by the configured offline translation model.",
         )
     translated_summary = summary
     translation_applied = False
