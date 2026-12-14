@@ -17,7 +17,7 @@ from typing import Any
 from app.core.config import settings
 from app.services.storage import StorageError, get_storage
 
-_ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm"}
+_ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm", "local_vision"}
 _ARTIFACT_LOCKS: dict[str, threading.Lock] = {}
 _LOCK_GUARD = threading.Lock()
 
