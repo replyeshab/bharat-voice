@@ -108,6 +108,7 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 "ocr_job_failed",
                 provider=document.ocr_provider,
                 error_type=type(exc).__name__,
+                storage_error=str(exc) if isinstance(exc, StorageError) else None,
             )
             retryable = isinstance(exc, (StorageError, OSError, TimeoutError))
             if retryable and job.attempts < 2:
