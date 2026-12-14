@@ -7,6 +7,7 @@ No hosted inference provider or online model download is used at runtime.
 from __future__ import annotations
 
 import asyncio
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -31,6 +32,31 @@ PRINTED_OCR_LANGUAGES = {
 MAX_PAGES = 30
 RENDER_DPI = 240
 MAX_VISUAL_REGIONS_PER_PAGE = 12
+
+_FORMULA_TEXT_HINT = re.compile(
+    r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉]|"
+    r"\\\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
+    r"[A-Za-z0-9]\\s*[\\^_]\\s*[A-Za-z0-9]|"
+    r"\\b(?:dy/dx|d[xy]\\s*/\\s*d[xy]|sin|cos|tan|log|ln)\\s*\\()",
+    re.IGNORECASE,
+)
+_FORMULA_LABEL_TERMS = ("formula", "equation", "expression", "math")
+_VISUAL_LABEL_TERMS = (
+    "image", "figure", "diagram", "chart", "graph", "illustration",
+    "flowchart", "plot", "schematic", "infographic", "picture", "graphic",
+)
+
+
+def _is_formula_region(label: str, text: str = "") -> bool:
+    normalized = re.sub(r"[^a-z0-9]+", "_", (label or "").lower())
+    return any(term in normalized for term in _FORMULA_LABEL_TERMS) or bool(
+        _FORMULA_TEXT_HINT.search(text or "")
+    )
+
+
+def _is_visual_region(label: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9]+", "_", (label or "").lower())
+    return any(term in normalized for term in _VISUAL_LABEL_TERMS)
 
 _PIPELINE: Any | None = None
 _PIPELINE_ROOT: str | None = None
@@ -87,6 +113,8 @@ def _load_pipeline(root: Path):
                 vl_rec_model_dir=str(root / "vl_rec"),
                 use_layout_detection=True,
                 use_chart_recognition=True,
+                use_ocr_for_image_block=True,
+                format_block_content=True,
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
                 device=(settings.document_parser_device or "cpu"),
@@ -254,7 +282,14 @@ def _extract_sync(
                 image_path = Path(handle.name)
             try:
                 image.save(image_path, format="PNG")
-                predictions = list(pipeline.predict(str(image_path), use_layout_deform=True))
+                predictions = list(
+                    pipeline.predict(
+                        str(image_path),
+                        use_layout_deform=True,
+                        use_ocr_for_image_block=True,
+                        format_block_content=True,
+                    )
+                )
             except Exception as exc:
                 raise LocalDocumentParserError(
                     f"PaddleOCR-VL failed on page {page_number}; the document was not marked complete."
@@ -294,27 +329,31 @@ def _extract_sync(
                 )
 
             visual_regions: list[dict[str, Any]] = []
+            formula_regions: list[dict[str, Any]] = []
             for block in blocks:
                 label = str(block.get("layout_tag") or "").lower()
-                if any(term in label for term in ("image", "figure", "diagram", "chart", "graph", "illustration")):
+                region_base = {
+                    **block,
+                    "region_id": block["block_id"],
+                    "page": page_number,
+                    "status": "needs_visual_review",
+                    "needs_human_review": True,
+                }
+                if _is_visual_region(label):
                     visual_regions.append({
-                        **block,
-                        "region_id": block["block_id"],
-                        "page": page_number,
-                        "status": "needs_visual_review",
-                        "needs_human_review": True,
+                        **region_base,
+                        "detected_kind": label or "figure",
                     })
-                if any(term in label for term in ("formula", "equation", "expression")) and block.get("text"):
-                    formula_candidates.append({
-                        "page": page_number,
-                        "region_id": block["block_id"],
+                if _is_formula_region(label, str(block.get("text") or "")):
+                    formula_regions.append({
+                        **region_base,
                         "detected_kind": "mathematical_formula",
-                        "ocr_text": block["text"],
-                        "candidate_latex": block["text"],
-                        "status": "model_interpretation_unverified",
-                        "needs_human_review": True,
-                        "recognizer": "PaddleOCR-VL-1.8 (local)",
-                        "bbox_norm": block["bbox_norm"],
+                        "task_kind": "math_formula_ocr",
+                        # Paddle's recognizer output is preserved as source OCR.
+                        # Qwen will produce a separate LaTeX candidate below.
+                        "ocr_text": block.get("text") or "",
+                        "paddle_formula_text": block.get("text") or "",
+                        "candidate_latex": None,
                     })
                 try:
                     confidence = float(block.get("confidence"))
@@ -342,6 +381,7 @@ def _extract_sync(
             # overwrites the primary document transcription.
             vision_tasks = [
                 *visual_regions,
+                *formula_regions,
                 *low_confidence_regions,
             ]
             visual_candidates: list[dict[str, Any]] = []
@@ -383,12 +423,32 @@ def _extract_sync(
                 }
                 for region in low_confidence_regions
             ]
+            formula_regions = [
+                {
+                    **region,
+                    **candidate_map.get(region.get("region_id"), {}),
+                    "candidate_latex": (
+                        candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
+                    ),
+                    "qwen_latex_candidate": (
+                        candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
+                    ),
+                    "status": (
+                        "model_interpretation_unverified"
+                        if candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
+                        else "needs_human_review"
+                    ),
+                }
+                for region in formula_regions
+            ]
+            formula_candidates.extend(formula_regions)
             if any(item.get("vision_error") for item in visual_candidates):
                 raise LocalDocumentParserError(
                     f"Required local Qwen visual/handwriting inference failed on page {page_number}."
                 )
 
             all_visual_regions.extend(visual_regions)
+            all_visual_regions.extend(formula_regions)
             all_visual_regions.extend(low_confidence_regions)
             # Do not merge visual-model prose into verbatim OCR text. The candidate
             # descriptions stay in structure.visual_regions and are retrieved only
@@ -444,12 +504,12 @@ def _extract_sync(
                 "review_regions": low_confidence_regions[:240],
                 "formula_candidates": formula_candidates[:240],
                 "formula_ocr_enabled": True,
-                "formula_ocr_provider": "PaddleOCR-VL 1.8 (local)",
+                "formula_ocr_provider": "PaddleOCR-VL 1.8 + Qwen2.5-VL (local candidates)",
                 "visual_regions": all_visual_regions[:240],
                 "native_tables": [table for page in pages for table in page["tables"]],
                 "visual_model_enabled": True,
                 "visual_model_status": "local_vision_required",
-                "math_model_status": "integrated_document_parser",
+                "math_model_status": "paddleocr_vl_plus_qwen_formula_candidates",
                 "handwriting_model_status": "integrated_multilingual_document_parser",
                 "visual_candidates_generated": sum(
                     bool(item.get("candidate_description")) for item in all_visual_regions
