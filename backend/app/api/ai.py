@@ -503,7 +503,8 @@ async def education_summary(
         )
 
     try:
-        summary = await summarize_educational_content(
+        summary = await asyncio.to_thread(
+            summarize_educational_content,
             source_text,
             style=payload.summary_style,
             response_language=normalized_language,
