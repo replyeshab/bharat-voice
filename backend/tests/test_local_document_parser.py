@@ -76,7 +76,7 @@ def test_math_and_visual_regions_are_classified_from_layout_and_ocr_text():
     from app.services.local_document_parser import _is_formula_region, _is_visual_region
 
     assert _is_formula_region("formula", "")
-    assert _is_formula_region("text", r"\\frac{a}{b} = x^2")
+    assert _is_formula_region("text", r"\frac{a}{b} = x^2")
     assert _is_formula_region("text", "dy/dx = 2x")
     assert not _is_formula_region("text", "This is an ordinary paragraph.")
     assert _is_visual_region("chart")
@@ -139,8 +139,8 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
             if region.get("task_kind") == "math_formula_ocr":
                 output.append({
                     "region_id": region["region_id"],
-                    "candidate_latex": r"\\frac{a}{b} = x^2",
-                    "candidate_transcription": r"\\frac{a}{b} = x^2",
+                    "candidate_latex": r"\frac{a}{b} = x^2",
+                    "candidate_transcription": r"\frac{a}{b} = x^2",
                     "visual_model": "Qwen2.5-VL (local)",
                     "status": "model_interpretation_unverified",
                 })
@@ -175,7 +175,7 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
     assert any(item.get("task_kind") == "math_formula_ocr" for item in calls)
     assert any(item.get("detected_kind") == "chart" for item in calls)
     assert formula["ocr_text"] == "x^2 + 2x = 0"
-    assert formula["qwen_latex_candidate"] == r"\\frac{a}{b} = x^2"
+    assert formula["qwen_latex_candidate"] == r"\frac{a}{b} = x^2"
     assert formula["status"] == "model_interpretation_unverified"
     assert diagram["candidate_description"].startswith("A chart")
     assert "The result follows" in parsed["text"]
