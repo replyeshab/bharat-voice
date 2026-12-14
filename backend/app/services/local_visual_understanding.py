@@ -263,7 +263,7 @@ def _describe_sync(
             with torch.inference_mode():
                 generated = model.generate(
                     **encoded,
-                    max_new_tokens=320,
+                    max_new_tokens=768 if task_kind == "math_formula_ocr" else 320,
                     do_sample=False,
                 )
             trimmed = [
@@ -299,6 +299,10 @@ def _describe_sync(
             for fence in ("latex", "tex", ""):
                 latex = latex.removeprefix(triple_backtick + fence).strip()
             latex = latex.removesuffix(triple_backtick).strip()
+            if latex.startswith("$") and latex.endswith("$"):
+                latex = latex[2:-2].strip()
+            elif latex.startswith("$") and latex.endswith("$"):
+                latex = latex[1:-1].strip()
             description = ""
             transcription = latex[:4000]
             candidate_latex = latex[:4000]
