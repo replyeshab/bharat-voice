@@ -970,7 +970,7 @@ async def learning_chat(
 
     evidence_parts: list[str] = []
     for item in evidence:
-        document_label = re.sub(r"[\\r\\n\\[\\]]", " ", item.document_name or "learning material").strip()[:255]
+        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "learning material").strip()[:255]
         page_label = f" [Page {item.page_number}]" if item.page_number else ""
         evidence_kind = (
             "Unverified visual model interpretation — check the original page"
@@ -978,16 +978,16 @@ async def learning_chat(
             else "Learning material"
         )
         evidence_parts.append(
-            f"[S{item.reference_id}] [{evidence_kind}: {document_label}]{page_label}\\n{item.text}"
+            f"[S{item.reference_id}] [{evidence_kind}: {document_label}]{page_label}\n{item.text}"
         )
     valid_citation_ids = {f"S{item.reference_id}" for item in evidence}
     for index, result in enumerate(web_results, 1):
         evidence_parts.append(
             f"[W{index}] [External web result: {result['title']}] "
-            f"({result['url']})\\n{result['snippet']}"
+            f"({result['url']})\n{result['snippet']}"
         )
         valid_citation_ids.add(f"W{index}")
-    evidence_block = "\\n\\n".join(evidence_parts)
+    evidence_block = "\n\n".join(evidence_parts)
     history = [
         {"role": turn.role, "content": turn.content}
         for turn in payload.history[-6:]
