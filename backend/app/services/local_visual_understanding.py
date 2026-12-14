@@ -205,6 +205,19 @@ def _describe_sync(
     return results
 
 
+def describe_visual_regions_sync(
+    image: Image.Image,
+    regions: list[dict[str, Any]],
+    model_path: Path | None,
+    *,
+    max_candidates: int = 8,
+) -> list[dict[str, Any]]:
+    """Synchronous adapter for use inside the worker's document processing thread."""
+    if model_path is None or not regions:
+        return []
+    return _describe_sync(image, regions, model_path, max_candidates)
+
+
 async def describe_visual_regions(
     image: Image.Image,
     regions: list[dict[str, Any]],
