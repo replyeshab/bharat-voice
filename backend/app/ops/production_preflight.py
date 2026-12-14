@@ -47,12 +47,17 @@ def configuration_issues(config: Any) -> list[str]:
     redis_url = str(getattr(config, "redis_url", "") or "")
     if not redis_url.startswith(("redis://", "rediss://")) or "localhost" in redis_url or "127.0.0.1" in redis_url:
         issues.append("REDIS_URL must point to a reachable non-local Redis service.")
-    if getattr(config, "storage_backend", None) != "s3":
-        issues.append("STORAGE_BACKEND must be s3; ephemeral local storage is not production-safe.")
-    if not getattr(config, "s3_bucket", None):
-        issues.append("S3_BUCKET is required.")
-    if not getattr(config, "s3_access_key_id", None) or not getattr(config, "s3_secret_access_key", None):
-        issues.append("S3 credentials are required.")
+    storage_backend = getattr(config, "storage_backend", None)
+    if storage_backend == "postgres":
+        if int(getattr(config, "postgres_storage_max_file_bytes", 0) or 0) < 1:
+            issues.append("POSTGRES_STORAGE_MAX_FILE_BYTES must be positive.")
+    elif storage_backend == "s3":
+        if not getattr(config, "s3_bucket", None):
+            issues.append("S3_BUCKET is required.")
+        if not getattr(config, "s3_access_key_id", None) or not getattr(config, "s3_secret_access_key", None):
+            issues.append("S3 credentials are required.")
+    else:
+        issues.append("STORAGE_BACKEND must be postgres or s3; local storage is ephemeral in production.")
     if not getattr(config, "sarvam_api_key", None):
         issues.append("SARVAM_API_KEY is required for the configured learning and live speech features.")
     if not (
@@ -161,7 +166,7 @@ async def _main() -> int:
     parser.add_argument(
         "--probe-storage",
         action="store_true",
-        help="Perform a temporary S3 put/get/delete check; this writes and removes one test object.",
+        help="Perform a temporary private-storage put/get/delete check; this writes and removes one test object.",
     )
     args = parser.parse_args()
     report = await run_preflight(probe_storage=args.probe_storage)
