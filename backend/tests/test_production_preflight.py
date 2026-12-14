@@ -12,6 +12,8 @@ def production_config(**overrides):
         "database_url": "postgresql+asyncpg://user:pass@db.example.com:5432/bharat",
         "redis_url": "rediss://redis.example.com:6379/0",
         "storage_backend": "s3",
+        "s3_endpoint_url": "https://s3.eu-central-003.backblazeb2.com",
+        "s3_region": "eu-central-003",
         "s3_bucket": "bharat-private",
         "s3_access_key_id": "access",
         "s3_secret_access_key": "secret",
@@ -62,3 +64,13 @@ def test_preflight_requires_provider_and_storage_credentials():
     assert any("SARVAM_API_KEY" in issue for issue in issues)
     assert any("cloud OCR" in issue for issue in issues)
     assert any("S3 credentials" in issue for issue in issues)
+
+
+
+def test_preflight_requires_an_https_endpoint_and_region_for_s3():
+    issues = configuration_issues(production_config(
+        s3_endpoint_url="http://s3.eu-central-003.backblazeb2.com",
+        s3_region="",
+    ))
+    assert any("S3_ENDPOINT_URL" in issue for issue in issues)
+    assert any("S3_REGION" in issue for issue in issues)
