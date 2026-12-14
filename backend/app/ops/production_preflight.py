@@ -55,6 +55,18 @@ def configuration_issues(config: Any) -> list[str]:
             issues.append("S3_BUCKET is required when STORAGE_BACKEND=s3.")
         if not getattr(config, "s3_access_key_id", None) or not getattr(config, "s3_secret_access_key", None):
             issues.append("S3 credentials are required when STORAGE_BACKEND=s3.")
+        endpoint = urlsplit(str(getattr(config, "s3_endpoint_url", "") or "").strip())
+        if (
+            endpoint.scheme != "https"
+            or not endpoint.hostname
+            or endpoint.username is not None
+            or endpoint.password is not None
+            or endpoint.query
+            or endpoint.fragment
+        ):
+            issues.append("S3_ENDPOINT_URL must be an absolute HTTPS endpoint when STORAGE_BACKEND=s3.")
+        if not str(getattr(config, "s3_region", "") or "").strip():
+            issues.append("S3_REGION is required when STORAGE_BACKEND=s3.")
     if not getattr(config, "sarvam_api_key", None):
         issues.append("SARVAM_API_KEY is required for the configured learning and live speech features.")
     if not (
