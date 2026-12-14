@@ -29,6 +29,7 @@ dependencies = [
   "pytesseract>=0.3.13,<1.0",
   "PyMuPDF>=1.24,<2.0",
   "httpx>=0.27,<1.0",
+  "ddgs>=9.16,<10.0",
   "websockets>=14,<16",
   "google-auth[requests]>=2.30,<3.0",
   "gradio_client>=1.10,<2.0",
@@ -41,6 +42,7 @@ dev = ["pytest>=8.3,<9.0", "pytest-asyncio>=0.24,<2.0", "ruff>=0.6,<1.0", "mypy>
 math-ocr = ["pix2text>=1.1.7,<2.0"]
 handwriting-ocr = ["transformers>=4.44,<5.0", "torch>=2.4,<3.0", "sentencepiece>=0.2,<1.0"]
 local-translation = ["transformers>=4.44,<5.0", "torch>=2.4,<3.0", "sentencepiece>=0.2,<1.0", "IndicTransToolkit"]
+local-learning = ["llama-cpp-python>=0.3,<1.0"]
 retrieval = ["sentence-transformers>=3.0,<6.0"]
 
 [tool.pytest.ini_options]
