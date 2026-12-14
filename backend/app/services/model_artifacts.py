@@ -80,6 +80,16 @@ def _manifest_entry(name: str) -> dict[str, Any]:
     }
 
 
+
+def is_model_artifact_configured(name: str) -> bool:
+    """Return whether a named optional model has a valid private-B2 manifest entry."""
+    try:
+        _manifest_entry(name)
+        return True
+    except ModelArtifactError:
+        return False
+
+
 def _safe_extract(
     archive_path: Path,
     destination: Path,
@@ -107,8 +117,9 @@ def _safe_extract(
                 raise ModelArtifactError("The model archive contains an unsafe path.")
             if not (member.isdir() or member.isfile()):
                 raise ModelArtifactError("The model archive contains a link or special file.")
-            # Do not preserve setuid/setgid, group/world write, or executable mode bits.
-            member.mode = (member.mode & 0o755) & ~0o6000
+            # Ignore untrusted archive mode bits. Model files remain readable by
+            # the worker, while directories are traversable and non-writable by others.
+            member.mode = 0o755 if member.isdir() else 0o644
             target = (root / Path(*parts)).resolve()
             if target != root and root not in target.parents:
                 raise ModelArtifactError("The model archive contains a path traversal entry.")
