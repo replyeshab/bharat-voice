@@ -1016,6 +1016,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
                   <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
                 </div>
+                {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} optional local handwriting candidate(s) are unverified. No cloud vision model was called.</div>}
                 {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
@@ -1029,7 +1030,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </div>
                 </section>}
                 {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
-                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
+                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">Automatic concept maps are disabled in free offline mode to avoid inventing unsupported relationships.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">OCR regions needing review</h3><span className="text-xs text-slate-500">Original OCR preserved · local candidates unverified</span></div>
                   <div className="mt-3 space-y-3">
