@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, FileScan, FileText, ImagePlus, LoaderCircle, ShieldCheck, UploadCloud, X } from "lucide-react";
 import { PageTitle } from "@/components/ui";
-import { api, type DocumentRecord } from "@/lib/api";
+import { api, type DocumentRecord, type LanguageRecord } from "@/lib/api";
 import { languageOptions } from "@/lib/languages";
 import { ImageCropper } from "@/components/image-cropper";
 
@@ -26,11 +26,29 @@ export default function ScanPage() {
   const videoRef=useRef<HTMLVideoElement>(null);
   const streamRef=useRef<MediaStream|null>(null);
   const [cameraError,setCameraError]=useState("");
+  const [ocrLanguages,setOcrLanguages]=useState<string[]>([]);
+  const [capabilityLoading,setCapabilityLoading]=useState(true);
+  const [capabilityError,setCapabilityError]=useState("");
   const [uploadKey,setUploadKey]=useState("");
   const [batchFiles,setBatchFiles]=useState<File[]>([]);
   const [batchKeys,setBatchKeys]=useState<string[]>([]);
   const [batchBusy,setBatchBusy]=useState(false);
   const [batchProgress,setBatchProgress]=useState("");
+  useEffect(()=>{
+    let active=true;
+    api<{languages:LanguageRecord[]}>("/languages")
+      .then(result=>{
+        if(!active)return;
+        setOcrLanguages(result.languages
+          .filter(item=>item.capabilities.ocr.status==="available")
+          .map(item=>item.code));
+      })
+      .catch(()=>{
+        if(active)setCapabilityError("Could not load the local OCR language registry. Check that the API is running.");
+      })
+      .finally(()=>{if(active)setCapabilityLoading(false)});
+    return()=>{active=false};
+  },[]);
   useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview]);
   function choose(next: File | null) {
     setError(""); setPreview(""); setFile(null); setUploadKey("");
@@ -62,7 +80,7 @@ export default function ScanPage() {
 
   async function upload() {
     if (!file) return;
-    if (!officeFile && !language) { setError("Select the language used in the material before uploading."); return; }
+    if (!officeFile && (!language || !ocrLanguages.includes(language))) { setError("Choose a language supported by the installed local OCR data."); return; }
     setBusy(true); setError("");
     const form = new FormData();
     form.append("file", file);
@@ -84,7 +102,7 @@ export default function ScanPage() {
   }
   async function uploadPdfBatch() {
     if (!batchFiles.length) return;
-    if (!language) { setError("Select the language used in these PDFs before uploading."); return; }
+    if (!language || !ocrLanguages.includes(language)) { setError("Choose a language supported by the installed local OCR data."); return; }
     setBatchBusy(true);
     setError("");
     const queued: DocumentRecord[] = [];
@@ -127,9 +145,9 @@ export default function ScanPage() {
       <div style={{display:"grid",gridTemplateColumns:"1fr",gap:14,marginTop:20}}>
         <div>
           <label className="form-label" htmlFor="source-language">What language is this material written in?</label>
-          <select id="source-language" className="field" value={language} onChange={e=>{setLanguage(e.target.value);setError("");}}>
+          <select id="source-language" className="field" value={language} onChange={e=>{setLanguage(e.target.value);setError("");}} disabled={capabilityLoading || ocrLanguages.length===0}>
             <option value="">Choose source language…</option>
-            {languageOptions.map(lang=><option key={lang.code} value={lang.code}>{lang.native} — {lang.name}</option>)}
+            {languageOptions.filter(lang=>ocrLanguages.includes(lang.code)).map(lang=><option key={lang.code} value={lang.code}>{lang.native} — {lang.name}</option>)}
           </select>
           <p className="field-help">
             {officeFile
@@ -137,6 +155,6 @@ export default function ScanPage() {
               : "BharatVoice automatically uses local Tesseract OCR with the selected script's installed language data. Low-confidence regions are flagged for review. No cloud OCR provider, paid API or provider selection is used."}
           </p>
         </div>
-      </div>{error && <div className="alert alert-danger" role="alert">{error}</div>}{batchProgress && <div className="alert alert-info" role="status">{batchProgress}</div>}<button className="btn btn-primary" disabled={!file || busy || (!officeFile && !language)} onClick={()=>void upload()}>{busy ? <><LoaderCircle size={15} className="animate-spin"/> Uploading & queuing OCR…</> : <><FileScan size={15}/> Upload & extract text</>}</button>{batchFiles.length>0&&<button className="btn btn-primary" style={{marginTop:8}} disabled={batchBusy||!language} onClick={()=>void uploadPdfBatch()}>{batchBusy?<><LoaderCircle size={15} className="animate-spin"/> {batchProgress||"Uploading PDFs…"}</>:<><FileScan size={15}/> Upload {batchFiles.length} PDFs</>}</button>}</div>
+      </div>{capabilityError&&<div className="alert alert-danger" role="alert">{capabilityError}</div>}{error && <div className="alert alert-danger" role="alert">{error}</div>}{batchProgress && <div className="alert alert-info" role="status">{batchProgress}</div>}<button className="btn btn-primary" disabled={!file || busy || (!officeFile && (!language || capabilityLoading || !ocrLanguages.includes(language)))} onClick={()=>void upload()}>{busy ? <><LoaderCircle size={15} className="animate-spin"/> Uploading & queuing OCR…</> : <><FileScan size={15}/> Upload & extract text</>}</button>{batchFiles.length>0&&<button className="btn btn-primary" style={{marginTop:8}} disabled={batchBusy||!language||capabilityLoading||!ocrLanguages.includes(language)} onClick={()=>void uploadPdfBatch()}>{batchBusy?<><LoaderCircle size={15} className="animate-spin"/> {batchProgress||"Uploading PDFs…"}</>:<><FileScan size={15}/> Upload {batchFiles.length} PDFs</>}</button>}</div>
     </section><aside className="card instructions-card"><h3>What happens next</h3><div className="step-list"><div className="step-item"><span className="step-number">1</span><div><strong>Private upload</strong><p>Your file is validated and stored in private storage. It is not made public.</p></div></div><div className="step-item"><span className="step-number">2</span><div><strong>OCR with your selected provider</strong><p>Google Vision handles documents and scenes; Bodhan IndicOCR handles document layouts page-by-page. The recognised text is kept for source review.</p></div></div><div className="step-item"><span className="step-number">3</span><div><strong>Prepare your study material</strong><p>After OCR completes, BharatVoice keeps the extracted content available for study summaries, document-grounded questions, explanations and translation.</p></div></div><div className="step-item"><span className="step-number">4</span><div><strong>Understand and revise</strong><p>Open the Study Workspace to generate structured notes, ask questions with page references, translate the material and listen to supported speech output.</p></div></div></div><div className="alert alert-info" style={{marginTop:20}}><ShieldCheck size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>Your uploaded study materials remain private to your account. You control their deletion.</div></aside></div>{cropOpen&&preview&&<ImageCropper src={preview} onCancel={()=>setCropOpen(false)} onApply={blob=>{const cropped=new File([blob],(file?.name??"study-notes").replace(/\.[^.]+$/,"")+"-cropped.jpg",{type:"image/jpeg"});setFile(cropped);setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);setPreview(URL.createObjectURL(cropped));setCropOpen(false)}}/>}{cameraOpen&&<div className="crop-overlay" role="dialog" aria-modal="true" aria-label="Take a page photo"><div className="crop-dialog"><div className="crop-head"><div><strong>Capture page</strong><small>Keep the page flat and make sure the text is in focus.</small></div><button className="icon-button" onClick={()=>setCameraOpen(false)} aria-label="Close camera">×</button></div><div className="camera-stage"><video ref={videoRef} playsInline muted aria-label="Live camera preview"/>{cameraError&&<div className="alert alert-danger">{cameraError}</div>}</div><div className="crop-foot"><span>Camera indicator is active while preview is open.</span><button className="btn btn-primary" onClick={capturePhoto} disabled={!!cameraError}><Camera size={14}/> Capture photo</button></div></div></div>}</>;
 }
