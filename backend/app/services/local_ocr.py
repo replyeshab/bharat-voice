@@ -630,38 +630,87 @@ class LocalOCRClient:
 
 
 async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
-    """Expose low-confidence local OCR regions in the existing review response shape."""
+    """Expose low-confidence text, formula candidates and diagram review regions."""
     try:
         structure = json.loads(document.ocr_structured or "{}")
     except (TypeError, json.JSONDecodeError):
         return []
-    regions = structure.get("review_regions") if isinstance(structure, dict) else []
-    if not isinstance(regions, list):
+    if not isinstance(structure, dict):
         return []
+
+    raw_regions: list[dict[str, Any]] = []
+    for key in ("review_regions", "formula_candidates", "visual_regions"):
+        values = structure.get(key)
+        if isinstance(values, list):
+            raw_regions.extend(item for item in values if isinstance(item, dict))
+
     observations: list[dict[str, Any]] = []
-    for item in regions[:MAX_REVIEW_REGIONS]:
-        if not isinstance(item, dict):
+    seen: set[tuple[Any, Any, Any]] = set()
+    for item in raw_regions[: MAX_REVIEW_REGIONS * 3]:
+        page = item.get("page")
+        region_id = item.get("region_id")
+        kind = item.get("detected_kind") or (
+            "formula" if item.get("candidate_latex") else "low_confidence_text"
+        )
+        identity = (page, region_id, kind)
+        if identity in seen:
             continue
-        candidate = item.get("candidate_transcription")
+        seen.add(identity)
+
+        latex_candidate = item.get("candidate_latex") or item.get("pix2text_latex_candidate")
+        handwriting_candidate = (
+            item.get("candidate_transcription")
+            or item.get("handwriting_transcription_candidate")
+        )
+        is_formula = bool(latex_candidate) or kind == "mathematical_formula"
+        is_embedded_visual = kind == "embedded_image_or_diagram"
+        if is_formula:
+            status = "candidate_unverified" if latex_candidate else "needs_human_review"
+            uncertainty = (
+                "The LaTeX candidate is unverified. Compare operators, superscripts, "
+                "subscripts and symbols with the original image."
+                if latex_candidate else
+                "A mathematical region was flagged but no formula transcription was available."
+            )
+        elif is_embedded_visual:
+            status = "needs_visual_review"
+            uncertainty = (
+                "The original embedded image or diagram is retained in the source PDF. "
+                "Its meaning has not been interpreted."
+            )
+        else:
+            status = "model_interpretation_unverified" if handwriting_candidate else "needs_human_review"
+            uncertainty = (
+                "This local handwriting candidate has not been verified against the original page."
+                if handwriting_candidate else
+                "No local handwriting candidate is available; compare the original OCR text with the source page."
+            )
+
         observations.append({
-            "page": item.get("page"),
-            "region_id": item.get("region_id"),
-            "detected_kind": item.get("detected_kind") or "low_confidence_text",
-            "detection_source": "Tesseract local confidence; optional local TrOCR candidate",
+            "page": page,
+            "region_id": region_id,
+            "detected_kind": kind,
+            "detection_source": item.get("recognizer") or item.get("detection_source")
+            or "Tesseract local OCR and PDF layout metadata",
             "ocr_text": item.get("ocr_text") or "",
             "ocr_confidence": item.get("ocr_confidence"),
-            "candidate_type": item.get("candidate_type"),
-            "status": "model_interpretation_unverified" if candidate else "needs_human_review",
-            "formula_candidates": [],
+            "pix2text_latex_candidate": latex_candidate,
+            "candidate_latex": latex_candidate,
+            "candidate_score": item.get("candidate_score"),
+            "status": status,
             "needs_human_review": True,
             "observation": {
-                "transcription": candidate,
-                "uncertainties": [
-                    "This local handwriting candidate has not been verified against the original page."
-                    if candidate else
-                    "No local handwriting candidate is available; compare the original OCR text with the source page."
-                ],
+                "kind": "formula" if is_formula else (
+                    "embedded_image_or_diagram" if is_embedded_visual else "handwriting"
+                ),
+                "transcription": latex_candidate or handwriting_candidate,
+                "latex_candidate": latex_candidate,
+                "uncertainties": [uncertainty],
                 "needs_human_review": True,
             },
         })
+        if len(observations) >= MAX_REVIEW_REGIONS:
+            break
     return observations
+
+
