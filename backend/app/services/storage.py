@@ -41,8 +41,6 @@ def _validate_private_key(key: str) -> None:
         not key.startswith("private/")
         or len(parts) < 2
         or any(part in {"", ".", ".."} for part in parts)
-        or "\\\\" in key
-        or "\\x00" in key
     ):
         raise StorageError("Invalid private storage key")
 
