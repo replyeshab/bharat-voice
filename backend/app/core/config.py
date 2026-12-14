@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     local_storage_path: str = "./var/uploads"
     max_upload_bytes: int = 15 * 1024 * 1024
     s3_endpoint_url: str | None = None
-    s3_region: str = "auto"
+    s3_region: str = ""
     s3_bucket: str = "bharat-voice-private"
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
