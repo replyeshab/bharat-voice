@@ -129,36 +129,12 @@ def _resolve_tesseract_language(image: Image.Image, source_language: str) -> tup
 
 
 def detect_script_language(value: str) -> str | None:
-    """Return only high-confidence, script-distinct hints; ambiguous scripts abstain."""
-    counts = {"bn": 0, "gu": 0, "pa": 0, "or": 0, "ta": 0, "te": 0, "kn": 0, "ml": 0}
-    latin_count = 0
-    total = 0
-    ranges = {
-        "bn": (0x0980, 0x09FF), "gu": (0x0A80, 0x0AFF),
-        "pa": (0x0A00, 0x0A7F), "or": (0x0B00, 0x0B7F),
-        "ta": (0x0B80, 0x0BFF), "te": (0x0C00, 0x0C7F),
-        "kn": (0x0C80, 0x0CFF), "ml": (0x0D00, 0x0D7F),
-    }
-    for character in value:
-        if not character.isalpha():
-            continue
-        total += 1
-        point = ord(character)
-        if 0x0041 <= point <= 0x024F:
-            latin_count += 1
-        for code, (start, end) in ranges.items():
-            if start <= point <= end:
-                counts[code] += 1
-                break
-    if total < 20:
-        return None
-    code, count = max(counts.items(), key=lambda item: item[1])
-    if count / total >= 0.65:
-        return code
-    if latin_count / total >= 0.90:
-        return "en"
-    # Devanagari and Bengali-Assamese block text cannot safely identify a language.
-    return None
+    """Return a language only for a dominant script that is unambiguous here."""
+    from app.services.local_language_detection import detect_document_language
+
+    result = detect_document_language(value)
+    return result.get("language")
+
 
 def _render_page(page: fitz.Page) -> Image.Image:
     pixmap = page.get_pixmap(
