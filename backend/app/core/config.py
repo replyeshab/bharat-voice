@@ -3,6 +3,7 @@ from functools import lru_cache
 from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
+from sqlalchemy.engine import make_url
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -248,10 +249,17 @@ class Settings(BaseSettings):
 
     @property
     def async_database_url(self) -> str:
-        """Normalize provider PostgreSQL URLs to the asyncpg SQLAlchemy dialect."""
-        if self.database_url.startswith(("postgresql://", "postgres://")):
-            return "postgresql+asyncpg://" + self.database_url.split("://", 1)[1]
-        return self.database_url
+        """Normalize PostgreSQL DSNs and libpq SSL options for asyncpg."""
+        url = make_url(self.database_url)
+        if url.drivername in {"postgres", "postgresql"}:
+            url = url.set(drivername="postgresql+asyncpg")
+        query = dict(url.query)
+        if "sslmode" in query:
+            if "ssl" in query:
+                raise ValueError("DATABASE_URL must not set both ssl and sslmode")
+            query["ssl"] = query.pop("sslmode")
+            url = url.set(query=query)
+        return url.render_as_string(hide_password=False)
 
     @property
     def allowed_hostnames(self) -> list[str]:
