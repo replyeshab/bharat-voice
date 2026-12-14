@@ -72,11 +72,12 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
         safe_members = []
         for member in archive.getmembers():
             relative = PurePosixPath(member.name)
-            if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            parts = tuple(part for part in relative.parts if part not in {"", "."})
+            if relative.is_absolute() or not parts or any(part == ".." for part in parts):
                 raise ModelArtifactError("The model archive contains an unsafe path.")
             if not (member.isdir() or member.isfile()):
                 raise ModelArtifactError("The model archive contains a link or special file.")
-            target = (root / Path(*relative.parts)).resolve()
+            target = (root / Path(*parts)).resolve()
             if target != root and root not in target.parents:
                 raise ModelArtifactError("The model archive contains a path traversal entry.")
             safe_members.append(member)
@@ -153,6 +154,9 @@ async def prepare_model_artifact(name: str) -> Path:
             await asyncio.to_thread(shutil.rmtree, destination, True)
             await asyncio.to_thread(staging.replace, destination)
             return destination
+        except ModelArtifactError:
+            await asyncio.to_thread(shutil.rmtree, staging, True)
+            raise
         except (StorageError, OSError, tarfile.TarError) as exc:
             await asyncio.to_thread(shutil.rmtree, staging, True)
             raise ModelArtifactError(
