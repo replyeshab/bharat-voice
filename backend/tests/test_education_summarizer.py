@@ -109,7 +109,7 @@ def test_source_evidence_filter_excludes_unmatched_excerpts_and_formulas():
         }],
     })
 
-    result = _parse_map_record(raw, 1, "--- Page 1 ---\\nThe document states x = 2 exactly.")
+    result = _parse_map_record(raw, 1, "--- Page 1 ---\nThe document states x = 2 exactly.")
 
     assert result["concepts"] == []
     assert result["formulas"] == []
@@ -117,13 +117,13 @@ def test_source_evidence_filter_excludes_unmatched_excerpts_and_formulas():
 
 
 def test_unverified_summary_claims_remove_the_containing_line():
-    draft = "## Notes\\nThe matrix is square.\\nThe determinant is always positive."
+    draft = "## Notes\nThe matrix is square.\nThe determinant is always positive."
     cleaned, removed, unresolved = _remove_unverified_claim_lines(
         draft,
         ["The determinant is always positive."],
     )
 
-    assert cleaned == "## Notes\\nThe matrix is square."
+    assert cleaned == "## Notes\nThe matrix is square."
     assert removed == 1
     assert unresolved == 0
 
