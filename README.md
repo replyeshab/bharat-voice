@@ -95,8 +95,8 @@ For Docker deployments, build the API and worker images with the optional runtim
 dependency enabled, then mount the model directory at the configured path:
 
 ```bash
-docker build -f backend/Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-api .
-docker build -f backend/worker.Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-worker .
+docker build -f Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-api backend
+docker build -f worker.Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-worker backend
 ```
 
 Set HANDWRITING_OCR_ENABLED=true and HANDWRITING_OCR_MODEL_PATH to the mounted
