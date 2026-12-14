@@ -88,4 +88,134 @@ async def list_languages():
                 "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
                 "Translation, speech recognition and TTS remain separate product capabilities."
             ),
+        }
+
+        if code in FOCUS_LANGUAGES:
+            translation = {
+                "status": "research_required",
+                "provider": None,
+                "quality": "research",
+                "note": "No validated translation model is integrated for this focus language yet.",
+            }
+        else:
+            translation = _provider_capability(
+                code in TRANSLATION_LANGUAGES,
+                settings.sarvam_ready,
+                "Sarvam Translate",
+            )
+
+        sarvam_speech_supported = code in SPEECH_LANGUAGES
+        sravaani_speech_supported = code in SRAVAANI_LANGUAGE_CODES
+        sravaani_configured = bool(settings.sravaani_space_id)
+        speech_providers = {
+            "sarvam_saaras": {
+                "supported": sarvam_speech_supported,
+                "configured": bool(settings.sarvam_ready),
+                "quality": "supported" if sarvam_speech_supported else "research",
+            },
+            "sravaani": {
+                "supported": sravaani_speech_supported,
+                "configured": sravaani_configured,
+                "quality": "experimental" if sravaani_speech_supported else "research",
+            },
+        }
+        enabled_speech = [
+            name for name, provider in speech_providers.items()
+            if provider["supported"] and provider["configured"]
+        ]
+        listed_speech = [
+            name for name, provider in speech_providers.items() if provider["supported"]
+        ]
+        speech_provider_names = {
+            "sarvam_saaras": "Sarvam Saaras v4",
+            "sravaani": "ARTPARK-IISc SraVaani 1.0",
+        }
+        speech = {
+            "status": "available" if enabled_speech else "provider_available_unconfigured" if listed_speech else "research_required",
+            "provider": " + ".join(speech_provider_names[name] for name in enabled_speech or listed_speech) or None,
+            "quality": "experimental" if "sravaani" in enabled_speech and not sarvam_speech_supported else "supported" if enabled_speech else "research",
+            "providers": speech_providers,
+            "note": (
+                "SraVaani is an experimental community ASR route. Review transcripts with fluent speakers; accuracy varies by language and recording conditions."
+                if sravaani_speech_supported
+                else "No integrated speech-recognition provider currently lists this language."
+            ),
+        }
+
+        sarvam_tts_supported = code in TTS_LANGUAGES
+        bodhan_tts_supported = code in BODHAN_TTS_LANGUAGES
+        bodhan_tts_configured = bool(settings.bodhan_api_key)
+        tts_providers = {
+            "sarvam_bulbul": {
+                "supported": sarvam_tts_supported,
+                "configured": bool(settings.sarvam_ready),
+                "quality": "supported" if sarvam_tts_supported else "research",
+            },
+            "bodhan_indic_speak": {
+                "supported": bodhan_tts_supported,
+                "configured": bodhan_tts_configured,
+                "quality": (
+                    "preview" if code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported"
+                ) if bodhan_tts_supported else "research",
+            },
+        }
+        enabled_tts = [
+            name for name, provider in tts_providers.items()
+            if provider["supported"] and provider["configured"]
+        ]
+        listed_tts = [
+            name for name, provider in tts_providers.items() if provider["supported"]
+        ]
+        tts_provider_names = {
+            "sarvam_bulbul": "Sarvam Bulbul v3",
+            "bodhan_indic_speak": "Bodhan Indic-Speak",
+        }
+        tts = {
+            "status": "available" if enabled_tts else "provider_available_unconfigured" if listed_tts else "research_required",
+            "provider": " + ".join(tts_provider_names[name] for name in enabled_tts or listed_tts) or None,
+            "quality": "experimental" if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES else "supported" if listed_tts else "research",
+            "providers": tts_providers,
+            "note": (
+                "Bodhan Indic-Speak lists this language as preview quality; verify pronunciation with fluent speakers. API usage consumes credits."
+                if bodhan_tts_supported and code in BODHAN_TTS_PREVIEW_LANGUAGES
+                else "Bodhan Indic-Speak is an optional metered hosted TTS API; starter credit is limited."
+                if bodhan_tts_supported
+                else "Sarvam Bulbul provides server-side speech for this language."
+                if sarvam_tts_supported
+                else "No integrated server-side TTS provider currently lists this language."
+            ),
+        }
+
+        if code in FOCUS_LANGUAGES:
+            detection = {
+                "status": "research_required",
+                "provider": None,
+                "quality": "research",
+            }
+        else:
+            detection = _provider_capability(
+                code in DETECTION_LANGUAGES,
+                settings.sarvam_ready,
+                "Sarvam Text-LID",
+            )
+
+        langs.append({
+            **item,
+            "capabilities": {
+                "ocr": ocr_capability,
+                "translation": translation,
+                "speech_recognition": speech,
+                "text_to_speech": tts,
+                "language_detection": detection,
+            },
+        })
+
+    return {
+        "languages": langs,
+        "note": (
+            "Google Cloud Vision supports document and scene OCR; Bodhan IndicOCR is an optional metered document-OCR provider that processes PDF pages separately. "
+            "Khasi is mapped to Google's Latin recognition model and should be treated as lower-confidence. "
+            "Bodhan lists scheduled Indian languages including Manipuri, Bodo and Santali; neither provider should be assumed to support Gondi, Mundari, Garo or Kokborok OCR. "
+            "Translation, speech recognition and TTS are separate capabilities and continue to use their configured language services."
+        ),
     }
