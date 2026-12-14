@@ -130,11 +130,41 @@ def _resolve_tesseract_language(image: Image.Image, source_language: str) -> tup
 
 
 def detect_script_language(value: str) -> str | None:
-    """Return a language only for a dominant script that is unambiguous here."""
-    from app.services.local_language_detection import detect_document_language
-
-    result = detect_document_language(value)
-    return result.get("language")
+    """Return a conservative script hint, not a verified language identification."""
+    counts = {
+        "bn": 0, "gu": 0, "pa": 0, "hi": 0, "ta": 0,
+        "te": 0, "kn": 0, "ml": 0, "or": 0, "ur": 0,
+    }
+    latin = 0
+    letters = 0
+    ranges = {
+        "bn": (0x0980, 0x09FF), "pa": (0x0A00, 0x0A7F),
+        "gu": (0x0A80, 0x0AFF), "hi": (0x0900, 0x097F),
+        "or": (0x0B00, 0x0B7F), "ta": (0x0B80, 0x0BFF),
+        "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF),
+        "ml": (0x0D00, 0x0D7F), "ur": (0x0600, 0x06FF),
+    }
+    for char in value or "":
+        if not char.isalpha():
+            continue
+        letters += 1
+        point = ord(char)
+        matched = False
+        for code, (start, end) in ranges.items():
+            if start <= point <= end:
+                counts[code] += 1
+                matched = True
+                break
+        if not matched and ("A" <= char <= "Z" or "a" <= char <= "z"):
+            latin += 1
+    if letters < 20:
+        return None
+    code, count = max(counts.items(), key=lambda item: item[1])
+    if count / letters >= 0.60:
+        return code
+    if latin / letters >= 0.80:
+        return "en"
+    return None
 
 
 def _render_page(page: fitz.Page) -> Image.Image:
