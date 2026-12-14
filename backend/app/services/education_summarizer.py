@@ -416,14 +416,15 @@ async def _verify_summary(
             raise ValueError("Verifier response omitted claim arrays")
         unsupported = [item for item in unsupported if isinstance(item, str)]
         uncertain = [item for item in uncertain if isinstance(item, str)]
-        cleaned, removed, unresolved = _remove_unverified_claim_lines(summary, unsupported)
-        if removed or unresolved or uncertain:
+        flagged_claims = unsupported + uncertain
+        cleaned, removed, unresolved = _remove_unverified_claim_lines(summary, flagged_claims)
+        if flagged_claims or unresolved:
             notice = (
                 "### Source verification\n"
-                f"The second-pass evidence check flagged {len(unsupported) + len(uncertain)} "
-                "claim(s). "
-                f"{removed} unsupported line(s) were removed. "
-                "Some claims may still require manual checking; compare formulas, numbers and "
+                f"The second-pass evidence check flagged {len(flagged_claims)} "
+                "unsupported or uncertain claim(s). "
+                f"{removed} line(s) were removed rather than presented as fact. "
+                "Compare formulas, numbers and "
                 "uncertain handwriting with the original pages."
             )
             if unresolved:
