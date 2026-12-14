@@ -474,6 +474,15 @@ async def education_summary(
             413,
             "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
         )
+    try:
+        document_structure = json.loads(document.ocr_structured or "{}")
+    except (TypeError, json.JSONDecodeError):
+        document_structure = {}
+    native_tables = (
+        document_structure.get("native_tables", [])
+        if isinstance(document_structure, dict) else []
+    )
+    native_tables = native_tables if isinstance(native_tables, list) else []
     visual_regions: list[dict] = []
     visual_analysis_warning = None
     try:
@@ -705,6 +714,7 @@ async def education_summary(
         "local_ocr_review_regions": len(visual_regions),
         "local_layout_enabled": False,
         "formula_candidates": formula_candidates,
+        "native_tables": native_tables,
         "visual_observations": [
             {
                 "page": item.get("page"),
