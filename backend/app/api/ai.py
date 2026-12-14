@@ -593,7 +593,7 @@ async def education_summary(
                 f"[S{item['reference_id']}] [{document.original_filename}]{page}\n{item['text']}"
             )
         concept_evidence_block = "\n\n".join(concept_parts)
-        concept_ids = {f"S{item["reference_id"]}" for item in concept_evidence}
+        concept_ids = {f"S{item['reference_id']}" for item in concept_evidence}
         concept_prompt = (
             f"Explain the central ideas in this material for a student. "
             f"Summary style: {payload.summary_style}. "
@@ -675,7 +675,6 @@ async def education_summary(
         "conceptual_sources": conceptual_sources,
         "conceptual_claims_verified": conceptual_claims_verified,
         "conceptual_review_warning": conceptual_review_warning,
-        "source_summary": summary,
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
