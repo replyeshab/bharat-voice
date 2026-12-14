@@ -152,6 +152,65 @@ class S3Storage:
         except (BotoCoreError, ClientError, OSError, KeyError) as exc:
             raise _provider_storage_error("download", exc) from exc
 
+    async def download_to_file(
+        self,
+        key: str,
+        destination: str | Path,
+        *,
+        max_bytes: int,
+    ) -> Path:
+        """Stream a private B2 object to disk without loading model weights into RAM."""
+        _validate_private_key(key)
+        target = Path(destination).expanduser().resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".part")
+
+        def _stream_download() -> None:
+            response = None
+            written = 0
+            try:
+                metadata = self.client.head_object(Bucket=settings.s3_bucket, Key=key)
+                declared_size = int(metadata.get("ContentLength") or 0)
+                if declared_size < 1 or declared_size > max_bytes:
+                    raise StorageError("Model artifact size is outside the configured safety limit.")
+                response = self.client.get_object(Bucket=settings.s3_bucket, Key=key)
+                body = response["Body"]
+                with temporary.open("wb") as output:
+                    while True:
+                        chunk = body.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > max_bytes:
+                            raise StorageError("Model artifact exceeded the configured safety limit.")
+                        output.write(chunk)
+                    output.flush()
+                if written != declared_size:
+                    raise StorageError("Model artifact download was incomplete.")
+            finally:
+                if response is not None:
+                    try:
+                        response["Body"].close()
+                    except Exception:
+                        pass
+
+        try:
+            await asyncio.to_thread(_stream_download)
+            await asyncio.to_thread(temporary.replace, target)
+            return target
+        except StorageError:
+            try:
+                await asyncio.to_thread(temporary.unlink, missing_ok=True)
+            except OSError:
+                pass
+            raise
+        except (BotoCoreError, ClientError, OSError, KeyError, ValueError) as exc:
+            try:
+                await asyncio.to_thread(temporary.unlink, missing_ok=True)
+            except OSError:
+                pass
+            raise _provider_storage_error("model artifact download", exc) from exc
+
     async def delete(self, key: str) -> None:
         _validate_private_key(key)
         try:
