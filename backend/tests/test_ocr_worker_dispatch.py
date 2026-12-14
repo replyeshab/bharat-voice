@@ -81,6 +81,9 @@ async def test_office_documents_continue_to_use_local_ooxml_extraction(monkeypat
     )
 
     class FakeDatabase:
+        def __init__(self):
+            self.queries = 0
+
         async def __aenter__(self):
             return self
 
@@ -88,10 +91,11 @@ async def test_office_documents_continue_to_use_local_ooxml_extraction(monkeypat
             return False
 
         async def scalar(self, statement):
-            return document if not hasattr(self, "seen") else job
+            self.queries += 1
+            return document if self.queries == 1 else job
 
         async def commit(self):
-            self.seen = True
+            return None
 
     class FakeStorage:
         async def get(self, key):
