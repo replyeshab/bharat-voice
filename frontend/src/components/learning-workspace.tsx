@@ -55,6 +55,9 @@ type VisualObservation = {
   transcription?: string | null;
   latex_candidate?: string | null;
   ocr_text?: string;
+  ocr_confidence?: number | null;
+  needs_human_review?: boolean;
+  candidate_type?: string | null;
   uncertainties?: unknown;
   review_status: "unverified" | string;
 };
@@ -65,6 +68,10 @@ type SummaryResult = {
   concept_map_warning?: string | null;
   summary_style: SummaryStyle;
   response_language: string;
+  requested_response_language?: string;
+  translation_applied?: boolean;
+  summary_mode?: string;
+  local_ocr_review_regions?: number;
   document_name: string;
   characters_processed: number;
   visual_regions_analyzed?: number;
@@ -1009,7 +1016,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
                   <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
                 </div>
-                {Boolean(summary.visual_regions_analyzed || summary.visual_regions_sent_to_vision || summary.visual_layout_pages_analyzed || summary.visual_analysis_warning) && <div className="alert alert-info mt-4" role="status">{summary.visual_regions_analyzed ? `${summary.visual_regions_analyzed} visual regions inspected · ${summary.visual_regions_needing_review ?? summary.visual_regions_analyzed} flagged for human review. Mathematical transcriptions are candidates, not verified equations.` : summary.visual_analysis_warning || (summary.visual_regions_sent_to_vision ? `${summary.visual_regions_sent_to_vision} visual region(s) were selected, but inspection did not return a usable result.` : summary.local_layout_enabled ? `Local layout analysis checked ${summary.visual_layout_pages_analyzed ?? 0} page(s); no formula or figure region was sent to the visual model.` : "Visual analysis is not enabled for this document.")}</div>}
+                {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} optional local handwriting candidate(s) are unverified. No cloud vision model was called.</div>}
                 {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
                   <div className="mt-3 space-y-3">
@@ -1024,12 +1031,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
                 {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">The study notes were generated, but the visual concept map could not be prepared this time.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Figures, tables and visual pages</h3><span className="text-xs text-slate-500">AI descriptions · unverified</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">OCR regions needing review</h3><span className="text-xs text-slate-500">Original OCR preserved · local candidates unverified</span></div>
                   <div className="mt-3 space-y-3">
                     {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
                       <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
-                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR candidate: <code className="break-words">{item.ocr_text}</code></p>}
-                      {item.transcription && <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">Visual transcription candidate · unverified</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div>}
+                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR text (preserved): <code className="break-words">{item.ocr_text}</code></p>}{item.ocr_confidence != null && <p className="mt-1 text-xs text-slate-500">OCR confidence: {Math.round(item.ocr_confidence * 100)}% · verify against the page</p>}
+                      {item.transcription ? <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">Local handwriting transcription candidate · unverified</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div> : <p className="mt-2 text-xs text-amber-700">No local handwriting candidate is available for this region. Compare the original OCR text with the source image.</p>}
                       {item.latex_candidate && <div className="mt-2 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">Formula candidate · unverified</p><MathExpression latex={item.latex_candidate} displayMode /></div>}
                       {item.structural_description && <p className="mt-2 text-sm leading-6 text-slate-800">{item.structural_description}</p>}
                       {item.labels != null && <p className="mt-2 text-xs text-slate-600">Labels: {typeof item.labels === "string" ? item.labels : JSON.stringify(item.labels)}</p>}
