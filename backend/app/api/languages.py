@@ -95,13 +95,16 @@ async def list_languages():
         }
 
         local_translation_supported = code in LOCAL_TRANSLATION_LANGUAGES
-        model_root = Path(settings.indictrans2_model_root or "").expanduser()
+        configured_model_root = getattr(settings, "indictrans2_model_root", None)
+        model_root = Path(configured_model_root or "").expanduser()
         local_model_present = any(
             (model_root / family).is_dir()
             for family in ("en-indic", "indic-en", "indic-indic")
-        ) if settings.indictrans2_model_root else False
+        ) if configured_model_root else False
         try:
-            configured_artifacts = json.loads(settings.local_model_artifacts_json or "{}")
+            configured_artifacts = json.loads(
+                getattr(settings, "local_model_artifacts_json", None) or "{}"
+            )
         except (TypeError, json.JSONDecodeError):
             configured_artifacts = {}
         b2_artifact_configured = (
