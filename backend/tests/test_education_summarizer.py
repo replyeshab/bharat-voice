@@ -128,6 +128,43 @@ def test_unverified_summary_claims_remove_the_containing_line():
     assert unresolved == 0
 
 
+@pytest.mark.asyncio
+async def test_summarizer_fails_closed_when_no_extracted_claim_has_source_evidence():
+    class UnsupportedExtractor:
+        def __init__(self):
+            self.calls = 0
+
+        async def chat_completion(self, messages, **kwargs):
+            self.calls += 1
+            return json.dumps({
+                "topic_outline": ["Invented topic"],
+                "concepts": [{
+                    "name": "Invented concept",
+                    "explanation": "This fact is not in the source.",
+                    "source_excerpt": "A sentence that does not appear in the OCR.",
+                }],
+                "definitions": [],
+                "formulas": [],
+                "matrices": [],
+                "processes": [],
+                "worked_examples": [],
+                "tables": [],
+                "uncertainties": [],
+            })
+
+    client = UnsupportedExtractor()
+    result = await summarize_educational_content(
+        "--- Page 1 ---\\nThe OCR text is unreadable and incomplete.",
+        style="quick",
+        response_language="en",
+        client=client,
+    )
+
+    assert "Source text needs review" in result
+    assert "not create reliable study notes" in result
+    assert client.calls == 1
+
+
 
 @pytest.mark.asyncio
 async def test_summarizer_maps_even_a_short_document_before_synthesis():
