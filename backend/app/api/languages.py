@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.core.config import settings
 from app.services.sarvam import (
@@ -67,7 +67,9 @@ def _provider_capability(supported: bool, provider_ready: bool, provider: str):
 
 
 @router.get("")
-async def list_languages():
+async def list_languages(response: Response):
+    # This endpoint contains public capability metadata only; keep it briefly cacheable.
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300, stale-while-revalidate=60"
     langs = []
     for item in LANGUAGES:
         code = item["code"]
