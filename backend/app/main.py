@@ -93,6 +93,22 @@ def readiness_payload(is_ready: bool) -> dict[str, str]:
     return {"status": "ready" if is_ready else "not_ready"}
 
 
+def response_cache_control(
+    method: str,
+    path: str,
+    status_code: int,
+    api_v1_prefix: str = "/api/v1",
+) -> str:
+    """Cache only the anonymous, configuration-derived language catalogue."""
+    if (
+        method.upper() == "GET"
+        and path == f"{api_v1_prefix}/languages"
+        and status_code == 200
+    ):
+        return "public, max-age=300, s-maxage=900, stale-while-revalidate=3600"
+    return "no-store"
+
+
 def apply_security_headers(response: Response) -> Response:
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -232,7 +248,11 @@ async def security_and_rate_limit(request: Request, call_next):
             )
 
     response = await call_next(request)
-    return apply_security_headers(response)
+    response = apply_security_headers(response)
+    response.headers["Cache-Control"] = response_cache_control(
+        request.method, path, response.status_code, settings.api_v1_prefix
+    )
+    return response
 
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["operations"], include_in_schema=False)
