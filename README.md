@@ -91,6 +91,17 @@ The model path must contain already-downloaded model files. The runtime loads it
 with local-only flags and does not fetch weights. This option is disabled by
 default because TrOCR weights can consume substantial memory and CPU.
 
+For Docker deployments, build the API and worker images with the optional runtime
+dependency enabled, then mount the model directory at the configured path:
+
+```bash
+docker build -f backend/Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-api .
+docker build -f backend/worker.Dockerfile --build-arg INSTALL_HANDWRITING_OCR=true -t bharatvoice-worker .
+```
+
+Set HANDWRITING_OCR_ENABLED=true and HANDWRITING_OCR_MODEL_PATH to the mounted
+directory. The default build remains lighter and does not install PyTorch.
+
 ## Product architecture
 
 The project deliberately reuses the existing backend and provider integrations. It does not run a separate news product, a duplicate Q&A service or a second translation stack.
