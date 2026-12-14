@@ -4,10 +4,10 @@ from uuid import UUID, uuid4
 
 import fitz
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+import structlog
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-import structlog
 
 from app.core.config import settings
 from app.core.database import get_db
