@@ -175,7 +175,16 @@ def test_production_rejects_api_docs_even_when_explicitly_enabled():
 
 
 def test_environment_aliases_are_normalized():
-    assert Settings(_env_file=None, app_env="PROD").app_env == "production"
+    production = Settings(
+        _env_file=None,
+        app_env="PROD",
+        secret_key="production-secret-" + "x" * 40,
+        cors_origins="https://bharatvoice.live",
+        allowed_hosts="bharatvoice.live",
+        database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+        redis_url="rediss://default:password@redis.internal:6379/0",
+    )
+    assert production.app_env == "production"
     assert Settings(_env_file=None, app_env=" dev ").app_env == "development"
 
 
