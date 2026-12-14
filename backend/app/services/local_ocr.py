@@ -618,7 +618,7 @@ def _extract_document_sync(
                 x0, y0, x1, y1 = table["bbox"]
                 blocks.append({
                     "block_id": table["table_id"],
-                    "text": f"[Extracted table]\\n{table_text}",
+                    "text": f"[Extracted table]\n{table_text}",
                     "layout_tag": "Table",
                     "reading_order": len(blocks),
                     "coordinates": {"x1": x0, "y1": y0, "x2": x1, "y2": y1},
