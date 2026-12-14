@@ -12,19 +12,25 @@ def test_tesseract_language_routes_are_local_and_script_aware():
     assert local_ocr._tesseract_language("en") == "eng"
     assert local_ocr._tesseract_language("bn-IN") == "ben+eng"
     assert local_ocr._tesseract_language("hi") == "hin+eng"
-    assert local_ocr._tesseract_language("unknown") == "eng"
+    with pytest.raises(local_ocr.LocalOCRError, match="does not have an installed language mapping"):
+        local_ocr._tesseract_language("unknown")
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
         ("বাংলা ভাষার লেখা এই অংশে যথেষ্ট অক্ষর আছে", "bn"),
-        ("हिन्दी भाषा का यह पर्याप्त लंबा वाक्य है", "hi"),
+        ("ગુજરાતી ભાષાનું આ પૂરતું લાંબું વાક્ય છે", "gu"),
         ("This is a sufficiently long English sentence for script detection.", "en"),
     ],
 )
 def test_script_language_hint_uses_unicode_without_claiming_confidence(text, expected):
     assert local_ocr.detect_script_language(text) == expected
+
+
+def test_script_detector_abstains_when_devanagari_cannot_distinguish_languages():
+    text = "हिन्दी भाषा का यह पर्याप्त लंबा वाक्य है जो देवनागरी में लिखा है"
+    assert local_ocr.detect_script_language(text) is None
 
 
 def test_low_confidence_lines_are_separately_marked_for_human_review(monkeypatch):
