@@ -34,7 +34,7 @@ RENDER_DPI = 240
 MAX_VISUAL_REGIONS_PER_PAGE = 12
 
 _FORMULA_TEXT_HINT = re.compile(
-    r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉]|"
+    r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉∝∩∪∀∃⊂⊆⊕⊗↔→←⇒⇔²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]|"
     r"\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
     r"[A-Za-z0-9]\s*[\^_]\s*[A-Za-z0-9]|"
     r"\b(?:dy/dx|d[xy]\s*/\s*d[xy]|sin|cos|tan|log|ln)\s*\()",
@@ -375,10 +375,9 @@ def _extract_sync(
                         "needs_human_review": True,
                     })
 
-            # Qwen handles two mandatory region tasks: visual explanations for
-            # figures/charts/diagrams, and script-preserving transcription candidates
-            # for handwritten or low-confidence text regions. The latter never
-            # overwrites the primary document transcription.
+            # Qwen receives three distinct tasks: formula-to-LaTeX transcription,
+            # diagram/chart description, and original-script handwriting candidates.
+            # Every candidate remains separate from the primary Paddle OCR transcript.
             vision_tasks = [
                 *visual_regions,
                 *formula_regions,
