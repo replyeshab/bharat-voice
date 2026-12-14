@@ -156,7 +156,7 @@ async def list_languages():
                 "modes": [],
                 "supported_modes": sorted(supported_modes),
                 "providers": provider_options,
-                "note": "Add SARVAM_API_KEY for Sarvam Vision Document AI, GOOGLE_CLOUD_VISION_API_KEY for Google Vision or BODHAN_API_KEY for Bodhan IndicOCR. Provider usage may be metered.",
+                "note": "Configure an eligible OCR provider in the backend deployment. Provider usage may be metered.",
             }
         else:
             ocr_capability = {

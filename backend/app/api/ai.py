@@ -4,8 +4,8 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from arq import create_pool
-from arq.connections import RedisSettings
+import structlog
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.redis import get_redis_pool
 from app.models.entities import Document, Translation, User, VideoDubbingProject
 from app.schemas.documents import (
     TranslateRequest,
@@ -62,6 +63,7 @@ from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
+logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/ai", tags=["learning assistant"])
 VIDEO_DUBBING_MAX_BYTES = 100 * 1024 * 1024
 VIDEO_DUBBING_MIME_TYPES = {
@@ -194,9 +196,10 @@ def _normalize_audio_content_type(content_type: str | None) -> str:
 
 
 def _provider_http_error(exc: Exception) -> HTTPException:
+    logger.warning("upstream_provider_request_failed", error_type=type(exc).__name__)
     if isinstance(exc, (SarvamNotConfigured, GoogleGeminiNotConfigured)):
-        return HTTPException(503, str(exc))
-    return HTTPException(502, str(exc))
+        return HTTPException(503, "The selected service is not configured or temporarily unavailable.")
+    return HTTPException(502, "The selected service is temporarily unavailable. Please try again later.")
 
 
 async def _transcribe_audio(
@@ -384,7 +387,7 @@ async def detect_language(payload: TextDetectionRequest, user: User = Depends(ge
             "language": None,
             "confidence": None,
             "needs_review": True,
-            "note": "SARVAM_API_KEY is not configured",
+            "note": "Automatic language detection is temporarily unavailable.",
         }
     try:
         prediction = await SarvamClient().detect_language(payload.text)
@@ -445,10 +448,11 @@ async def education_summary(
         visual_regions = await get_document_visual_observations(document)
     except Exception as exc:
         # A supplementary visual pass must never discard the source OCR summary.
-        visual_analysis_warning = str(exc)[:240] or "Visual inspection could not be completed."
+        logger.warning("supplementary_visual_analysis_failed", error_type=type(exc).__name__)
+        visual_analysis_warning = "Supplementary visual inspection could not be completed."
     await db.commit()
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for educational summarization.")
+        raise HTTPException(503, "Educational summarization is not available on this deployment right now.")
 
     layout_status: dict = {}
     def normalize_latex(value: str) -> str:
@@ -512,7 +516,8 @@ async def education_summary(
     try:
         concept_map = await generate_concept_map(summary, client=SarvamClient())
     except (SarvamNotConfigured, SarvamProviderError) as exc:
-        concept_map_warning = str(exc)[:240]
+        logger.warning("supplementary_concept_map_failed", error_type=type(exc).__name__)
+        concept_map_warning = "The supplementary concept map could not be generated."
 
     return {
         "summary": summary,
@@ -585,7 +590,7 @@ async def create_video_dubbing(
     if not cost_consent:
         raise HTTPException(400, "Confirm that you understand third-party dubbing charges may apply.")
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for video dubbing.")
+        raise HTTPException(503, "Video dubbing is not available on this deployment right now.")
 
     filename = (file.filename or "learning-video").strip()
     suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -634,11 +639,8 @@ async def create_video_dubbing(
         raise
 
     try:
-        redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-        try:
-            await redis.enqueue_job("run_video_dubbing", str(project.id), str(user.id))
-        finally:
-            await redis.aclose()
+        redis = get_redis_pool()
+        await redis.enqueue_job("run_video_dubbing", str(project.id), str(user.id))
     except Exception as exc:
         project.status = "failed"
         project.error_message = "The background worker queue is unavailable. Please try again later."
@@ -905,7 +907,7 @@ async def learning_chat(
             response_language=response_language,
         )
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for the BharatVoice learning assistant.")
+        raise HTTPException(503, "The learning assistant is not available on this deployment right now.")
 
     evidence_parts: list[str] = []
     for item in evidence:
@@ -1261,34 +1263,31 @@ async def text_to_speech(
             audio = await BodhanClient().text_to_speech(text, str(language))
             provider = "Bodhan Indic-Speak"
         except BodhanNotConfigured:
-            # Do not expose the broken/unavailable Gemini TTS route. The frontend
-            # can still attempt a browser-installed voice for supported devices.
-            if isinstance(sarvam_error, SarvamNotConfigured):
+            logger.warning(
+                "speech_synthesis_unavailable",
+                primary_error_type=type(sarvam_error).__name__,
+                fallback="not_configured",
+            )
+            if isinstance(sarvam_error, SarvamUnsupportedLanguage):
                 detail = (
-                    "Sarvam Bulbul could not be used because SARVAM_API_KEY is not configured "
-                    "on the backend. Add SARVAM_API_KEY to the backend environment. "
-                    "Bodhan Indic-Speak is optional and also needs BODHAN_API_KEY."
-                )
-            elif isinstance(sarvam_error, SarvamUnsupportedLanguage):
-                detail = (
-                    "Sarvam Bulbul v3 does not list this language, and Bodhan Indic-Speak is "
-                    "not configured. Add BODHAN_API_KEY for the optional fallback or use an "
-                    "installed browser voice."
+                    "The selected language is not supported by the configured speech provider, "
+                    "and no compatible fallback is available."
                 )
             else:
                 detail = (
-                    "Sarvam Bulbul could not provide speech. Check that SARVAM_API_KEY is valid "
-                    "and enabled for Bulbul v3. Bodhan Indic-Speak is optional and also needs "
-                    "BODHAN_API_KEY."
+                    "Speech synthesis is not configured on this deployment. "
+                    "Please contact the operator."
                 )
-            raise HTTPException(
-                503,
-                detail,
-            ) from sarvam_error
+            raise HTTPException(503, detail) from sarvam_error
         except BodhanProviderError as bodhan_error:
+            logger.warning(
+                "speech_synthesis_provider_failed",
+                primary_error_type=type(sarvam_error).__name__,
+                fallback_error_type=type(bodhan_error).__name__,
+            )
             raise HTTPException(
                 502,
-                f"Sarvam speech synthesis failed ({sarvam_error}); Bodhan Indic-Speak also failed ({bodhan_error}).",
+                "Speech synthesis is temporarily unavailable. Please try again later.",
             ) from bodhan_error
 
     return Response(

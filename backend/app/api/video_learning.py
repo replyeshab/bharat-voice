@@ -209,7 +209,7 @@ async def summarize_video_session(
 ):
     session = await _owned_session(session_id, user, db)
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for video summaries.")
+        raise HTTPException(503, "Video summaries are not available on this deployment right now.")
 
     total_segments = await db.scalar(
         select(func.count(VideoTranscriptSegment.id)).where(
@@ -280,7 +280,10 @@ async def summarize_video_session(
             client=SarvamClient(),
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise HTTPException(503, str(exc)[:300]) from exc
+        raise HTTPException(
+            503,
+            "The learning service is temporarily unavailable. Please try again later.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -293,7 +296,7 @@ async def summarize_video_session(
             allow_page_refs=False,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
-        concept_map_warning = str(exc)[:240]
+        concept_map_warning = "The supplementary concept map could not be generated."
 
     return {
         "session_id": str(session.id),
@@ -323,7 +326,7 @@ async def chat_with_video_session(
     """Answer from saved transcript evidence and return captured-audio timestamp citations."""
     session = await _owned_session(session_id, user, db)
     if not settings.sarvam_ready:
-        raise HTTPException(503, "SARVAM_API_KEY is required for video Q&A.")
+        raise HTTPException(503, "Video Q&A is not available on this deployment right now.")
 
     normalized_language = payload.response_language.lower().split("-", 1)[0]
     language_names = {
@@ -462,7 +465,10 @@ async def chat_with_video_session(
             timeout=90.0,
         )
     except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise HTTPException(503, str(exc)[:300]) from exc
+        raise HTTPException(
+            503,
+            "The learning service is temporarily unavailable. Please try again later.",
+        ) from exc
 
     available_ids = set(evidence_by_id)
     answer = re.sub(

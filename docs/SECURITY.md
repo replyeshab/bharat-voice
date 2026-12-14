@@ -67,3 +67,48 @@ secret format is detectable and does not inspect private deployment settings.
 Keep GitHub's built-in Secret Protection / secret-scanning alerts enabled as an
 independent check of supported GitHub content. Review alerts in the repository's
 Security and quality area and rotate any credential that may have been exposed.
+
+
+## Production API and infrastructure
+
+- Interactive Swagger, ReDoc and OpenAPI schema routes are disabled by default
+  and require explicit `API_DOCS_ENABLED=true` in development. Production and
+  staging reject that setting. Do not re-enable public API documentation on the production API.
+  Publish a reviewed, static API reference separately when external developers
+  need documentation.
+- The public `/ready` endpoint returns only an aggregate `ready` or
+  `not_ready` status. It does not return individual database, Redis or worker
+  checks. Run `python -m app.ops.production_preflight` from a controlled
+  operator environment for dependency-level diagnostics; do not expose or
+  publish its JSON report.
+- Keep PostgreSQL and Redis on private networking. Do not expose their ports to
+  the public internet. Use provider-managed TLS where connections cross an
+  untrusted network, rotate credentials, and restrict access to the API/worker
+  services that need them.
+- Use a dedicated least-privilege PostgreSQL application role. Do not run the
+  application with a database superuser. Keep backups, point-in-time recovery
+  and restore testing enabled. Apply migrations deliberately before deploying
+  application code that depends on them.
+- Redis backs both rate limiting and ARQ jobs in the current application.
+  Protect it with private networking and authentication/ACLs; do not share its
+  credentials with browser code or frontend services. Account for the configured
+  per-process connection cap across every API instance and worker.
+- Database connection pools are bounded and query/idle-transaction timeouts are
+  applied by the API engine. Tune the configured limits against the database
+  provider's connection quota and observed workload; do not increase them
+  blindly.
+- Background job failures are stored as stable, user-safe messages. Do not
+  persist raw exception strings, provider response bodies, connection URLs or
+  stack traces in fields returned by user-facing APIs.
+
+
+## Reverse-proxy client addresses
+
+The API does not trust `X-Forwarded-For` from arbitrary clients. Set
+`TRUSTED_PROXY_CIDRS` only to the documented CIDRs of the immediate reverse
+proxies that connect to the backend. The API walks the forwarded chain from
+right to left and selects the nearest untrusted address. Do not copy a client
+IP, a broad public range, or an unverified network into this setting. Without
+the allowlist, rate limits use the direct TCP peer address; on a proxy-hosted
+deployment that may group visitors behind the same proxy. Verify the hosting
+provider's actual proxy behavior before enabling this setting.

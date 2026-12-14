@@ -11,8 +11,8 @@ import asyncio
 import importlib.util
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 from typing import Any
+from urllib.parse import urlsplit
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -39,7 +39,7 @@ def configuration_issues(config: Any) -> list[str]:
     database_url = str(getattr(config, "database_url", "") or "")
     database_host = urlsplit(database_url).hostname if database_url else None
     if (
-        not database_url.startswith(("postgresql+asyncpg://", "postgresql://"))
+        not database_url.startswith(("postgresql+asyncpg://", "postgresql://", "postgres://"))
         or not database_host
         or database_host in {"localhost", "127.0.0.1", "::1"}
     ):
@@ -110,8 +110,11 @@ async def run_preflight(*, probe_storage: bool = False) -> dict[str, Any]:
     redis_client = Redis.from_url(
         settings.redis_url,
         decode_responses=True,
-        socket_connect_timeout=3,
-        socket_timeout=3,
+        max_connections=settings.redis_max_connections,
+        socket_connect_timeout=settings.redis_connect_timeout_seconds,
+        socket_timeout=settings.redis_connect_timeout_seconds,
+        socket_keepalive=True,
+        health_check_interval=30,
     )
     try:
         results["redis"] = {"ok": bool(await redis_client.ping())}

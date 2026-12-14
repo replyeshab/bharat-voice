@@ -11,10 +11,11 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 import jwt
+import structlog
 import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
 from PIL import Image
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -32,6 +33,9 @@ from app.services.sarvam import (
     SarvamProviderError,
 )
 from app.services.video_clock import map_audio_range_to_video_time, normalize_media_clock_sample
+
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/ai", tags=["live translation"])
 
@@ -537,9 +541,14 @@ async def live_translation(websocket: WebSocket):
                             "message": "The speech queue is full. The original transcript was saved; pause the video briefly to let translation catch up.",
                         })
                 elif event_type == "error":
+                    logger.warning(
+                        "live_translation_upstream_error",
+                        event_type=str(event_type),
+                        fatal=bool(event.get("is_fatal")),
+                    )
                     await send_event({
                         "type": "provider.error",
-                        "message": str(event.get("message") or "Speech recognition reported an error.")[:240],
+                        "message": "Speech recognition reported an error. Please continue or restart the live session if this continues.",
                         "fatal": bool(event.get("is_fatal")),
                     })
                     if event.get("is_fatal"):
@@ -590,7 +599,7 @@ async def live_translation(websocket: WebSocket):
                     await send_event({
                         "type": "translation.error",
                         "segment_id": str(item["segment_id"]),
-                        "message": str(exc)[:240],
+                        "message": "This transcript segment could not be processed. Please continue or restart the session.",
                     })
                 except WebSocketDisconnect:
                     return
@@ -651,7 +660,7 @@ async def live_translation(websocket: WebSocket):
                     except (SarvamNotConfigured, SarvamProviderError, ValueError) as exc:
                         await send_event_safely({
                             "type": "translation.warning",
-                            "message": f"A sampled frame could not be analysed: {str(exc)[:180]}",
+                            "message": "A sampled frame could not be analysed. The transcript session can continue.",
                         })
                     except Exception:
                         await send_event_safely({
@@ -707,10 +716,11 @@ async def live_translation(websocket: WebSocket):
         session_status = "interrupted"
         session_error = "The browser tab or extension disconnected."
     except (SarvamNotConfigured, SarvamProviderError) as exc:
+        logger.warning("live_translation_provider_failed", error_type=type(exc).__name__)
         session_status = "failed"
-        session_error = str(exc)[:500]
+        session_error = "The live translation provider is temporarily unavailable."
         try:
-            await send_event({"type": "error", "message": session_error[:240]})
+            await send_event({"type": "error", "message": session_error})
         except Exception:
             pass
     except Exception:

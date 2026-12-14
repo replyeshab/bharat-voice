@@ -3,12 +3,13 @@ import json
 import time
 from uuid import UUID
 
+import structlog
 from arq import Retry
-from arq.connections import RedisSettings
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
 from app.services.bodhan import BodhanClient
 from app.services.google_vision import GoogleVisionClient
@@ -21,6 +22,9 @@ from app.services.sarvam_dubbing import (
     SarvamDubbingClient,
     normalize_dubbing_language,
 )
+
+
+logger = structlog.get_logger(__name__)
 
 
 async def run_ocr(ctx, document_id: str, user_id: str):
@@ -100,7 +104,11 @@ async def run_ocr(ctx, document_id: str, user_id: str):
             await db.commit()
             return {"status": "completed"}
         except Exception as exc:
-            message = str(exc)[:500] or "OCR processing failed"
+            logger.error(
+                "ocr_job_failed",
+                provider=document.ocr_provider,
+                error_type=type(exc).__name__,
+            )
             retryable = isinstance(exc, (StorageError, OSError, TimeoutError))
             if retryable and job.attempts < 2:
                 document.status = ProcessingStatus.queued
@@ -109,12 +117,15 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 job.error_message = document.error_message
                 await db.commit()
                 raise Retry(defer=5) from exc
+            safe_message = (
+                "OCR processing failed. Try again with a clearer file or contact support."
+            )
             document.status = ProcessingStatus.failed
-            document.error_message = message
+            document.error_message = safe_message
             job.status = ProcessingStatus.failed
-            job.error_message = message
+            job.error_message = safe_message
             await db.commit()
-            return {"status": "failed", "reason": message}
+            return {"status": "failed", "reason": safe_message}
 
 
 
@@ -226,17 +237,21 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             return {"status": "completed", "provider_job_id": job_id}
 
         except Exception as exc:
-            message = str(exc)[:500] or "Video dubbing failed."
+            logger.error(
+                "video_dubbing_job_failed",
+                error_type=type(exc).__name__,
+            )
+            safe_message = "Video dubbing could not be completed. Please try again later."
             project.status = "failed"
-            project.error_message = message
+            project.error_message = safe_message
             project.current_step = "Failed"
             await db.commit()
-            return {"status": "failed", "reason": message}
+            return {"status": "failed", "reason": safe_message}
 
 
 class WorkerSettings:
     functions = [run_ocr, run_video_dubbing]
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    redis_settings = get_arq_redis_settings()
     health_check_key = "bharatvoice:arq:worker-health"
     health_check_interval = 30
     max_jobs = 1

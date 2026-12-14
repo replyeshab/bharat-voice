@@ -3,8 +3,6 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 import fitz
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.redis import get_redis_pool
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
 from app.services.bodhan import BODHAN_OCR_LANGUAGES
@@ -33,16 +32,13 @@ async def _enqueue_ocr_job(
 ) -> None:
     """Enqueue OCR with an idempotent initial ID or a unique explicit-retry ID."""
     job_id = f"ocr:{document_id}" if retry_token is None else f"ocr:{document_id}:retry:{retry_token}"
-    redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-    try:
-        await redis.enqueue_job(
-            "run_ocr",
-            str(document_id),
-            str(user_id),
-            _job_id=job_id,
-        )
-    finally:
-        await redis.aclose()
+    redis = get_redis_pool()
+    await redis.enqueue_job(
+        "run_ocr",
+        str(document_id),
+        str(user_id),
+        _job_id=job_id,
+    )
 
 
 def _document_response(document: Document) -> DocumentResponse:
@@ -103,7 +99,7 @@ async def upload_document(
             if source_language not in LANGUAGE_CODES:
                 raise HTTPException(422, "Sarvam Vision does not list this source language.")
             if not settings.sarvam_ready:
-                raise HTTPException(503, "Sarvam Vision Document AI requires SARVAM_API_KEY on the backend.")
+                raise HTTPException(503, "The selected OCR service is not available on this deployment.")
             if ocr_mode != "document":
                 raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
         elif ocr_provider == "google_vision":
@@ -115,7 +111,7 @@ async def upload_document(
             if not settings.google_vision_ready:
                 raise HTTPException(
                     503,
-                    "Google Cloud Vision OCR is not configured. Add GOOGLE_CLOUD_VISION_API_KEY to the backend environment.",
+                    "The selected OCR service is not available on this deployment.",
                 )
         else:
             if source_language not in BODHAN_OCR_LANGUAGES:
@@ -131,7 +127,7 @@ async def upload_document(
             if not settings.bodhan_api_key:
                 raise HTTPException(
                     503,
-                    "Bodhan IndicOCR is not configured. Add BODHAN_API_KEY to the backend environment.",
+                    "The selected OCR service is not available on this deployment.",
                 )
 
         if not paid_ocr_consent:
@@ -229,11 +225,11 @@ async def retry_document_ocr(
         )
 
     if document.ocr_provider == "google_vision" and not settings.google_vision_ready:
-        raise HTTPException(503, "Google Cloud Vision is not configured.")
+        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
     if document.ocr_provider == "sarvam_vision" and not settings.sarvam_ready:
-        raise HTTPException(503, "Sarvam Vision Document AI is not configured.")
+        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
     if document.ocr_provider == "bodhan" and not settings.bodhan_api_key:
-        raise HTTPException(503, "Bodhan IndicOCR is not configured.")
+        raise HTTPException(503, "The selected OCR service is not available on this deployment.")
     if document.ocr_provider not in {"google_vision", "sarvam_vision", "bodhan", "native_document"}:
         raise HTTPException(422, "This document uses an unsupported OCR provider.")
 

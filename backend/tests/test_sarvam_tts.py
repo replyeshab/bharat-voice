@@ -101,7 +101,8 @@ async def test_tts_reports_missing_sarvam_key_as_configuration_error(monkeypatch
         await ai.text_to_speech({"text": "Hello", "language": "en"}, SimpleNamespace())
 
     assert error.value.status_code == 503
-    assert "SARVAM_API_KEY is not configured" in error.value.detail
+    assert "not configured" in error.value.detail
+    assert "API_KEY" not in error.value.detail
     assert "does not list this language" not in error.value.detail
 
 
@@ -122,4 +123,5 @@ async def test_tts_distinguishes_unsupported_language_from_missing_key(monkeypat
         await ai.text_to_speech({"text": "Hello", "language": "sat"}, SimpleNamespace())
 
     assert error.value.status_code == 503
-    assert "does not list this language" in error.value.detail
+    assert "not supported" in error.value.detail
+    assert "API_KEY" not in error.value.detail

@@ -180,7 +180,7 @@ cd backend
 arq app.worker.WorkerSettings
 ~~~
 
-The worker is required for queued OCR and uploaded-video dubbing jobs. The API health endpoints are `/health` (liveness) and `/ready` (PostgreSQL, Redis and ARQ worker readiness); interactive API documentation is available at `/docs`.
+The worker is required for queued OCR and uploaded-video dubbing jobs. The API health endpoints are `/health` (liveness) and `/ready` (aggregate readiness). Interactive API documentation is disabled by default. Enable it locally with `API_DOCS_ENABLED=true`; staging and production reject that setting.
 
 ### Frontend
 
