@@ -715,6 +715,9 @@ async def education_summary(
         "local_layout_enabled": False,
         "formula_candidates": formula_candidates,
         "native_tables": native_tables,
+        "visual_model_status": document_structure.get("visual_model_status", "not_checked"),
+        "math_model_status": document_structure.get("math_model_status", "not_checked"),
+        "handwriting_model_status": document_structure.get("handwriting_model_status", "not_checked"),
         "visual_observations": [
             {
                 "page": item.get("page"),
