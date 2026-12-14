@@ -34,14 +34,23 @@ def test_preflight_rejects_weak_secrets_wildcard_hosts_and_local_runtime():
         allowed_hostnames=["*"],
         database_url="postgresql+asyncpg://user:pass@localhost/db",
         redis_url="redis://localhost:6379/0",
-        storage_backend="local",
     ))
     assert any("SECRET_KEY" in issue for issue in issues)
     assert any("ALLOWED_HOSTS" in issue for issue in issues)
     assert any("DATABASE_URL" in issue for issue in issues)
     assert any("REDIS_URL" in issue for issue in issues)
-    assert any("STORAGE_BACKEND" in issue for issue in issues)
+    assert not any("STORAGE_BACKEND" in issue for issue in issues)
 
+
+
+def test_preflight_accepts_local_storage_without_s3_credentials():
+    issues = configuration_issues(production_config(
+        storage_backend="local",
+        s3_bucket=None,
+        s3_access_key_id=None,
+        s3_secret_access_key=None,
+    ))
+    assert not any("STORAGE_BACKEND" in issue or "S3_" in issue or "S3 credentials" in issue for issue in issues)
 
 def test_preflight_requires_provider_and_storage_credentials():
     issues = configuration_issues(production_config(

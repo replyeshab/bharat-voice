@@ -11,7 +11,7 @@ Run these as separate services:
 - **ARQ worker** — required for document OCR and uploaded-video dubbing.
 - **PostgreSQL** — persistent user, document, job, transcript and video-dubbing state.
 - **Redis** — ARQ queue, request rate limiting and worker heartbeat.
-- **Private object storage** — S3-compatible storage recommended for production; do not rely on an ephemeral container filesystem for user uploads.
+- **File storage** — local storage is supported for demos and temporary deployments. Render's free filesystem is ephemeral, so uploaded files can disappear after restarts, redeploys or spin-down. Use private S3-compatible storage for durable production uploads.
 
 The upload API stores the source privately and enqueues OCR. It does not wait for the OCR provider. A running ARQ worker is therefore a hard dependency for document extraction.
 
@@ -23,7 +23,7 @@ Use the exact environment variable names defined in backend/app/core/config.py a
 - A unique SECRET_KEY of at least 32 characters.
 - CORS_ORIGINS and ALLOWED_HOSTS restricted to the deployed frontend/API domains.
 - DATABASE_URL for PostgreSQL and REDIS_URL for a private Redis instance.
-- STORAGE_BACKEND=s3 with a private bucket and credentials; set the endpoint for S3-compatible providers that require one.
+- STORAGE_BACKEND=local for temporary/demo deployments (no S3 variables required). On Render Free, this is ephemeral and uploaded files are not durable. For durable user uploads, choose STORAGE_BACKEND=s3 with a private bucket and credentials; set the endpoint for S3-compatible providers that require one.
 - SARVAM_API_KEY for summary synthesis, translation, live STT/TTS, Sarvam Vision and video dubbing features used by the product.
 - GOOGLE_CLOUD_VISION_API_KEY and/or BODHAN_API_KEY only when those OCR providers are offered to learners.
 - Email credentials and a verified sender when password-reset email is enabled.
@@ -106,7 +106,7 @@ PRs #37, #36, #34, #33, #26, #24 and #5 are confirmed merged. PR #38 (local DOCX
 - `backend/app/evaluation/document_quality.py`: CER/WER, whitespace-only LaTeX comparison, matrix dimensions/entries and region IoU metrics.
 - `backend/app/evaluation/office_quality.py`: DOCX/PPTX extraction scoring against human-reviewed references.
 - `backend/app/evaluation/video_clock_metrics.py`: timestamp coverage, absolute error and signed bias per browser scenario.
-- `backend/app/ops/production_preflight.py`: production configuration, database, migration, Redis, ARQ worker heartbeat and optional S3 put/get/delete checks.
+- `backend/app/ops/production_preflight.py`: production configuration, database, migration, Redis, ARQ worker heartbeat and optional put/get/delete checks against the selected storage backend.
 
 Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_EVALUATION_RUNBOOK.md). Browser scenarios are in [VIDEO_CLOCK_VALIDATION.md](VIDEO_CLOCK_VALIDATION.md).
 
@@ -115,7 +115,7 @@ Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_
 
 ## 9. API, Redis and database hardening
 
-- Production/staging startup rejects local/default PostgreSQL and Redis URLs, unauthenticated data-service URLs, ephemeral local storage and API-doc opt-in; it requires a unique secret key and private S3-compatible storage. Development may continue to use local services.
+- Production/staging startup rejects local/default PostgreSQL and Redis URLs, unauthenticated data-service URLs and API-doc opt-in; it requires a unique secret key. Local file storage is permitted as a temporary deployment choice, but it is ephemeral on Render Free and is not suitable for durable user uploads. Use private S3-compatible storage before relying on persistent user documents. Development may continue to use local services.
 - Swagger, ReDoc and the OpenAPI endpoint are disabled by default; they require explicit `API_DOCS_ENABLED=true` in development and production rejects that setting. Keep interactive documentation local or behind a separately authenticated internal documentation environment.
 - Redis connections have an explicit per-process cap, socket timeouts and connection health checks. The rate-limit counter increment and first expiry are performed atomically.
 - Rate-limit keys are HMAC-derived; raw client IP addresses and request paths are not stored in Redis key names.

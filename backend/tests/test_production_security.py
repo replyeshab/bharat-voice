@@ -237,16 +237,34 @@ def test_unknown_environment_name_is_rejected():
 
 
 
-def test_production_rejects_ephemeral_local_storage():
-    with pytest.raises(ValidationError, match="Production storage requires S3"):
+def test_production_accepts_local_storage_without_s3_credentials():
+    settings = Settings(
+        _env_file=None,
+        app_env="production",
+        secret_key="production-secret-" + "x" * 40,
+        storage_backend="local",
+        s3_bucket="",
+        s3_access_key_id=None,
+        s3_secret_access_key=None,
+        cors_origins="https://bharatvoice.live",
+        allowed_hosts="bharatvoice.live",
+        database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+        redis_url="rediss://default:password@redis.internal:6379/0",
+    )
+
+    assert settings.storage_backend == "local"
+
+
+def test_production_still_requires_credentials_when_s3_storage_is_selected():
+    with pytest.raises(ValidationError, match="S3 storage requires"):
         Settings(
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
-            storage_backend="local",
+            storage_backend="s3",
             s3_bucket="private-test-bucket",
-            s3_access_key_id="test-access-key",
-            s3_secret_access_key="test-secret-key",
+            s3_access_key_id=None,
+            s3_secret_access_key=None,
             cors_origins="https://bharatvoice.live",
             allowed_hosts="bharatvoice.live",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
