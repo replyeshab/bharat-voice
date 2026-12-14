@@ -7,16 +7,12 @@ import structlog
 from arq import Retry
 from sqlalchemy import select
 
-from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
-from app.services.bodhan import BodhanClient
-from app.services.google_vision import GoogleVisionClient
 from app.services.office_documents import extract_office_document_text
-from app.services.sarvam import SarvamClient, SarvamNotConfigured, SarvamProviderError
-from app.services.sarvam_document_ai import SarvamDocumentAIClient
 from app.services.storage import StorageError, get_storage
+from app.services.local_ocr import LocalOCRClient, detect_script_language
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
     SarvamDubbingClient,
@@ -58,11 +54,14 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                         "format": document.original_filename.rsplit(".", 1)[-1].lower(),
                         "extraction": "local_ooxml",
                         "pagination": "slide-based" if document.original_filename.lower().endswith(".pptx") else "flow-layout",
+                        "remote_processing": False,
                     },
                     ensure_ascii=False,
                 )
-            elif document.ocr_provider == "sarvam_vision":
-                parsed = await SarvamDocumentAIClient().parse_document(
+            else:
+                # All legacy provider selections are deliberately ignored. Reprocessing
+                # always uses the local Tesseract pipeline; no cloud OCR API is called.
+                parsed = await LocalOCRClient().extract_document_async(
                     content,
                     document.original_filename,
                     document.content_type,
@@ -70,33 +69,12 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 )
                 text = parsed["text"]
                 document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
-            elif document.ocr_provider == "bodhan":
-                text = await BodhanClient().extract_document_text(
-                    content, document.content_type
-                )
-            elif document.ocr_provider == "google_vision":
-                vision = GoogleVisionClient()
-                if document.ocr_mode == "scene":
-                    text = await vision.extract_scene_text(
-                        content, document.content_type, document.source_language
-                    )
-                else:
-                    text = await vision.extract_document_text(
-                        content, document.content_type, document.source_language
-                    )
-            else:
-                raise ValueError(f"Unsupported OCR provider: {document.ocr_provider}")
+                document.ocr_provider = "local_ocr"
+                document.detected_language = detect_script_language(text)
+                document.language_confidence = None
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
             document.ocr_text = text[:100000]
-            if settings.sarvam_ready:
-                try:
-                    prediction = await SarvamClient().detect_language(text[:1000])
-                    if prediction:
-                        document.detected_language, document.language_confidence = prediction
-                except (SarvamNotConfigured, SarvamProviderError):
-                    # OCR remains valid even when text-LID is unavailable or the script is unsupported.
-                    pass
             document.status = ProcessingStatus.completed
             job.status = ProcessingStatus.completed
             job.error_message = None
