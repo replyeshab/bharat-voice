@@ -3,7 +3,6 @@ from fastapi import APIRouter
 from app.core.config import settings
 from app.services.sarvam import (
     DETECTION_LANGUAGES,
-    LANGUAGE_CODES,
     SPEECH_LANGUAGES,
     TRANSLATION_LANGUAGES,
     TTS_LANGUAGES,
