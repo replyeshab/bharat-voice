@@ -66,7 +66,7 @@ def _document_response(document: Document) -> DocumentResponse:
 @router.post("", response_model=DocumentResponse, status_code=status.HTTP_202_ACCEPTED)
 async def upload_document(
     file: UploadFile = File(...),
-    source_language: str = Form(default="en"),
+    source_language: str = Form(default="auto"),
     paid_ocr_consent: bool = Form(default=False),
     ocr_mode: str = Form(default="document"),
     ocr_provider: str = Form(default="local_ocr"),
