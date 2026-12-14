@@ -23,6 +23,7 @@ from pytesseract import Output
 
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+from app.services.local_math_ocr import recognize_formula_candidates
 
 TESSERACT_LANGUAGES = {
     "en": "eng",
@@ -387,11 +388,45 @@ def _tesseract_blocks(
     return lines, review_regions
 
 
+def _visual_review_regions(page: fitz.Page, page_number: int) -> list[dict[str, Any]]:
+    """Identify substantial embedded images and vector-heavy regions for visual review."""
+    regions: list[dict[str, Any]] = []
+    page_area = max(float(page.rect.width * page.rect.height), 1.0)
+    try:
+        for image_index, image_info in enumerate(page.get_images(full=True)):
+            xref = int(image_info[0])
+            for rect_index, rect in enumerate(page.get_image_rects(xref)):
+                area_ratio = max(0.0, float(rect.width * rect.height)) / page_area
+                if area_ratio < 0.025:
+                    continue
+                regions.append({
+                    "page": page_number,
+                    "region_id": f"p{page_number}-embedded-image-{image_index}-{rect_index}",
+                    "detected_kind": "embedded_image_or_diagram",
+                    "bbox_norm": [
+                        max(0.0, min(1.0, rect.x0 / max(page.rect.width, 1.0))),
+                        max(0.0, min(1.0, rect.y0 / max(page.rect.height, 1.0))),
+                        max(0.0, min(1.0, rect.x1 / max(page.rect.width, 1.0))),
+                        max(0.0, min(1.0, rect.y1 / max(page.rect.height, 1.0))),
+                    ],
+                    "area_ratio": round(area_ratio, 4),
+                    "status": "needs_visual_review",
+                    "needs_human_review": True,
+                    "note": "The original visual is retained in the source PDF; no caption or diagram meaning has been inferred.",
+                })
+                if len(regions) >= 20:
+                    return regions
+    except (RuntimeError, ValueError):
+        pass
+    return regions
+
+
 def _extract_document_sync(
     content: bytes,
     filename: str,
     content_type: str,
     source_language: str,
+    math_model_path: Path | None = None,
 ) -> dict[str, Any]:
     if not content:
         raise LocalOCRError("The uploaded document is empty.")
@@ -418,12 +453,15 @@ def _extract_document_sync(
         pages: list[dict[str, Any]] = []
         text_pages: list[str] = []
         review_regions: list[dict[str, Any]] = []
+        formula_candidates: list[dict[str, Any]] = []
+        visual_regions: list[dict[str, Any]] = []
         handwriting_candidates_used = 0
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
             page_number = page_index + 1
             native_blocks = _native_pdf_blocks(page) if content_type == "application/pdf" else []
             native_text = _normalise_text("\n".join(item["text"] for item in native_blocks))
+            image: Image.Image | None = None
             if _usable_text(native_text):
                 blocks = native_blocks
                 extraction_method = "embedded_pdf_text"
@@ -443,6 +481,32 @@ def _extract_document_sync(
                 )
                 review_regions.extend(review)
                 extraction_method = "tesseract_local"
+
+            # Math recognition is opt-in and local-only. Searchable PDF pages are
+            # rendered only when this optional candidate recognizer is enabled.
+            if math_model_path is not None and page_index < max(
+                0, int(settings.math_ocr_max_pages or 0)
+            ):
+                if image is None:
+                    image = _render_page(page)
+                try:
+                    page_formulas = recognize_formula_candidates(
+                        image, blocks, page_number, math_model_path
+                    )
+                    formula_candidates.extend(page_formulas)
+                    review_regions.extend(page_formulas)
+                except Exception as exc:
+                    review_regions.append({
+                        "page": page_number,
+                        "region_id": f"p{page_number}-formula-engine",
+                        "detected_kind": "mathematical_formula",
+                        "status": "needs_human_review",
+                        "needs_human_review": True,
+                        "error": f"Local formula OCR unavailable: {type(exc).__name__}",
+                    })
+
+            page_visual_regions = _visual_review_regions(page, page_number)
+            visual_regions.extend(page_visual_regions)
             page_text = "\n".join(
                 str(item.get("text") or "").strip()
                 for item in blocks
@@ -458,6 +522,10 @@ def _extract_document_sync(
                     (item.get("detected_script") for item in blocks if item.get("detected_script")),
                     detect_script_language(page_text) if page_text else None,
                 ),
+                "formula_candidates": [
+                    item for item in formula_candidates if item.get("page") == page_number
+                ],
+                "visual_regions": page_visual_regions,
             })
             if page_text:
                 text_pages.append(f"--- Page {page_number} ---\n{page_text}")
@@ -479,6 +547,11 @@ def _extract_document_sync(
                 "language_detection_mode": "local_script_osd" if source_language in {"", "auto", "unknown"} else "user_language_hint",
                 "pages": pages,
                 "review_regions": review_regions[:MAX_REVIEW_REGIONS],
+                "formula_candidates": formula_candidates[:MAX_REVIEW_REGIONS],
+                "formula_ocr_enabled": bool(math_model_path),
+                "formula_ocr_provider": "Pix2Text MFR-1.5 (local)" if math_model_path else None,
+                "visual_regions": visual_regions[:MAX_REVIEW_REGIONS],
+                "visual_understanding": "not_available_local_review_only" if visual_regions else "no_large_embedded_images_detected",
                 "handwriting_model_enabled": bool(
                     getattr(settings, "handwriting_ocr_enabled", False)
                     and getattr(settings, "handwriting_ocr_model_path", "")
@@ -510,12 +583,25 @@ class LocalOCRClient:
         content_type: str,
         source_language: str,
     ) -> dict[str, Any]:
+        math_model_path = None
+        if settings.math_ocr_enabled:
+            from app.services.local_math_ocr import (
+                LocalMathOCRError,
+                prepare_math_model_path,
+            )
+
+            try:
+                math_model_path = await prepare_math_model_path()
+            except LocalMathOCRError:
+                # OCR still succeeds; unsupported math regions are left for review.
+                math_model_path = None
         return await asyncio.to_thread(
-            self.extract_document,
+            _extract_document_sync,
             content,
             filename,
             content_type,
             source_language,
+            math_model_path,
         )
 
 
@@ -542,6 +628,7 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             "ocr_confidence": item.get("ocr_confidence"),
             "candidate_type": item.get("candidate_type"),
             "status": "model_interpretation_unverified" if candidate else "needs_human_review",
+            "formula_candidates": [],
             "needs_human_review": True,
             "observation": {
                 "transcription": candidate,
