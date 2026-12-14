@@ -32,7 +32,7 @@ from app.services.learning_retrieval import (
     EvidenceDocument,
     document_page_count,
     retrieve_evidence_across_documents,
-    retrieve_evidence,
+    chunk_document_text,
 )
 from app.services.sarvam import (
     LANGUAGE_CODES,
@@ -559,13 +559,27 @@ async def education_summary(
             )
             raise HTTPException(503, str(exc)) from exc
 
-    concept_evidence = await asyncio.to_thread(
-        retrieve_evidence,
+    concept_chunks = await asyncio.to_thread(
+        chunk_document_text,
         source_text,
-        "main concepts definitions key principles assumptions formulas examples worked derivations",
-        limit=8,
-        source_id=str(document.id),
+        1000,
     )
+    # Sample across the whole document so non-Latin material is not lost because
+    # a fixed English retrieval query has no shared vocabulary with the source.
+    if len(concept_chunks) > 8:
+        selected_indices = [
+            round(index * (len(concept_chunks) - 1) / 7)
+            for index in range(8)
+        ]
+        concept_chunks = [concept_chunks[index] for index in selected_indices]
+    concept_evidence = [
+        {
+            "reference_id": index,
+            "page_number": page_number,
+            "text": text,
+        }
+        for index, (page_number, text) in enumerate(concept_chunks, 1)
+    ]
     conceptual_explanation = ""
     conceptual_explanation_source = ""
     conceptual_sources: list[dict] = []
@@ -574,12 +588,12 @@ async def education_summary(
     if concept_evidence:
         concept_parts = []
         for item in concept_evidence:
-            page = f" [Page {item.page_number}]" if item.page_number else ""
+            page = f" [Page {item['page_number']}]" if item["page_number"] else ""
             concept_parts.append(
-                f"[S{item.reference_id}] [{document.original_filename}]{page}\n{item.text}"
+                f"[S{item['reference_id']}] [{document.original_filename}]{page}\n{item['text']}"
             )
         concept_evidence_block = "\n\n".join(concept_parts)
-        concept_ids = {f"S{item.reference_id}" for item in concept_evidence}
+        concept_ids = {f"S{item["reference_id"]}" for item in concept_evidence}
         concept_prompt = (
             f"Explain the central ideas in this material for a student. "
             f"Summary style: {payload.summary_style}. "
@@ -612,13 +626,13 @@ async def education_summary(
                 )
             else:
                 for item in concept_evidence:
-                    if f"S{item.reference_id}" in used_concept_ids:
+                    if f"S{item['reference_id']}" in used_concept_ids:
                         conceptual_sources.append({
-                            "reference_id": item.reference_id,
-                            "document_id": item.document_id,
-                            "document_name": item.document_name,
-                            "page_number": item.page_number,
-                            "excerpt": item.text[:650],
+                            "reference_id": item["reference_id"],
+                            "document_id": str(document.id),
+                            "document_name": document.original_filename,
+                            "page_number": item["page_number"],
+                            "excerpt": item["text"][:650],
                         })
                 conceptual_explanation = conceptual_explanation_source
                 if normalized_language != source_language:
