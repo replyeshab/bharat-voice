@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,29 @@ async def prepare_local_vision_model_path() -> Path | None:
     return root
 
 
+def _memory_limit_gb() -> float | None:
+    """Read the container memory limit where available, then fall back to host RAM."""
+    for candidate in (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ):
+        try:
+            raw = candidate.read_text(encoding="ascii").strip()
+            if raw and raw != "max":
+                value = int(raw)
+                if value > 0:
+                    return value / (1024 ** 3)
+        except (OSError, ValueError):
+            continue
+    try:
+        return (
+            int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+            / (1024 ** 3)
+        )
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def _load_model(model_path: Path):
     global _MODEL, _PROCESSOR, _MODEL_PATH
     resolved = str(model_path.resolve())
@@ -61,6 +85,21 @@ def _load_model(model_path: Path):
         try:
             import torch
             from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+
+            if torch.cuda.is_available():
+                _, total_vram = torch.cuda.mem_get_info()
+                if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
+                    raise LocalVisionError(
+                        f"Local vision needs at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
+                    )
+                target_device = "cuda"
+            else:
+                memory_limit = _memory_limit_gb()
+                if memory_limit is not None and memory_limit < float(settings.local_vision_min_ram_gb):
+                    raise LocalVisionError(
+                        f"Local vision needs at least {settings.local_vision_min_ram_gb:.1f} GB container RAM."
+                    )
+                target_device = "cpu"
 
             processor = AutoProcessor.from_pretrained(
                 resolved,
@@ -78,9 +117,13 @@ def _load_model(model_path: Path):
                 low_cpu_mem_usage=True,
                 attn_implementation="sdpa",
             )
-            if not torch.cuda.is_available():
-                model.to("cpu")
+            model.to(target_device)
             model.eval()
+        except LocalVisionError:
+            _MODEL = None
+            _PROCESSOR = None
+            _MODEL_PATH = None
+            raise
         except Exception as exc:
             _MODEL = None
             _PROCESSOR = None
