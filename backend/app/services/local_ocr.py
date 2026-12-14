@@ -24,6 +24,10 @@ from pytesseract import Output
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.local_math_ocr import recognize_formula_candidates
+from app.services.local_visual_understanding import (
+    describe_visual_regions_sync,
+    prepare_local_vision_model_path,
+)
 
 TESSERACT_LANGUAGES = {
     "en": "eng",
@@ -523,6 +527,7 @@ def _extract_document_sync(
     content_type: str,
     source_language: str,
     math_model_path: Path | None = None,
+    visual_model_path: Path | None = None,
 ) -> dict[str, Any]:
     if not content:
         raise LocalOCRError("The uploaded document is empty.")
@@ -552,6 +557,7 @@ def _extract_document_sync(
         formula_candidates: list[dict[str, Any]] = []
         visual_regions: list[dict[str, Any]] = []
         handwriting_candidates_used = 0
+        visual_candidates_used = 0
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
             page_number = page_index + 1
@@ -606,6 +612,38 @@ def _extract_document_sync(
                     })
 
             page_visual_regions = _visual_review_regions(page, page_number)
+            if (
+                visual_model_path is not None
+                and page_index < max(0, int(settings.local_vision_max_pages or 0))
+                and visual_candidates_used < max(0, int(settings.local_vision_max_regions or 0))
+                and page_visual_regions
+            ):
+                if image is None:
+                    image = _render_page(page)
+                try:
+                    candidate_regions = describe_visual_regions_sync(
+                        image,
+                        page_visual_regions,
+                        visual_model_path,
+                        max_candidates=min(
+                            8,
+                            int(settings.local_vision_max_regions or 8) - visual_candidates_used,
+                        ),
+                    )
+                    candidates_by_id = {
+                        item.get("region_id"): item
+                        for item in candidate_regions
+                        if item.get("region_id")
+                    }
+                    page_visual_regions = [
+                        {**region, **candidates_by_id.get(region.get("region_id"), {})}
+                        for region in page_visual_regions
+                    ]
+                    visual_candidates_used += len(candidate_regions)
+                except Exception as exc:
+                    for region in page_visual_regions:
+                        region.setdefault("note", "Local vision analysis could not be completed; inspect the original page.")
+                        region["vision_error"] = type(exc).__name__
             visual_regions.extend(page_visual_regions)
             for table in native_tables:
                 table_rows = table.get("rows") or []
@@ -680,7 +718,15 @@ def _extract_document_sync(
                 "native_tables": [
                     table for item in pages for table in item.get("tables", [])
                 ],
-                "visual_understanding": "local_layout_regions_detected_review_required" if visual_regions else "no_large_embedded_images_detected",
+                "visual_model_enabled": bool(visual_model_path),
+                "visual_candidates_generated": visual_candidates_used,
+                "visual_understanding": (
+                    "local_vision_candidates_unverified"
+                    if visual_candidates_used else
+                    "visual_regions_detected_manual_review_required"
+                    if visual_regions else
+                    "no_large_embedded_images_detected"
+                ),
                 "handwriting_model_enabled": bool(
                     getattr(settings, "handwriting_ocr_enabled", False)
                     and (
@@ -728,6 +774,14 @@ class LocalOCRClient:
                 # Preserve the base OCR; do not invent a handwriting transcription.
                 _HANDWRITING_MODEL_PATH_OVERRIDE = None
 
+        visual_model_path = None
+        if settings.local_vision_enabled:
+            try:
+                visual_model_path = await prepare_local_vision_model_path()
+            except Exception:
+                # Vision is supplementary; OCR and document text remain available.
+                visual_model_path = None
+
         math_model_path = None
         if settings.math_ocr_enabled:
             from app.services.local_math_ocr import (
@@ -747,6 +801,7 @@ class LocalOCRClient:
             content_type,
             source_language,
             math_model_path,
+            visual_model_path,
         )
 
 
