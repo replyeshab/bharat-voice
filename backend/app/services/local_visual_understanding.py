@@ -191,8 +191,19 @@ def _describe_sync(
     for item in candidates:
         crop = _crop_region(image, item["bbox_norm"])
         if crop is None:
+            results.append({
+                **item,
+                "candidate_description": None,
+                "candidate_transcription": None,
+                "candidate_latex": None,
+                "visual_model": "Qwen2.5-VL (local)",
+                "skip_reason": "region_crop_too_small_or_invalid",
+                "status": "needs_visual_review",
+                "needs_human_review": True,
+            })
             continue
-        if item.get("task_kind") == "handwriting_ocr":
+        task_kind = item.get("task_kind")
+        if task_kind == "handwriting_ocr":
             instructions = (
                 "Inspect this crop from a multilingual study document. First decide whether "
                 "the text is handwritten, printed, or mixed. Return a JSON object with keys "
@@ -203,6 +214,17 @@ def _describe_sync(
                 "or invent unclear characters. Use [unclear] only for unreadable spans. "
                 "If the crop is printed, still transcribe it faithfully and set "
                 "handwriting_detected to false. Mark language_guess as null when uncertain."
+            )
+        elif task_kind == "math_formula_ocr":
+            instructions = (
+                "Transcribe the mathematical expression in this crop into syntactically valid "
+                "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
+                "visible operator, sign, number, variable, superscript, subscript, fraction, "
+                "root, bracket, matrix, Greek symbol, integral, summation, limit, and equation "
+                "alignment. Preserve line breaks for multi-line derivations. Return only a JSON "
+                "object with keys latex, confidence, and uncertainties. If a symbol is unclear, "
+                "write \\text{[unclear]} at that position and describe the uncertainty; never "
+                "guess it. Treat the original image as the source of truth."
             )
         else:
             instructions = (
@@ -264,18 +286,43 @@ def _describe_sync(
         except (json.JSONDecodeError, TypeError, ValueError):
             parsed = {}
 
-        description = "" if item.get("task_kind") == "handwriting_ocr" else str(parsed.get("description") or raw).strip()[:1800]
-        transcription = str(
-            parsed.get("transcription") or parsed.get("text") or ""
-        ).strip()[:1800]
+        is_formula_task = task_kind == "math_formula_ocr"
+        is_handwriting_task = task_kind == "handwriting_ocr"
+        if is_formula_task:
+            latex = str(
+                parsed.get("latex")
+                or parsed.get("latex_candidate")
+                or parsed.get("transcription")
+                or (raw if not parsed else "")
+            ).strip()
+            for fence in ("latex", "tex", ""):
+                latex = latex.removeprefix(f"\`\`\`{fence}").strip()
+            latex = latex.removesuffix("\`\`\`").strip()
+            description = ""
+            transcription = latex[:4000]
+            candidate_latex = latex[:4000]
+        else:
+            description = "" if is_handwriting_task else str(
+                parsed.get("description") or raw
+            ).strip()[:1800]
+            transcription = str(
+                parsed.get("transcription") or parsed.get("text") or ""
+            ).strip()[:1800]
+            candidate_latex = None
+
         visible_text = parsed.get("visible_text") or parsed.get("visible_labels") or []
         relationships = parsed.get("relationships") or []
         uncertainties = parsed.get("uncertainties") or []
-        candidate_ok = bool(transcription) if item.get("task_kind") == "handwriting_ocr" else bool(description)
+        candidate_ok = (
+            bool(candidate_latex) if is_formula_task else
+            bool(transcription) if is_handwriting_task else
+            bool(description)
+        )
         results.append({
             **item,
             "candidate_description": description or None,
             "candidate_transcription": transcription or None,
+            "candidate_latex": candidate_latex or None,
             "handwriting_detected": parsed.get("handwriting_detected"),
             "candidate_language_guess": parsed.get("language_guess"),
             "candidate_confidence": parsed.get("confidence"),
