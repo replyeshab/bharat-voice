@@ -83,10 +83,9 @@ async def list_languages():
             "supported_modes": ["document"] if local_ocr_supported else [],
             "providers": local_provider_options,
             "note": (
-            "Document OCR uses local Tesseract with the language data installed in the backend image; no hosted OCR API is called. "
-            "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
-            "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
-            "Translation, speech recognition and TTS remain separate product capabilities."
-
-        ),
+                "Document OCR uses local Tesseract with the language data installed in the backend image; no hosted OCR API is called. "
+                "Some regional scripts use a script-compatible baseline and must be checked carefully against the source image. "
+                "Unsupported scripts are reported as unavailable rather than silently routed to a paid provider. "
+                "Translation, speech recognition and TTS remain separate product capabilities."
+            ),
     }
