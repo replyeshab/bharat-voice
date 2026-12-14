@@ -78,7 +78,13 @@ def _normalise_text(value: str) -> str:
 
 def _tesseract_language(source_language: str) -> str:
     code = (source_language or "en").strip().lower().replace("_", "-").split("-", 1)[0]
-    return TESSERACT_LANGUAGES.get(code, "eng")
+    try:
+        return TESSERACT_LANGUAGES[code]
+    except KeyError as exc:
+        raise LocalOCRError(
+            f"Local OCR does not have an installed language mapping for '{code}'. "
+            "Choose a language listed by the local OCR capability endpoint."
+        ) from exc
 
 
 def _usable_text(value: str) -> bool:
@@ -86,21 +92,23 @@ def _usable_text(value: str) -> bool:
 
 
 def detect_script_language(value: str) -> str | None:
-    """Lightweight Unicode-script hint; deliberately does not claim language confidence."""
-    counts = {"bn": 0, "hi": 0, "gu": 0, "pa": 0, "or": 0, "ta": 0, "te": 0, "kn": 0, "ml": 0}
+    """Return only high-confidence, script-distinct hints; ambiguous scripts abstain."""
+    counts = {"bn": 0, "gu": 0, "pa": 0, "or": 0, "ta": 0, "te": 0, "kn": 0, "ml": 0}
+    latin_count = 0
     total = 0
     ranges = {
-        "bn": (0x0980, 0x09FF), "hi": (0x0900, 0x097F),
-        "gu": (0x0A80, 0x0AFF), "pa": (0x0A00, 0x0A7F),
-        "or": (0x0B00, 0x0B7F), "ta": (0x0B80, 0x0BFF),
-        "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF),
-        "ml": (0x0D00, 0x0D7F),
+        "bn": (0x0980, 0x09FF), "gu": (0x0A80, 0x0AFF),
+        "pa": (0x0A00, 0x0A7F), "or": (0x0B00, 0x0B7F),
+        "ta": (0x0B80, 0x0BFF), "te": (0x0C00, 0x0C7F),
+        "kn": (0x0C80, 0x0CFF), "ml": (0x0D00, 0x0D7F),
     }
     for character in value:
         if not character.isalpha():
             continue
         total += 1
         point = ord(character)
+        if 0x0041 <= point <= 0x024F:
+            latin_count += 1
         for code, (start, end) in ranges.items():
             if start <= point <= end:
                 counts[code] += 1
@@ -108,8 +116,12 @@ def detect_script_language(value: str) -> str | None:
     if total < 20:
         return None
     code, count = max(counts.items(), key=lambda item: item[1])
-    return code if count / total >= 0.65 else ("en" if sum(counts.values()) / total < 0.10 else None)
-
+    if count / total >= 0.65:
+        return code
+    if latin_count / total >= 0.90:
+        return "en"
+    # Devanagari and Bengali-Assamese block text cannot safely identify a language.
+    return None
 
 def _render_page(page: fitz.Page) -> Image.Image:
     pixmap = page.get_pixmap(
