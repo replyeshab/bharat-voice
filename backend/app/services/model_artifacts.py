@@ -73,7 +73,11 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
         for member in archive.getmembers():
             relative = PurePosixPath(member.name)
             parts = tuple(part for part in relative.parts if part not in {"", "."})
-            if relative.is_absolute() or not parts or any(part == ".." for part in parts):
+            if relative.is_absolute() or any(part == ".." for part in parts):
+                raise ModelArtifactError("The model archive contains an unsafe path.")
+            if not parts and member.isdir():
+                continue
+            if not parts:
                 raise ModelArtifactError("The model archive contains an unsafe path.")
             if not (member.isdir() or member.isfile()):
                 raise ModelArtifactError("The model archive contains a link or special file.")
