@@ -541,9 +541,14 @@ async def live_translation(websocket: WebSocket):
                             "message": "The speech queue is full. The original transcript was saved; pause the video briefly to let translation catch up.",
                         })
                 elif event_type == "error":
+                    logger.warning(
+                        "live_translation_upstream_error",
+                        event_type=str(event_type),
+                        fatal=bool(event.get("is_fatal")),
+                    )
                     await send_event({
                         "type": "provider.error",
-                        "message": str(event.get("message") or "Speech recognition reported an error.")[:240],
+                        "message": "Speech recognition reported an error. Please continue or restart the live session if this continues.",
                         "fatal": bool(event.get("is_fatal")),
                     })
                     if event.get("is_fatal"):
