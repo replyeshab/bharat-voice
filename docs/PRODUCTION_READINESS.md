@@ -115,7 +115,7 @@ Run commands and dataset schemas are in [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_
 
 ## 9. API, Redis and database hardening
 
-- Production startup rejects local/default PostgreSQL and Redis URLs and requires a unique secret key. Development may continue to use local services.
+- Production/staging startup rejects local/default PostgreSQL and Redis URLs, unauthenticated data-service URLs, ephemeral local storage and API-doc opt-in; it requires a unique secret key and private S3-compatible storage. Development may continue to use local services.
 - Swagger, ReDoc and the OpenAPI endpoint are disabled by default; they require explicit `API_DOCS_ENABLED=true` in development and production rejects that setting. Keep interactive documentation local or behind a separately authenticated internal documentation environment.
 - Redis connections have an explicit per-process cap, socket timeouts and connection health checks. The rate-limit counter increment and first expiry are performed atomically.
 - Rate-limit keys are HMAC-derived; raw client IP addresses and request paths are not stored in Redis key names.
