@@ -176,3 +176,14 @@ def test_production_rejects_api_docs_even_when_explicitly_enabled():
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
             redis_url="rediss://default:password@redis.internal:6379/0",
         )
+
+
+
+def test_environment_aliases_are_normalized():
+    assert Settings(_env_file=None, app_env="PROD").app_env == "production"
+    assert Settings(_env_file=None, app_env=" dev ").app_env == "development"
+
+
+def test_unknown_environment_name_is_rejected():
+    with pytest.raises(ValidationError, match="APP_ENV"):
+        Settings(_env_file=None, app_env="public")
