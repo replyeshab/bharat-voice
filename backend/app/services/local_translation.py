@@ -182,9 +182,17 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
 
 
 async def translate_text(text: str, source_language: str, target_language: str) -> str:
+    source = _normalise_language(source_language)
+    target = _normalise_language(target_language)
+    if source not in LANGUAGE_TAGS or target not in LANGUAGE_TAGS:
+        raise LocalTranslationError(
+            "This offline model supports English and the 22 scheduled Indic languages."
+        )
+    if source == target:
+        return text
+    family = _model_family(source, target)
     model_root = settings.indictrans2_model_root
-    required_families = ("en-indic", "indic-en", "indic-indic")
-    if not model_root or not all((Path(model_root).expanduser() / family).is_dir() for family in required_families):
+    if not model_root or not (Path(model_root).expanduser() / family).is_dir():
         try:
             from app.services.model_artifacts import prepare_model_artifact
 
@@ -193,6 +201,10 @@ async def translate_text(text: str, source_language: str, target_language: str) 
             raise LocalTranslationError(
                 "The offline IndicTrans2 model bundle is not available from private B2 storage."
             ) from exc
+    if not (Path(model_root).expanduser() / family).is_dir():
+        raise LocalTranslationError(
+            f"The private IndicTrans2 archive does not contain the required '{family}' model."
+        )
     return await asyncio.to_thread(
-        translate_text_sync, text, source_language, target_language, model_root
+        translate_text_sync, text, source, target, model_root
     )
