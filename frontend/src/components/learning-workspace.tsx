@@ -230,16 +230,27 @@ const dubbingLanguages = [
 
 const languages = [
   { code: "en", label: "English" },
+  { code: "as", label: "অসমীয়া · Assamese" },
   { code: "bn", label: "বাংলা · Bengali" },
-  { code: "hi", label: "हिन्दी · Hindi" },
-  { code: "ta", label: "தமிழ் · Tamil" },
-  { code: "te", label: "తెలుగు · Telugu" },
-  { code: "mr", label: "मराठी · Marathi" },
+  { code: "brx", label: "बड़ो · Bodo" },
+  { code: "doi", label: "डोगरी · Dogri" },
   { code: "gu", label: "ગુજરાતી · Gujarati" },
-  { code: "kn", label: "ಕನ್ನಡ · Kannada" },
+  { code: "hi", label: "हिन्दी · Hindi" },
+  { code: "ks", label: "کٲشُر · Kashmiri" },
+  { code: "kok", label: "कोंकणी · Konkani" },
+  { code: "mai", label: "मैथिली · Maithili" },
   { code: "ml", label: "മലയാളം · Malayalam" },
+  { code: "mni", label: "মৈতৈলোন্ · Manipuri" },
+  { code: "mr", label: "मराठी · Marathi" },
+  { code: "ne", label: "नेपाली · Nepali" },
   { code: "or", label: "ଓଡ଼ିଆ · Odia" },
   { code: "pa", label: "ਪੰਜਾਬੀ · Punjabi" },
+  { code: "sa", label: "संस्कृतम् · Sanskrit" },
+  { code: "sat", label: "ᱥᱟᱱᱛᱟᱲᱤ · Santali" },
+  { code: "sd", label: "سنڌي · Sindhi" },
+  { code: "ta", label: "தமிழ் · Tamil" },
+  { code: "te", label: "తెలుగు · Telugu" },
+  { code: "ur", label: "اردو · Urdu" },
 ];
 
 const suggestedQuestions = [
@@ -405,6 +416,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const [chatBusy, setChatBusy] = useState(false);
   const [summary, setSummary] = useState<SummaryResult | null>(null);
   const [summaryBusy, setSummaryBusy] = useState<SummaryStyle | null>(null);
+  const [sourceLanguageOverride, setSourceLanguageOverride] = useState("");
   const [mathSpeechBusy, setMathSpeechBusy] = useState<string | null>(null);
   const mathAudioRef = useRef<HTMLAudioElement | null>(null);
   const mathAudioUrlRef = useRef<string | null>(null);
@@ -417,6 +429,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   const selectedDocuments = useMemo(
     () => documents.filter((document) => selectedIds.includes(document.id)),
     [documents, selectedIds],
+  );
+  const primarySummaryDocument = selectedDocuments[0] ?? null;
+  const sourceLanguageNeedsConfirmation = Boolean(
+    primarySummaryDocument
+    && !primarySummaryDocument.detected_language
+    && ["", "auto", "unknown"].includes((primarySummaryDocument.source_language || "").toLowerCase()),
   );
   const readyDocuments = useMemo(
     () => documents.filter((document) => document.status === "completed"),
@@ -630,6 +648,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     setSummary(null);
     setTranslatedDocument(null);
     setMessages([]);
+    setSourceLanguageOverride("");
     setSelectedIds((current) => checked
       ? current.includes(id) ? current : [...current, id]
       : current.filter((value) => value !== id));
@@ -652,6 +671,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           document_id: documentId,
           summary_style: style,
           response_language: responseLanguage,
+          source_language: sourceLanguageOverride || null,
         }),
       });
       setSummary(result);
@@ -1013,9 +1033,17 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
               </select>
             </label>
+            {sourceLanguageNeedsConfirmation && <label className="mt-4 block text-sm font-medium text-slate-700">
+              Confirm document language
+              <select value={sourceLanguageOverride} onChange={(event) => setSourceLanguageOverride(event.target.value)} className="mt-2 w-full rounded-xl border border-amber-300 bg-white p-3 text-sm">
+                <option value="">Choose the source language…</option>
+                {languages.filter((language) => language.code !== "en" || primarySummaryDocument?.source_language === "en").map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+              </select>
+              <span className="mt-2 block text-xs font-normal leading-5 text-amber-700">The page script is ambiguous, so BharatVoice will not guess the language. Confirm it to enable the correct local translation model.</span>
+            </label>}
             <div className="mt-4 space-y-2">
               {(["quick", "detailed", "exam"] as const).map((style) => (
-                <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
+                <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null || (sourceLanguageNeedsConfirmation && !sourceLanguageOverride)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
                   <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Key ideas for a fast review" : style === "detailed" ? "Concepts explained in more depth" : "Prioritize exam-ready concepts and revision"}</span></span>
                   <span className="ml-3 shrink-0 text-xs font-semibold text-rose-700">{summaryBusy === style ? "Generating…" : "Generate →"}</span>
                 </button>
