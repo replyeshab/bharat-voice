@@ -528,6 +528,7 @@ def _extract_document_sync(
     source_language: str,
     math_model_path: Path | None = None,
     visual_model_path: Path | None = None,
+    optional_model_status: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     if not content:
         raise LocalOCRError("The uploaded document is empty.")
@@ -719,6 +720,9 @@ def _extract_document_sync(
                     table for item in pages for table in item.get("tables", [])
                 ],
                 "visual_model_enabled": bool(visual_model_path),
+                "visual_model_status": (optional_model_status or {}).get("visual", "not_checked"),
+                "math_model_status": (optional_model_status or {}).get("math", "not_checked"),
+                "handwriting_model_status": (optional_model_status or {}).get("handwriting", "not_checked"),
                 "visual_candidates_generated": visual_candidates_used,
                 "visual_understanding": (
                     "local_vision_candidates_unverified"
@@ -762,6 +766,11 @@ class LocalOCRClient:
         source_language: str,
     ) -> dict[str, Any]:
         global _HANDWRITING_MODEL_PATH_OVERRIDE
+        optional_model_status = {
+            "handwriting": "disabled" if not settings.handwriting_ocr_enabled else "not_configured",
+            "math": "disabled" if not settings.math_ocr_enabled else "not_configured",
+            "visual": "disabled" if not settings.local_vision_enabled else "not_configured",
+        }
         if settings.handwriting_ocr_enabled and not settings.handwriting_ocr_model_path:
             try:
                 from app.services.model_artifacts import prepare_model_artifact
@@ -770,16 +779,22 @@ class LocalOCRClient:
                 if not any(handwriting_root.iterdir()):
                     raise LocalOCRError("The private handwriting artifact is empty.")
                 _HANDWRITING_MODEL_PATH_OVERRIDE = str(handwriting_root)
+                optional_model_status["handwriting"] = "provisioned"
             except Exception as exc:
                 # Preserve the base OCR; do not invent a handwriting transcription.
+                optional_model_status["handwriting"] = f"unavailable:{type(exc).__name__}"
                 _HANDWRITING_MODEL_PATH_OVERRIDE = None
+        elif settings.handwriting_ocr_enabled:
+            optional_model_status["handwriting"] = "mounted_path_configured"
 
         visual_model_path = None
         if settings.local_vision_enabled:
             try:
                 visual_model_path = await prepare_local_vision_model_path()
-            except Exception:
+                optional_model_status["visual"] = "provisioned" if visual_model_path else "not_configured"
+            except Exception as exc:
                 # Vision is supplementary; OCR and document text remain available.
+                optional_model_status["visual"] = f"unavailable:{type(exc).__name__}"
                 visual_model_path = None
 
         math_model_path = None
@@ -791,8 +806,10 @@ class LocalOCRClient:
 
             try:
                 math_model_path = await prepare_math_model_path()
-            except LocalMathOCRError:
+                optional_model_status["math"] = "provisioned" if math_model_path else "not_configured"
+            except LocalMathOCRError as exc:
                 # OCR still succeeds; unsupported math regions are left for review.
+                optional_model_status["math"] = f"unavailable:{type(exc).__name__}"
                 math_model_path = None
         return await asyncio.to_thread(
             _extract_document_sync,
@@ -802,6 +819,7 @@ class LocalOCRClient:
             source_language,
             math_model_path,
             visual_model_path,
+            optional_model_status,
         )
 
 
