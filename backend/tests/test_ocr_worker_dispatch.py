@@ -45,7 +45,7 @@ async def test_worker_ignores_legacy_provider_and_uses_local_ocr(monkeypatch, le
     class FakeLocalOCR:
         async def extract_document_async(self, *args):
             return {
-                "text": "--- Page 1 ---\nবাংলা ভাষার পাঠ্য",
+                "text": "--- Page 1 ---\nবাংলা ভাষার শিক্ষামূলক পাঠ্য উপাদান এখানে লেখা রয়েছে",
                 "structure": {"provider": "Tesseract OCR (local)", "remote_processing": False},
             }
 
