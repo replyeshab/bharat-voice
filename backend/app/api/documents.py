@@ -15,12 +15,10 @@ from app.core.dependencies import get_current_user
 from app.core.redis import get_redis_pool
 from app.models.entities import Document, Job, ProcessingStatus, User
 from app.schemas.documents import DocumentResponse, JobResponse
-from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.file_validation import inspect_file
-from app.services.google_vision import GOOGLE_VISION_LANGUAGES
 from app.services.learning_retrieval import document_page_count
+from app.services.ocr_routing import OCRRoutingError, select_ocr_route
 from app.services.storage import StorageError, get_storage
-from app.services.sarvam import LANGUAGE_CODES
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = structlog.get_logger(__name__)
@@ -71,8 +69,10 @@ async def upload_document(
     file: UploadFile = File(...),
     source_language: str = Form(default="en"),
     paid_ocr_consent: bool = Form(default=False),
+    # Legacy clients may still send these fields. The backend deliberately ignores
+    # provider/model overrides and routes from file type, language and deployment config.
     ocr_mode: str = Form(default="document"),
-    ocr_provider: str = Form(default="google_vision"),
+    ocr_provider: str | None = Form(default=None),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -90,63 +90,31 @@ async def upload_document(
             return _document_response(existing)
 
     filename = PurePath(file.filename or "upload").name[:255]
-    if ocr_mode not in {"document", "scene"}:
-        raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
-
     data = await file.read(settings.max_upload_bytes + 1)
     suffix = inspect_file(filename, file.content_type, data)
     is_office_document = suffix in {".docx", ".pptx"}
 
     if is_office_document:
-        if ocr_mode != "document":
-            raise HTTPException(422, "DOCX and PPTX uploads support document extraction only.")
-        # OOXML files are parsed locally; they do not consume cloud OCR credits.
+        # OOXML files are extracted locally and do not consume cloud OCR credits.
         ocr_provider = "native_document"
+        ocr_mode = "document"
     else:
-        if ocr_provider == "bodhan_indic_ocr":
-            ocr_provider = "bodhan"
-        if ocr_provider not in {"google_vision", "bodhan", "sarvam_vision"}:
-            raise HTTPException(422, "Choose Sarvam Vision, Google Vision or Bodhan IndicOCR.")
+        try:
+            route = select_ocr_route(source_language)
+        except OCRRoutingError as exc:
+            message = str(exc)
+            status_code = 422 if "No supported OCR engine" in message else 503
+            raise HTTPException(status_code, message) from exc
 
-        if ocr_provider == "sarvam_vision":
-            if source_language not in LANGUAGE_CODES:
-                raise HTTPException(422, "Sarvam Vision does not list this source language.")
-            if not settings.sarvam_ready:
-                raise HTTPException(503, "The selected OCR service is not available on this deployment.")
-            if ocr_mode != "document":
-                raise HTTPException(422, "Sarvam Vision currently uses document OCR; scene OCR remains on Google Vision.")
-        elif ocr_provider == "google_vision":
-            if source_language not in GOOGLE_VISION_LANGUAGES:
-                raise HTTPException(
-                    422,
-                    "Google Cloud Vision does not list this language in its OCR language support table.",
-                )
-            if not settings.google_vision_ready:
-                raise HTTPException(
-                    503,
-                    "The selected OCR service is not available on this deployment.",
-                )
-        else:
-            if source_language not in BODHAN_OCR_LANGUAGES:
-                raise HTTPException(
-                    422,
-                    "Bodhan IndicOCR does not list this source language in its published OCR coverage.",
-                )
-            if ocr_mode != "document":
-                raise HTTPException(
-                    422,
-                    "Bodhan IndicOCR is a document OCR service. Choose Document OCR; scene OCR remains on Google Vision.",
-                )
-            if not settings.bodhan_api_key:
-                raise HTTPException(
-                    503,
-                    "The selected OCR service is not available on this deployment.",
-                )
-
+        # Educational uploads are always treated as document pages, including
+        # camera photos of handwritten notes. The provider is selected server-side.
+        ocr_provider = route.provider
+        ocr_mode = route.mode
         if not paid_ocr_consent:
             raise HTTPException(
                 400,
-                "Confirm that the selected cloud OCR provider may process this file and consume its API credits.",
+                "Confirm that BharatVoice may send this document to its automatically "
+                "selected OCR service. Provider credits or billing may apply.",
             )
 
     if suffix == ".pdf":
