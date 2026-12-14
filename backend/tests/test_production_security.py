@@ -47,6 +47,10 @@ def test_production_rejects_default_local_database_and_redis_urls():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
             cors_origins="https://bharatvoice.live",
             allowed_hosts="bharatvoice.live,api.bharatvoice.live",
         )
@@ -58,6 +62,10 @@ def test_production_rejects_local_redis_even_with_remote_database():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
             cors_origins="https://bharatvoice.live",
             allowed_hosts="bharatvoice.live,api.bharatvoice.live",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -69,6 +77,10 @@ def test_production_accepts_explicit_remote_postgres_and_redis():
         _env_file=None,
         app_env="production",
         secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
         cors_origins="https://bharatvoice.live",
         allowed_hosts="bharatvoice.live,api.bharatvoice.live",
         database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -129,6 +141,10 @@ def test_production_rejects_http_cors_origins():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
             cors_origins="http://bharatvoice.live",
             allowed_hosts="bharatvoice.live",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -142,6 +158,10 @@ def test_production_rejects_wildcard_allowed_hosts():
             _env_file=None,
             app_env="production",
             secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
             cors_origins="https://bharatvoice.live",
             allowed_hosts="*",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -182,6 +202,10 @@ def test_production_rejects_api_docs_even_when_explicitly_enabled():
             app_env="production",
             api_docs_enabled=True,
             secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
             cors_origins="https://bharatvoice.live",
             allowed_hosts="bharatvoice.live",
             database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -194,6 +218,10 @@ def test_environment_aliases_are_normalized():
         _env_file=None,
         app_env="PROD",
         secret_key="production-secret-" + "x" * 40,
+            storage_backend="s3",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
         cors_origins="https://bharatvoice.live",
         allowed_hosts="bharatvoice.live",
         database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
@@ -206,3 +234,21 @@ def test_environment_aliases_are_normalized():
 def test_unknown_environment_name_is_rejected():
     with pytest.raises(ValidationError, match="APP_ENV"):
         Settings(_env_file=None, app_env="public")
+
+
+
+def test_production_rejects_ephemeral_local_storage():
+    with pytest.raises(ValidationError, match="Production storage requires S3"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            secret_key="production-secret-" + "x" * 40,
+            storage_backend="local",
+            s3_bucket="private-test-bucket",
+            s3_access_key_id="test-access-key",
+            s3_secret_access_key="test-secret-key",
+            cors_origins="https://bharatvoice.live",
+            allowed_hosts="bharatvoice.live",
+            database_url="postgresql+asyncpg://app:password@postgres.internal:5432/bharatvoice",
+            redis_url="rediss://default:password@redis.internal:6379/0",
+        )
