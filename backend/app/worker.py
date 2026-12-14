@@ -70,7 +70,10 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 text = parsed["text"]
                 document.ocr_structured = json.dumps(parsed["structure"], ensure_ascii=False)
                 document.ocr_provider = "local_ocr"
-                document.detected_language = detect_script_language(text)
+                script_hint = detect_script_language(text)
+                document.detected_language = (
+                    script_hint if script_hint == document.source_language else None
+                )
                 document.language_confidence = None
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
