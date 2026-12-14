@@ -143,6 +143,32 @@ def _as_text(value: Any) -> str:
     return ""
 
 
+def _compose_page_text(markdown: str, blocks: list[dict[str, Any]]) -> str:
+    """Keep Paddle Markdown and add OCR text from structured regions it omitted."""
+    page_text = (markdown or "").strip()
+    normalised_page = re.sub(r"\\s+", " ", page_text).casefold()
+    missing_regions: list[str] = []
+
+    for block in blocks:
+        block_text = str(block.get("text") or "").strip()
+        normalised_block = re.sub(r"\\s+", " ", block_text).casefold()
+        if not normalised_block or normalised_block in normalised_page:
+            continue
+        label = str(block.get("layout_tag") or "region").strip()[:64]
+        block_id = str(block.get("block_id") or "unknown")
+        missing_regions.append(
+            f"[Structured OCR region: {label}; {block_id}]\\n{block_text}"
+        )
+        normalised_page = f"{normalised_page} {normalised_block}".strip()
+
+    if missing_regions:
+        supplement = (
+            "[Structured OCR regions not present in the page Markdown]\\n"
+            + "\\n\\n".join(missing_regions)
+        )
+        return "\\n\\n".join(part for part in (page_text, supplement) if part)
+    return page_text
+
 def _result_payload(result: Any) -> dict[str, Any]:
     payload = getattr(result, "json", None)
     if callable(payload):
@@ -452,7 +478,7 @@ def _extract_sync(
             # Do not merge visual-model prose into verbatim OCR text. The candidate
             # descriptions stay in structure.visual_regions and are retrieved only
             # through the separately labelled UNVERIFIED visual-evidence channel.
-            page_text = markdown.strip()
+            page_text = _compose_page_text(markdown, blocks)
             has_visual_description = any(
                 str(item.get("candidate_description") or "").strip()
                 for item in visual_regions
