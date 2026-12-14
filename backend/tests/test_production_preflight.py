@@ -12,6 +12,7 @@ def production_config(**overrides):
         "database_url": "postgresql+asyncpg://user:pass@db.example.com:5432/bharat",
         "redis_url": "rediss://redis.example.com:6379/0",
         "storage_backend": "s3",
+        "postgres_storage_max_file_bytes": 10 * 1024 * 1024,
         "s3_bucket": "bharat-private",
         "s3_access_key_id": "access",
         "s3_secret_access_key": "secret",
@@ -53,3 +54,23 @@ def test_preflight_requires_provider_and_storage_credentials():
     assert any("SARVAM_API_KEY" in issue for issue in issues)
     assert any("cloud OCR" in issue for issue in issues)
     assert any("S3 credentials" in issue for issue in issues)
+
+
+
+def test_preflight_accepts_postgres_storage_without_s3_credentials():
+    issues = configuration_issues(production_config(
+        storage_backend="postgres",
+        s3_bucket=None,
+        s3_access_key_id=None,
+        s3_secret_access_key=None,
+    ))
+    assert not any("STORAGE_BACKEND" in issue for issue in issues)
+    assert not any("S3" in issue for issue in issues)
+
+
+def test_preflight_rejects_invalid_postgres_storage_limit():
+    issues = configuration_issues(production_config(
+        storage_backend="postgres",
+        postgres_storage_max_file_bytes=0,
+    ))
+    assert any("POSTGRES_STORAGE_MAX_FILE_BYTES" in issue for issue in issues)
