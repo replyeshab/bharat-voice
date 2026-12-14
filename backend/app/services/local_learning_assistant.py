@@ -218,6 +218,7 @@ async def verify_grounded_answer(
 
     verified: list[str] = []
     used_ids: set[str] = set()
+    verified_indices: set[int] = set()
     if not isinstance(claims, list):
         return "", set(), False
 
@@ -228,11 +229,14 @@ async def verify_grounded_answer(
             index = int(claim.get("sentence_index", 0)) - 1
         except (TypeError, ValueError):
             continue
-        if index < 0 or index >= len(sentences):
+        if index < 0 or index >= len(sentences) or index in verified_indices:
             continue
+        source_values = claim.get("source_ids")
+        if not isinstance(source_values, list):
+            source_values = []
         ids = {
             str(value).strip()
-            for value in claim.get("source_ids", [])
+            for value in source_values
             if isinstance(value, (str, int))
         }
         citation_ids = set(re.findall(r"\[([SW]\d+)\]", sentences[index]))
@@ -246,6 +250,7 @@ async def verify_grounded_answer(
         ).strip()
         if sentence:
             verified.append(sentence)
+            verified_indices.add(index)
             used_ids.update(supporting)
-    all_supported = len(verified) == len(sentences)
+    all_supported = verified_indices == set(range(len(sentences)))
     return " ".join(verified), used_ids, all_supported
