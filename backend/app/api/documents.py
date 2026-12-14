@@ -18,7 +18,7 @@ from app.services.bodhan import BODHAN_OCR_LANGUAGES
 from app.services.file_validation import inspect_file
 from app.services.google_vision import GOOGLE_VISION_LANGUAGES
 from app.services.learning_retrieval import document_page_count
-from app.services.storage import StorageError, get_storage
+from app.services.storage import StorageError, StorageSizeLimitError, get_storage
 from app.services.sarvam import LANGUAGE_CODES
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -80,7 +80,13 @@ async def upload_document(
     if ocr_mode not in {"document", "scene"}:
         raise HTTPException(422, "OCR mode must be 'document' or 'scene'.")
 
-    data = await file.read(settings.max_upload_bytes + 1)
+    upload_limit = settings.max_upload_bytes
+    if settings.storage_backend == "postgres":
+        upload_limit = min(upload_limit, settings.postgres_storage_max_file_bytes)
+    data = await file.read(upload_limit + 1)
+    if len(data) > upload_limit:
+        limit_mb = upload_limit / (1024 * 1024)
+        raise HTTPException(413, f"This deployment accepts uploads up to {limit_mb:g} MiB.")
     suffix = inspect_file(filename, file.content_type, data)
     is_office_document = suffix in {".docx", ".pptx"}
 
@@ -150,6 +156,8 @@ async def upload_document(
     storage = get_storage()
     try:
         key = await storage.put(data, suffix)
+    except StorageSizeLimitError as exc:
+        raise HTTPException(413, str(exc)) from exc
     except StorageError as exc:
         raise HTTPException(503, "Private document storage is not available.") from exc
     document = Document(
