@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     indictrans2_model_root: str | None = None
     local_model_cache_dir: str = "./var/models"
     local_model_artifacts_json: str | None = None
+    local_llm_model_path: str | None = None
+    local_llm_context_tokens: int = 8192
+    local_llm_threads: int = 4
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
