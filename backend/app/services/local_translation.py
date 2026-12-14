@@ -39,7 +39,7 @@ LANGUAGE_TAGS = {
 }
 
 _MODEL_LOCK = threading.Lock()
-_MODELS: dict[str, tuple[Any, Any, Any]] = {}
+_MODELS: dict[str, tuple[Any, Any, Any, Any]] = {}
 
 
 class LocalTranslationError(RuntimeError):
@@ -58,8 +58,8 @@ def _model_family(source: str, target: str) -> str:
     return "indic-indic"
 
 
-def _load_model(family: str) -> tuple[Any, Any, Any]:
-    root = Path(settings.indictrans2_model_root or "").expanduser()
+def _load_model(family: str, model_root: str | None = None) -> tuple[Any, Any, Any, Any]:
+    root = Path(model_root or settings.indictrans2_model_root or "").expanduser()
     model_path = root / family
     if not settings.indictrans2_model_root or not model_path.is_dir():
         raise LocalTranslationError(
@@ -94,7 +94,7 @@ def _load_model(family: str) -> tuple[Any, Any, Any]:
         return loaded
 
 
-def translate_text_sync(text: str, source_language: str, target_language: str) -> str:
+def translate_text_sync(text: str, source_language: str, target_language: str, model_root: str | None = None) -> str:
     source = _normalise_language(source_language)
     target = _normalise_language(target_language)
     if source not in LANGUAGE_TAGS or target not in LANGUAGE_TAGS:
@@ -108,7 +108,7 @@ def translate_text_sync(text: str, source_language: str, target_language: str) -
         raise LocalTranslationError("There is no text to translate.")
 
     family = _model_family(source, target)
-    tokenizer, model, processor, torch = _load_model(family)
+    tokenizer, model, processor, torch = _load_model(family, model_root)
     source_tag = LANGUAGE_TAGS[source]
     target_tag = LANGUAGE_TAGS[target]
 
@@ -182,6 +182,17 @@ def translate_text_sync(text: str, source_language: str, target_language: str) -
 
 
 async def translate_text(text: str, source_language: str, target_language: str) -> str:
+    model_root = settings.indictrans2_model_root
+    required_families = ("en-indic", "indic-en", "indic-indic")
+    if not model_root or not all((Path(model_root).expanduser() / family).is_dir() for family in required_families):
+        try:
+            from app.services.model_artifacts import prepare_model_artifact
+
+            model_root = str(await prepare_model_artifact("indictrans2"))
+        except Exception as exc:
+            raise LocalTranslationError(
+                "The offline IndicTrans2 model bundle is not available from private B2 storage."
+            ) from exc
     return await asyncio.to_thread(
-        translate_text_sync, text, source_language, target_language
+        translate_text_sync, text, source_language, target_language, model_root
     )
