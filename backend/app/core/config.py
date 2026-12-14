@@ -93,8 +93,8 @@ class Settings(BaseSettings):
     @field_validator("storage_backend")
     @classmethod
     def validate_storage_backend(cls, value: str) -> str:
-        if value not in {"local", "s3"}:
-            raise ValueError("STORAGE_BACKEND must be 'local' or 's3'")
+        if value not in {"local", "s3", "postgres"}:
+            raise ValueError("STORAGE_BACKEND must be 'local', 's3' or 'postgres'")
         return value
 
     @field_validator("retrieval_bm25_k1")
@@ -195,14 +195,13 @@ class Settings(BaseSettings):
             if len(self.secret_key) < 32 or self.secret_key == "development-only-placeholder-key-not-for-production":
                 raise ValueError("A unique SECRET_KEY of at least 32 characters is required in production")
 
-            if (
-                self.storage_backend.lower() != "s3"
-                or not self.s3_bucket
-                or not self.s3_access_key_id
-                or not self.s3_secret_access_key
+            if self.storage_backend == "s3" and (
+                not self.s3_bucket or not self.s3_access_key_id or not self.s3_secret_access_key
             ):
+                raise ValueError("S3 storage requires a bucket and dedicated storage credentials")
+            if self.storage_backend not in {"s3", "postgres"}:
                 raise ValueError(
-                    "Production storage requires S3 with a bucket and dedicated storage credentials"
+                    "Production storage must use durable PostgreSQL or authenticated S3 storage"
                 )
 
             origins = self.allowed_origins
