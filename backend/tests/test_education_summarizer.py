@@ -161,7 +161,7 @@ async def test_summarizer_fails_closed_when_no_extracted_claim_has_source_eviden
     )
 
     assert "Source text needs review" in result
-    assert "not create reliable study notes" in result
+    assert "could not verify enough extracted facts" in result
     assert client.calls == 1
 
 
