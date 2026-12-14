@@ -85,6 +85,9 @@ type SummaryResult = {
   conceptual_claims_verified?: boolean;
   conceptual_review_warning?: string | null;
   source_language?: string;
+  visual_model_status?: string;
+  math_model_status?: string;
+  handwriting_model_status?: string;
   native_tables?: Array<{
     page: number;
     table_id: string;
@@ -1070,6 +1073,9 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </div>
                 {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} local model interpretation(s) are unverified. No cloud vision API was called.</div>}
+                {(summary.visual_model_status?.startsWith("unavailable:") || summary.visual_model_status === "not_configured") && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local image understanding model: {summary.visual_model_status}. Image and diagram regions are preserved for manual review; no hosted vision service was used.</p>}
+                {(summary.math_model_status?.startsWith("unavailable:") || summary.math_model_status === "not_configured") && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local formula recognition model: {summary.math_model_status}. Original formula OCR is preserved for manual verification.</p>}
+                {(summary.handwriting_model_status?.startsWith("unavailable:") || summary.handwriting_model_status === "not_configured") && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local handwriting model: {summary.handwriting_model_status}. Printed-text OCR remains available; handwriting candidates are not generated until the local model is provisioned.</p>}
                 {Boolean(summary.native_tables?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Tables extracted from PDF</h3><span className="text-xs text-slate-500">Local extraction · verify merged cells</span></div>
                   <div className="mt-3 space-y-4">{summary.native_tables?.map((table) => <div key={table.table_id} className="overflow-x-auto rounded-lg border border-slate-100">
