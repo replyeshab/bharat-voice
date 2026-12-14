@@ -515,20 +515,20 @@ async def education_summary(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    concept_map = None
-    concept_map_warning = None
-    try:
-        concept_map = generate_concept_map(summary)
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        logger.warning("supplementary_concept_map_failed", error_type=type(exc).__name__)
-        concept_map_warning = "The supplementary concept map could not be generated."
+    concept_map = generate_concept_map(summary)
+    concept_map_warning = (
+        "Automatic concept maps are disabled in offline mode so that unsupported relationships are not invented."
+    )
 
     return {
         "summary": summary,
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
-        "response_language": normalized_language,
+        "response_language": document.source_language,
+        "requested_response_language": normalized_language,
+        "translation_applied": False,
+        "summary_mode": "offline_extractive",
         "document_id": str(document.id),
         "document_name": document.original_filename,
         "source_language": document.source_language,
