@@ -54,6 +54,7 @@ MAX_PAGES = 30
 RENDER_DPI = 300
 LOW_CONFIDENCE_THRESHOLD = 0.58
 MAX_REVIEW_REGIONS = 80
+MAX_LOCAL_HANDWRITING_CANDIDATES = 8
 _HANDWRITING_LOCK = threading.Lock()
 _HANDWRITING_PROCESSOR: Any = None
 _HANDWRITING_MODEL: Any = None
@@ -227,6 +228,7 @@ def _tesseract_blocks(
     image: Image.Image,
     source_language: str,
     page_number: int,
+    max_handwriting_candidates: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     lang = _tesseract_language(source_language)
     try:
@@ -309,7 +311,11 @@ def _tesseract_blocks(
         }
         if confidence < LOW_CONFIDENCE_THRESHOLD:
             candidate = None
-            if source_language.lower().split("-", 1)[0] == "en":
+            if (
+                source_language.lower().split("-", 1)[0] == "en"
+                and sum(bool(item.get("candidate_transcription")) for item in review_regions)
+                    < max_handwriting_candidates
+            ):
                 candidate = _handwriting_candidate(image, (x0, y0, x1, y1))
             block["handwriting_transcription_candidate"] = candidate
             block["candidate_status"] = "unverified" if candidate else "not_available"
@@ -364,6 +370,7 @@ def _extract_document_sync(
         pages: list[dict[str, Any]] = []
         text_pages: list[str] = []
         review_regions: list[dict[str, Any]] = []
+        handwriting_candidates_used = 0
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
             page_number = page_index + 1
@@ -374,7 +381,18 @@ def _extract_document_sync(
                 extraction_method = "embedded_pdf_text"
             else:
                 image = _render_page(page)
-                blocks, review = _tesseract_blocks(image, source_language, page_number)
+                remaining_candidates = max(
+                    0, MAX_LOCAL_HANDWRITING_CANDIDATES - handwriting_candidates_used
+                )
+                blocks, review = _tesseract_blocks(
+                    image,
+                    source_language,
+                    page_number,
+                    max_handwriting_candidates=remaining_candidates,
+                )
+                handwriting_candidates_used += sum(
+                    bool(item.get("candidate_transcription")) for item in review
+                )
                 review_regions.extend(review)
                 extraction_method = "tesseract_local"
             page_text = "\n".join(
