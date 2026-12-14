@@ -60,7 +60,7 @@ from app.services.multimodal_evidence import (
     visual_observations_to_evidence,
 )
 from app.services.math_speech import verbalize_latex
-from app.services.storage import StorageError, get_storage
+from app.services.storage import StorageError, StorageSizeLimitError, get_storage
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
 logger = structlog.get_logger(__name__)
@@ -607,14 +607,28 @@ async def create_video_dubbing(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    data = await file.read(VIDEO_DUBBING_MAX_BYTES + 1)
+    video_upload_limit = VIDEO_DUBBING_MAX_BYTES
+    if settings.storage_backend == "postgres":
+        video_upload_limit = min(
+            video_upload_limit, settings.postgres_storage_max_file_bytes
+        )
+    data = await file.read(video_upload_limit + 1)
     if not data:
         raise HTTPException(422, "The selected video is empty.")
-    if len(data) > VIDEO_DUBBING_MAX_BYTES:
-        raise HTTPException(413, "This prototype accepts video files up to 100 MB.")
+    if len(data) > video_upload_limit:
+        limit_mb = video_upload_limit / (1024 * 1024)
+        detail = (
+            f"Neon/PostgreSQL storage accepts videos up to {limit_mb:g} MiB. "
+            "Use S3-compatible storage for larger video dubbing uploads."
+            if settings.storage_backend == "postgres"
+            else "This prototype accepts video files up to 100 MB."
+        )
+        raise HTTPException(413, detail)
 
     try:
         storage_key = await get_storage().put(data, extension)
+    except StorageSizeLimitError as exc:
+        raise HTTPException(413, str(exc)) from exc
     except StorageError as exc:
         raise HTTPException(503, "Private video storage is not available.") from exc
 
