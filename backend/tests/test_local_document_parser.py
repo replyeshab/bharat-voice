@@ -179,3 +179,29 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
     assert formula["status"] == "model_interpretation_unverified"
     assert diagram["candidate_description"].startswith("A chart")
     assert "The result follows" in parsed["text"]
+
+
+
+def test_pipeline_defaults_enable_image_block_ocr_and_markdown_formatting(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    from app.services import local_document_parser
+
+    captured = {}
+
+    def fake_paddle_ocr_vl(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    fake_module = SimpleNamespace(PaddleOCRVL=fake_paddle_ocr_vl)
+    monkeypatch.setitem(sys.modules, "paddleocr", fake_module)
+    monkeypatch.setattr(local_document_parser, "_PIPELINE", None)
+    monkeypatch.setattr(local_document_parser, "_PIPELINE_ROOT", None)
+
+    local_document_parser._load_pipeline(tmp_path)
+
+    assert captured["use_ocr_for_image_block"] is True
+    assert captured["format_block_content"] is True
+    assert captured["use_chart_recognition"] is True
+    assert captured["use_layout_detection"] is True
