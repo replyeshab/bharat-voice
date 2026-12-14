@@ -48,6 +48,8 @@ TESSERACT_LANGUAGES = {
     "unr": "hin+eng",
     "trp": "ben+eng",
 }
+pytesseract.pytesseract.tesseract_cmd = settings.tesseract_cmd
+
 MAX_PAGES = 30
 RENDER_DPI = 300
 LOW_CONFIDENCE_THRESHOLD = 0.58
@@ -80,6 +82,32 @@ def _tesseract_language(source_language: str) -> str:
 
 def _usable_text(value: str) -> bool:
     return sum(char.isalnum() for char in value) >= 24
+
+
+def detect_script_language(value: str) -> str | None:
+    """Lightweight Unicode-script hint; deliberately does not claim language confidence."""
+    counts = {"bn": 0, "hi": 0, "gu": 0, "pa": 0, "or": 0, "ta": 0, "te": 0, "kn": 0, "ml": 0}
+    total = 0
+    ranges = {
+        "bn": (0x0980, 0x09FF), "hi": (0x0900, 0x097F),
+        "gu": (0x0A80, 0x0AFF), "pa": (0x0A00, 0x0A7F),
+        "or": (0x0B00, 0x0B7F), "ta": (0x0B80, 0x0BFF),
+        "te": (0x0C00, 0x0C7F), "kn": (0x0C80, 0x0CFF),
+        "ml": (0x0D00, 0x0D7F),
+    }
+    for character in value:
+        if not character.isalpha():
+            continue
+        total += 1
+        point = ord(character)
+        for code, (start, end) in ranges.items():
+            if start <= point <= end:
+                counts[code] += 1
+                break
+    if total < 20:
+        return None
+    code, count = max(counts.items(), key=lambda item: item[1])
+    return code if count / total >= 0.65 else ("en" if sum(counts.values()) / total < 0.10 else None)
 
 
 def _render_page(page: fitz.Page) -> Image.Image:
@@ -401,7 +429,6 @@ class LocalOCRClient:
         content_type: str,
         source_language: str,
     ) -> dict[str, Any]:
-        del filename
         return _extract_document_sync(content, filename, content_type, source_language)
 
     async def extract_document_async(
