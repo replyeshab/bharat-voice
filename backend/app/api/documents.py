@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Uploa
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+import structlog
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -22,6 +23,18 @@ from app.services.storage import StorageError, get_storage
 from app.services.sarvam import LANGUAGE_CODES
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+logger = structlog.get_logger(__name__)
+
+
+async def _cleanup_uploaded_object(storage, key: str) -> None:
+    try:
+        await storage.delete(key)
+    except StorageError as exc:
+        logger.error(
+            "document_upload_object_cleanup_failed",
+            storage_backend=settings.storage_backend,
+            error=str(exc),
+        )
 
 
 async def _enqueue_ocr_job(
@@ -147,11 +160,22 @@ async def upload_document(
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
 
-    storage = get_storage()
     try:
+        # Include client construction in the guarded path: missing/invalid S3 settings
+        # can fail before put() is reached.
+        storage = get_storage()
         key = await storage.put(data, suffix)
     except StorageError as exc:
-        raise HTTPException(503, "Private document storage is not available.") from exc
+        logger.warning(
+            "document_upload_storage_unavailable",
+            storage_backend=settings.storage_backend,
+            error=str(exc),
+        )
+        raise HTTPException(
+            503,
+            "Private document storage is unavailable. Check the backend storage endpoint, "
+            "region, bucket and application-key permissions.",
+        ) from exc
     document = Document(
         user_id=user.id, original_filename=filename, storage_key=key,
         idempotency_key=idempotency_key,
@@ -166,7 +190,7 @@ async def upload_document(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        await storage.delete(key)
+        await _cleanup_uploaded_object(storage, key)
         if idempotency_key:
             existing = await db.scalar(
                 select(Document).where(
@@ -177,6 +201,11 @@ async def upload_document(
             if existing:
                 return _document_response(existing)
         raise HTTPException(409, "A duplicate upload request was detected")
+    except Exception:
+        # Do not leave an unreferenced object in B2 if the database transaction fails.
+        await db.rollback()
+        await _cleanup_uploaded_object(storage, key)
+        raise
 
     await db.refresh(document)
     try:
