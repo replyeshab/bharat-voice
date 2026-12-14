@@ -59,3 +59,123 @@ def test_as_text_handles_paddle_markdown_payload_shapes():
 def test_result_payload_accepts_nested_paddle_json():
     result = type("Result", (), {"json": {"res": {"parsing_res_list": []}}})()
     assert _result_payload(result) == {"parsing_res_list": []}
+
+
+
+def _make_scan_pdf():
+    import fitz
+
+    document = fitz.open()
+    document.new_page(width=612, height=792)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def test_math_and_visual_regions_are_classified_from_layout_and_ocr_text():
+    from app.services.local_document_parser import _is_formula_region, _is_visual_region
+
+    assert _is_formula_region("formula", "")
+    assert _is_formula_region("text", r"\\frac{a}{b} = x^2")
+    assert _is_formula_region("text", "dy/dx = 2x")
+    assert not _is_formula_region("text", "This is an ordinary paragraph.")
+    assert _is_visual_region("chart")
+    assert _is_visual_region("flowchart")
+    assert _is_visual_region("schematic")
+    assert not _is_visual_region("body_text")
+
+
+def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from app.services import local_document_parser
+
+    calls = []
+
+    class FakeResult:
+        json = {
+            "res": {
+                "parsing_res_list": [
+                    {
+                        "block_id": 1,
+                        "block_order": 1,
+                        "block_label": "formula",
+                        "block_content": r"x^2 + 2x = 0",
+                        "block_bbox": [100, 100, 700, 260],
+                        "confidence": 0.97,
+                    },
+                    {
+                        "block_id": 2,
+                        "block_order": 2,
+                        "block_label": "chart",
+                        "block_content": "OCR labels: Input, Output",
+                        "block_bbox": [100, 400, 900, 1100],
+                        "confidence": 0.94,
+                    },
+                    {
+                        "block_id": 3,
+                        "block_order": 3,
+                        "block_label": "text",
+                        "block_content": "The result follows from the equation.",
+                        "block_bbox": [100, 1200, 1200, 1500],
+                        "confidence": 0.99,
+                    },
+                ]
+            }
+        }
+        markdown = {"markdown_texts": ["x^2 + 2x = 0\\nThe result follows from the equation."]}
+
+    class FakePipeline:
+        def predict(self, input_path, **kwargs):
+            assert Path(input_path).is_file()
+            assert kwargs["use_ocr_for_image_block"] is True
+            assert kwargs["format_block_content"] is True
+            return [FakeResult()]
+
+    def fake_vision(image, regions, model_path, **kwargs):
+        calls.extend(regions)
+        output = []
+        for region in regions:
+            if region.get("task_kind") == "math_formula_ocr":
+                output.append({
+                    "region_id": region["region_id"],
+                    "candidate_latex": r"\\frac{a}{b} = x^2",
+                    "candidate_transcription": r"\\frac{a}{b} = x^2",
+                    "visual_model": "Qwen2.5-VL (local)",
+                    "status": "model_interpretation_unverified",
+                })
+            else:
+                output.append({
+                    "region_id": region["region_id"],
+                    "candidate_description": "A chart with visible Input and Output labels.",
+                    "candidate_visible_text": ["Input", "Output"],
+                    "candidate_relationships": ["Input points to Output"],
+                    "visual_model": "Qwen2.5-VL (local)",
+                    "status": "model_interpretation_unverified",
+                })
+        return output
+
+    monkeypatch.setattr(local_document_parser, "_load_pipeline", lambda root: FakePipeline())
+    monkeypatch.setattr(local_document_parser, "describe_visual_regions_sync", fake_vision)
+
+    parsed = local_document_parser._extract_sync(
+        _make_scan_pdf(),
+        "math-and-diagram-scan.pdf",
+        "application/pdf",
+        "en",
+        tmp_path,
+        tmp_path,
+    )
+
+    formula = parsed["structure"]["formula_candidates"][0]
+    diagram = next(
+        item for item in parsed["structure"]["visual_regions"]
+        if item.get("detected_kind") == "chart"
+    )
+    assert any(item.get("task_kind") == "math_formula_ocr" for item in calls)
+    assert any(item.get("detected_kind") == "chart" for item in calls)
+    assert formula["ocr_text"] == "x^2 + 2x = 0"
+    assert formula["qwen_latex_candidate"] == r"\\frac{a}{b} = x^2"
+    assert formula["status"] == "model_interpretation_unverified"
+    assert diagram["candidate_description"].startswith("A chart")
+    assert "The result follows" in parsed["text"]
