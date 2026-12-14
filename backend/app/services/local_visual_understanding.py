@@ -295,9 +295,10 @@ def _describe_sync(
                 or parsed.get("transcription")
                 or (raw if not parsed else "")
             ).strip()
+            triple_backtick = chr(96) * 3
             for fence in ("latex", "tex", ""):
-                latex = latex.removeprefix(f"\`\`\`{fence}").strip()
-            latex = latex.removesuffix("\`\`\`").strip()
+                latex = latex.removeprefix(triple_backtick + fence).strip()
+            latex = latex.removesuffix(triple_backtick).strip()
             description = ""
             transcription = latex[:4000]
             candidate_latex = latex[:4000]
