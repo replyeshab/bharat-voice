@@ -59,6 +59,11 @@ from app.services.local_ocr import get_local_visual_observations as get_document
 from app.services.multimodal_evidence import visual_observations_to_evidence
 from app.services.math_speech import verbalize_latex
 from app.services.storage import StorageError, get_storage
+from app.services.local_translation import (
+    LANGUAGE_TAGS as LOCAL_TRANSLATION_LANGUAGES,
+    LocalTranslationError,
+    translate_text as local_translate_text,
+)
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
 logger = structlog.get_logger(__name__)
@@ -313,16 +318,14 @@ async def translate(
 ):
     source = payload.source_language.lower().split("-", 1)[0]
     target = payload.target_language.lower().split("-", 1)[0]
-    if source not in TRANSLATION_LANGUAGES or target not in TRANSLATION_LANGUAGES:
+    if source not in LOCAL_TRANSLATION_LANGUAGES or target not in LOCAL_TRANSLATION_LANGUAGES:
         raise HTTPException(
             422,
-            "This language pair is not currently covered by the configured Sarvam Translate model. "
-            "Gondi, Mundari, Khasi, Garo and Kokborok need a separately validated model route.",
+            "Offline translation currently covers English and the 22 scheduled Indic languages. "
+            "Gondi, Mundari, Khasi, Garo and Kokborok need separately validated models.",
         )
     if not payload.text.strip():
         raise HTTPException(422, "Add or extract some document text before translating.")
-    if source == target:
-        raise HTTPException(422, "Choose two different languages: the source and destination are currently the same.")
     document = None
     if payload.document_id:
         document = await db.scalar(
@@ -330,10 +333,19 @@ async def translate(
         )
         if not document:
             raise HTTPException(404, "Document not found")
-    try:
-        result = await SarvamClient().translate(payload.text, source, target)
-    except (SarvamNotConfigured, SarvamProviderError) as exc:
-        raise _provider_http_error(exc) from exc
+    if source == target:
+        result = payload.text
+    else:
+        try:
+            result = await local_translate_text(payload.text, source, target)
+        except LocalTranslationError as exc:
+            logger.warning(
+                "offline_translation_unavailable",
+                source_language=source,
+                target_language=target,
+                error_type=type(exc).__name__,
+            )
+            raise HTTPException(503, str(exc)) from exc
     record = Translation(
         user_id=user.id,
         document_id=document.id if document else None,
@@ -341,14 +353,14 @@ async def translate(
         target_language=target,
         source_text=payload.text,
         translated_text=result,
-        provider="Sarvam Translate",
+        provider="IndicTrans2 (local)" if source != target else "No-op (same language)",
     )
     db.add(record)
     await db.commit()
     await db.refresh(record)
     return TranslateResponse(
         translated_text=result,
-        provider="Sarvam Translate",
+        provider=record.provider,
         source_language=source,
         target_language=target,
         translation_id=str(record.id),
