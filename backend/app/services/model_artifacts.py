@@ -63,14 +63,40 @@ def _manifest_entry(name: str) -> dict[str, Any]:
     max_bytes = entry.get("max_bytes", 4_000_000_000)
     if not isinstance(max_bytes, int) or max_bytes < 1 or max_bytes > 8_000_000_000:
         raise ModelArtifactError("Model artifact max_bytes must be between 1 and 8 GB.")
-    return {"key": key, "sha256": digest.lower(), "max_bytes": max_bytes}
+    max_unpacked_bytes = entry.get("max_unpacked_bytes", 8_000_000_000)
+    if (
+        not isinstance(max_unpacked_bytes, int)
+        or max_unpacked_bytes < 1
+        or max_unpacked_bytes > 16_000_000_000
+    ):
+        raise ModelArtifactError(
+            "Model artifact max_unpacked_bytes must be between 1 and 16 GB."
+        )
+    return {
+        "key": key,
+        "sha256": digest.lower(),
+        "max_bytes": max_bytes,
+        "max_unpacked_bytes": max_unpacked_bytes,
+    }
 
 
-def _safe_extract(archive_path: Path, destination: Path) -> None:
+def _safe_extract(
+    archive_path: Path,
+    destination: Path,
+    *,
+    max_unpacked_bytes: int,
+    max_members: int = 100_000,
+) -> None:
     root = destination.resolve()
     with tarfile.open(archive_path, mode="r:gz") as archive:
+        members = archive.getmembers()
+        if len(members) > max_members:
+            raise ModelArtifactError("The model archive contains too many entries.")
+        unpacked_bytes = sum(max(0, int(member.size)) for member in members if member.isfile())
+        if unpacked_bytes > max_unpacked_bytes:
+            raise ModelArtifactError("The model archive expands beyond its configured size limit.")
         safe_members = []
-        for member in archive.getmembers():
+        for member in members:
             relative = PurePosixPath(member.name)
             parts = tuple(part for part in relative.parts if part not in {"", "."})
             if relative.is_absolute() or any(part == ".." for part in parts):
@@ -81,6 +107,8 @@ def _safe_extract(archive_path: Path, destination: Path) -> None:
                 raise ModelArtifactError("The model archive contains an unsafe path.")
             if not (member.isdir() or member.isfile()):
                 raise ModelArtifactError("The model archive contains a link or special file.")
+            # Do not preserve setuid/setgid, group/world write, or executable mode bits.
+            member.mode = (member.mode & 0o755) & ~0o6000
             target = (root / Path(*parts)).resolve()
             if target != root and root not in target.parents:
                 raise ModelArtifactError("The model archive contains a path traversal entry.")
@@ -153,7 +181,12 @@ async def prepare_model_artifact(name: str) -> Path:
                 raise ModelArtifactError("The B2 model archive SHA-256 did not match the manifest.")
             await asyncio.to_thread(shutil.rmtree, staging, True)
             staging.mkdir(parents=True, exist_ok=True)
-            await asyncio.to_thread(_safe_extract, archive_path, staging)
+            await asyncio.to_thread(
+                _safe_extract,
+                archive_path,
+                staging,
+                max_unpacked_bytes=entry["max_unpacked_bytes"],
+            )
             (staging / ".artifact-sha256").write_text(entry["sha256"], encoding="utf-8")
             await asyncio.to_thread(shutil.rmtree, destination, True)
             await asyncio.to_thread(staging.replace, destination)
