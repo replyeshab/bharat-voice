@@ -132,7 +132,7 @@ class S3Storage:
                 # Backblaze B2 supports AES256 SSE-B2 through its S3-compatible API.
                 ServerSideEncryption="AES256",
             )
-        except (BotoCoreError, OSError) as exc:
+        except (BotoCoreError, ClientError, OSError) as exc:
             raise _provider_storage_error("upload", exc) from exc
         return key
 
@@ -149,7 +149,7 @@ class S3Storage:
                 return await asyncio.to_thread(body.read)
             finally:
                 await asyncio.to_thread(body.close)
-        except (BotoCoreError, OSError, KeyError) as exc:
+        except (BotoCoreError, ClientError, OSError, KeyError) as exc:
             raise _provider_storage_error("download", exc) from exc
 
     async def delete(self, key: str) -> None:
@@ -160,7 +160,7 @@ class S3Storage:
                 Bucket=settings.s3_bucket,
                 Key=key,
             )
-        except (BotoCoreError, OSError) as exc:
+        except (BotoCoreError, ClientError, OSError) as exc:
             raise _provider_storage_error("deletion", exc) from exc
 
 
