@@ -152,12 +152,27 @@ def test_production_rejects_wildcard_allowed_hosts():
 def test_database_url_normalizes_common_postgres_schemes():
     settings = Settings(
         _env_file=None,
-        database_url="postgres://user:password@postgres.internal:5432/bharatvoice",
+        database_url=(
+            "postgres://user:password@postgres.internal:5432/bharatvoice?sslmode=require"
+        ),
     )
 
     assert settings.async_database_url == (
-        "postgresql+asyncpg://user:password@postgres.internal:5432/bharatvoice"
+        "postgresql+asyncpg://user:password@postgres.internal:5432/bharatvoice?ssl=require"
     )
+
+
+def test_database_url_rejects_conflicting_asyncpg_ssl_options():
+    settings = Settings(
+        _env_file=None,
+        database_url=(
+            "postgresql://user:password@postgres.internal:5432/bharatvoice"
+            "?sslmode=require&ssl=verify-full"
+        ),
+    )
+
+    with pytest.raises(ValueError, match="both ssl and sslmode"):
+        _ = settings.async_database_url
 
 
 def test_production_rejects_api_docs_even_when_explicitly_enabled():
