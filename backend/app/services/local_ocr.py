@@ -804,7 +804,9 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             continue
         seen.add(identity)
 
-        latex_candidate = item.get("candidate_latex") or item.get("pix2text_latex_candidate")
+        pix2text_candidate = item.get("pix2text_latex_candidate")
+        qwen_latex_candidate = item.get("qwen_latex_candidate") or item.get("candidate_latex")
+        latex_candidate = qwen_latex_candidate or pix2text_candidate
         handwriting_candidate = (
             item.get("candidate_transcription")
             or item.get("handwriting_transcription_candidate")
@@ -824,10 +826,19 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
                 "chart",
                 "graph",
                 "illustration",
+                "flowchart",
+                "plot",
+                "schematic",
+                "infographic",
+                "picture",
+                "graphic",
             }
             or any(
                 token in str(kind).lower()
-                for token in ("image", "figure", "diagram", "chart", "graph", "illustration")
+                for token in (
+                    "image", "figure", "diagram", "chart", "graph", "illustration",
+                    "flowchart", "plot", "schematic", "infographic", "picture", "graphic",
+                )
             )
         )
         is_handwriting = (
@@ -870,8 +881,12 @@ async def get_local_visual_observations(document: Any) -> list[dict[str, Any]]:
             or "PaddleOCR-VL local document parser",
             "ocr_text": item.get("ocr_text") or "",
             "ocr_confidence": item.get("ocr_confidence"),
-            "pix2text_latex_candidate": latex_candidate,
+            # Never label a Paddle/Qwen output as Pix2Text. Keep each recognizer's
+            # output separate so the UI cannot report false independent agreement.
+            "pix2text_latex_candidate": pix2text_candidate,
+            "qwen_latex_candidate": qwen_latex_candidate,
             "candidate_latex": latex_candidate,
+            "paddle_formula_text": item.get("paddle_formula_text"),
             "candidate_score": item.get("candidate_score"),
             "status": status,
             "needs_human_review": True,
