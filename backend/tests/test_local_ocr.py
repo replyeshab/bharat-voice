@@ -67,7 +67,7 @@ def test_local_ocr_does_not_overwrite_original_text_with_handwriting_candidate()
         })
     )
     # This helper exposes the candidate as review metadata; it does not mutate OCR text.
-    observations = pytest.run(asyncio_run(local_ocr.get_local_visual_observations(document)))
+    observations = asyncio_run(local_ocr.get_local_visual_observations(document))
     assert observations[0]["ocr_text"] == "origlnal OCR"
     assert observations[0]["observation"]["transcription"] == "original OCR"
     assert observations[0]["needs_human_review"] is True
