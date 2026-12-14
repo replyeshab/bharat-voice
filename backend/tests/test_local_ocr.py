@@ -178,8 +178,8 @@ def test_formula_observations_keep_qwen_and_pix2text_candidates_separate():
                 "task_kind": "math_formula_ocr",
                 "ocr_text": "x^2 + 2x = 0",
                 "paddle_formula_text": "x^2 + 2x = 0",
-                "qwen_latex_candidate": r"\\frac{a}{b}",
-                "candidate_latex": r"\\frac{a}{b}",
+                "qwen_latex_candidate": r"\frac{a}{b}",
+                "candidate_latex": r"\frac{a}{b}",
                 "visual_model": "Qwen2.5-VL (local)",
                 "status": "model_interpretation_unverified",
             }]
@@ -193,10 +193,10 @@ def test_formula_observations_keep_qwen_and_pix2text_candidates_separate():
     assert formula["detected_kind"] == "mathematical_formula"
     assert formula["ocr_text"] == "x^2 + 2x = 0"
     assert formula["pix2text_latex_candidate"] is None
-    assert formula["qwen_latex_candidate"] == r"\\frac{a}{b}"
-    assert formula["candidate_latex"] == r"\\frac{a}{b}"
+    assert formula["qwen_latex_candidate"] == r"\frac{a}{b}"
+    assert formula["candidate_latex"] == r"\frac{a}{b}"
     assert formula["observation"]["kind"] == "formula"
-    assert formula["observation"]["transcription"] == r"\\frac{a}{b}"
+    assert formula["observation"]["transcription"] == r"\frac{a}{b}"
     assert formula["status"] == "model_interpretation_unverified"
 
 
