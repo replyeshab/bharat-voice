@@ -7,11 +7,13 @@ ARG INSTALL_MATH_OCR=false
 ARG INSTALL_HANDWRITING_OCR=false
 ARG INSTALL_LOCAL_TRANSLATION=false
 ARG INSTALL_LOCAL_LLM=false
+ARG INSTALL_LOCAL_VISION=false
 RUN pip install --upgrade pip && pip install . && \
     if [ "$INSTALL_MATH_OCR" = "true" ]; then pip install ".[math-ocr]"; fi && \
     if [ "$INSTALL_HANDWRITING_OCR" = "true" ]; then pip install ".[handwriting-ocr]"; fi && \
     if [ "$INSTALL_LOCAL_TRANSLATION" = "true" ]; then apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* && pip install ".[local-translation]"; fi && \
-    if [ "$INSTALL_LOCAL_LLM" = "true" ]; then pip install ".[local-learning]"; fi
+    if [ "$INSTALL_LOCAL_LLM" = "true" ]; then pip install ".[local-learning]"; fi && \
+    if [ "$INSTALL_LOCAL_VISION" = "true" ]; then pip install ".[local-vision]"; fi
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
