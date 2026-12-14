@@ -85,7 +85,8 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                         document.source_language = language_code
                     document.language_confidence = language_result.get("confidence")
                 else:
-                    document.detected_language = document.source_language
+                    # source_language is user-selected, not a model detection result.
+                    document.detected_language = None
                     document.language_confidence = None
             if not text.strip():
                 raise ValueError("No readable text was found. Try a sharper image or a searchable PDF.")
