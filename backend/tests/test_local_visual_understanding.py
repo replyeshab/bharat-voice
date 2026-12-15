@@ -111,7 +111,7 @@ def test_formula_response_with_unbalanced_groups_is_withheld():
 
 def test_escaped_latex_braces_are_not_counted_as_groups():
     result = local_visual_understanding._normalise_model_response(
-        '{"latex":"\\\\\\\\{x\\\\\\\\}","confidence":0.7,"uncertainties":[]}',
+        r'{"latex":"\\{x\\}","confidence":0.7,"uncertainties":[]}',
         "math_formula_ocr",
     )
     assert result["latex"] == r"\{x\}"
@@ -167,3 +167,17 @@ def test_diagram_fields_are_bounded_and_non_string_items_are_removed():
     assert result["relationships"] == ["Vin -> R1"]
     assert result["uncertainties"] == ["Arrowhead is partly obscured."]
     assert result["confidence"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (r'{"latex":"$x+1$"}', "x+1"),
+        (r'{"latex":"$$x+1$$"}', "x+1"),
+        (r'{"latex":"\\(x+1\\)"}', "x+1"),
+        (r'{"latex":"\\[x+1\\]"}', "x+1"),
+    ],
+)
+def test_formula_response_removes_only_outer_math_delimiters(raw, expected):
+    result = local_visual_understanding._normalise_model_response(raw, "math_formula_ocr")
+    assert result["latex"] == expected
