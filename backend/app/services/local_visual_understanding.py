@@ -172,10 +172,164 @@ def _crop_region(image: Image.Image, bbox_norm: list[float] | tuple[float, ...])
 
 
 def _is_explicit_true(value: Any) -> bool:
-    """Accept only an explicit positive boolean from model-produced JSON."""
+    """Accept only an explicit positive boolean-like value from model JSON."""
     return value is True or (
         isinstance(value, str) and value.strip().casefold() in {"true", "yes", "1"}
     )
+
+
+def _bounded_text(value: Any, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.replace("\x00", "").strip()
+    return cleaned[:limit] or None
+
+
+def _bounded_string_list(value: Any, *, max_items: int = 24, max_chars: int = 240) -> list[str]:
+    if isinstance(value, str):
+        raw_items = [value]
+    elif isinstance(value, list):
+        raw_items = value
+    else:
+        return []
+    output: list[str] = []
+    for item in raw_items:
+        cleaned = _bounded_text(item, max_chars)
+        if cleaned and cleaned not in output:
+            output.append(cleaned)
+        if len(output) >= max_items:
+            break
+    return output
+
+
+def _bounded_confidence(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    numeric = float(value)
+    if not 0.0 <= numeric <= 1.0:
+        return None
+    return numeric
+
+
+def _latex_braces_balanced(value: str) -> bool:
+    """Check unescaped curly-group balance without pretending to parse all LaTeX."""
+    depth = 0
+    for index, char in enumerate(value):
+        if char not in "{}":
+            continue
+        backslashes = 0
+        cursor = index - 1
+        while cursor >= 0 and value[cursor] == "\\\\":
+            backslashes += 1
+            cursor -= 1
+        if backslashes % 2:
+            continue
+        if char == "{":
+            depth += 1
+        else:
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _clean_latex_candidate(value: Any) -> tuple[str | None, str | None]:
+    candidate = _bounded_text(value, 4000)
+    if not candidate:
+        return None, "The vision response did not contain a usable LaTeX string."
+    fence = chr(96) * 3
+    for language in ("latex", "tex", ""):
+        candidate = candidate.removeprefix(fence + language).strip()
+    candidate = candidate.removesuffix(fence).strip()
+    if candidate.startswith(r"\\(") and candidate.endswith(r"\\)"):
+        candidate = candidate[2:-2].strip()
+    elif candidate.startswith(r"\\[") and candidate.endswith(r"\\]"):
+        candidate = candidate[2:-2].strip()
+    elif candidate.startswith("$") and candidate.endswith("$"):
+        candidate = candidate[2:-2].strip()
+    elif candidate.startswith("$") and candidate.endswith("$"):
+        candidate = candidate[1:-1].strip()
+    if not candidate:
+        return None, "The vision response contained an empty LaTeX expression."
+    if not _latex_braces_balanced(candidate):
+        return None, "The LaTeX candidate has unbalanced curly braces and was withheld."
+    return candidate, None
+
+
+def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
+    """Accept only bounded, task-shaped JSON; never promote free-form model prose."""
+    parsed: dict[str, Any] = {}
+    try:
+        start, end = raw.find("{"), raw.rfind("}")
+        candidate = raw[start:end + 1] if start >= 0 and end > start else ""
+        decoded = json.loads(candidate) if candidate else None
+        if isinstance(decoded, dict):
+            parsed = decoded
+    except (json.JSONDecodeError, TypeError, ValueError):
+        parsed = {}
+
+    result: dict[str, Any] = {
+        "response_valid": bool(parsed),
+        "description": None,
+        "transcription": None,
+        "latex": None,
+        "handwriting_detected": False,
+        "script": None,
+        "language_guess": None,
+        "confidence": None,
+        "visible_text": [],
+        "relationships": [],
+        "uncertainties": _bounded_string_list(parsed.get("uncertainties")),
+    }
+    if not parsed:
+        result["uncertainties"] = [
+            "The visual model did not return a valid JSON object; no transcription or description was accepted."
+        ]
+        return result
+
+    result["confidence"] = _bounded_confidence(parsed.get("confidence"))
+    if task_kind == "math_formula_ocr":
+        latex_value = (
+            parsed.get("latex")
+            if isinstance(parsed.get("latex"), str)
+            else parsed.get("latex_candidate")
+            if isinstance(parsed.get("latex_candidate"), str)
+            else parsed.get("transcription")
+        )
+        latex, issue = _clean_latex_candidate(latex_value)
+        result["latex"] = latex
+        if issue:
+            result["uncertainties"].append(issue)
+    elif task_kind == "handwriting_ocr":
+        detected = _is_explicit_true(parsed.get("handwriting_detected"))
+        result["handwriting_detected"] = detected
+        result["script"] = _bounded_text(parsed.get("script"), 48)
+        result["language_guess"] = _bounded_text(parsed.get("language_guess"), 48)
+        if detected:
+            transcription = _bounded_text(parsed.get("transcription"), 1800)
+            result["transcription"] = transcription
+            if not transcription:
+                result["uncertainties"].append(
+                    "Handwriting was flagged, but no structured transcription was returned."
+                )
+        else:
+            result["uncertainties"].append(
+                "No explicit handwriting detection was returned; no handwriting transcription was accepted."
+            )
+    else:
+        result["description"] = _bounded_text(parsed.get("description"), 1800)
+        result["visible_text"] = _bounded_string_list(
+            parsed.get("visible_text") or parsed.get("visible_labels")
+        )
+        result["relationships"] = _bounded_string_list(
+            parsed.get("relationships"), max_items=32, max_chars=320
+        )
+        if not result["description"]:
+            result["uncertainties"].append(
+                "The structured visual response did not contain a usable description."
+            )
+
+    return result
 
 
 def _describe_sync(
@@ -286,48 +440,16 @@ def _describe_sync(
             raw = ""
             generation_failed = True
 
-        parsed: dict[str, Any] = {}
-        try:
-            candidate = raw[raw.find("{"): raw.rfind("}") + 1]
-            parsed = json.loads(candidate) if candidate else {}
-        except (json.JSONDecodeError, TypeError, ValueError):
-            parsed = {}
-
+        normalized = _normalise_model_response(raw, str(task_kind or "visual_description"))
         is_formula_task = task_kind == "math_formula_ocr"
         is_handwriting_task = task_kind == "handwriting_ocr"
-        if is_formula_task:
-            latex = str(
-                parsed.get("latex")
-                or parsed.get("latex_candidate")
-                or parsed.get("transcription")
-                or (raw if not parsed else "")
-            ).strip()
-            triple_backtick = chr(96) * 3
-            for fence in ("latex", "tex", ""):
-                latex = latex.removeprefix(triple_backtick + fence).strip()
-            latex = latex.removesuffix(triple_backtick).strip()
-            if latex.startswith("$") and latex.endswith("$"):
-                latex = latex[2:-2].strip()
-            elif latex.startswith("$") and latex.endswith("$"):
-                latex = latex[1:-1].strip()
-            description = ""
-            transcription = latex[:4000]
-            candidate_latex = latex[:4000]
-        else:
-            description = "" if is_handwriting_task else str(
-                parsed.get("description") or raw
-            ).strip()[:1800]
-            handwriting_detected = _is_explicit_true(parsed.get("handwriting_detected"))
-            transcription = str(
-                parsed.get("transcription") or parsed.get("text") or ""
-            ).strip()[:1800]
-            if is_handwriting_task and not handwriting_detected:
-                transcription = ""
-            candidate_latex = None
-
-        visible_text = parsed.get("visible_text") or parsed.get("visible_labels") or []
-        relationships = parsed.get("relationships") or []
-        uncertainties = parsed.get("uncertainties") or []
+        description = normalized["description"] or ""
+        transcription = normalized["transcription"] or ""
+        candidate_latex = normalized["latex"]
+        handwriting_detected = normalized["handwriting_detected"]
+        visible_text = normalized["visible_text"]
+        relationships = normalized["relationships"]
+        uncertainties = normalized["uncertainties"]
         candidate_ok = (
             bool(candidate_latex) if is_formula_task else
             bool(transcription) if is_handwriting_task and handwriting_detected else
@@ -344,6 +466,7 @@ def _describe_sync(
             "candidate_visible_text": visible_text,
             "candidate_relationships": relationships,
             "candidate_uncertainties": uncertainties,
+            "candidate_response_valid": normalized["response_valid"],
             "visual_model": "Qwen2.5-VL (local)",
             "vision_error": "inference_failed" if generation_failed else None,
             "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
