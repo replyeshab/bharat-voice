@@ -83,7 +83,7 @@ def _manifest_entry(name: str) -> dict[str, Any]:
 
 
 def is_model_artifact_configured(name: str) -> bool:
-    """Return whether a named optional model has a valid private-B2 manifest entry."""
+    """Return whether a named model has a valid private-B2 manifest entry."""
     try:
         _manifest_entry(name)
         return True
