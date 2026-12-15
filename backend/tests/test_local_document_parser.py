@@ -227,3 +227,22 @@ def test_pipeline_defaults_enable_image_block_ocr_and_markdown_formatting(monkey
     assert captured["format_block_content"] is True
     assert captured["use_chart_recognition"] is True
     assert captured["use_layout_detection"] is True
+
+
+def test_stem_region_router_catches_matrices_and_braced_indices():
+    from app.services.local_document_parser import _is_formula_region
+
+    assert _is_formula_region("matrix", "")
+    assert _is_formula_region("display_formula", "")
+    assert _is_formula_region("text", r"A_{i+1,j} = B_{ij}")
+    assert _is_formula_region("text", r"\begin{bmatrix}1 & 0\\0 & 1\end{bmatrix}")
+
+
+def test_stem_region_router_catches_circuit_and_structural_diagrams():
+    from app.services.local_document_parser import _is_visual_region
+
+    assert _is_visual_region("circuit_diagram")
+    assert _is_visual_region("block_diagram")
+    assert _is_visual_region("network_diagram")
+    assert _is_visual_region("state_machine")
+    assert _is_visual_region("logic_gate_diagram")
