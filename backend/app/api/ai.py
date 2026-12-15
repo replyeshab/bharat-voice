@@ -50,6 +50,7 @@ from app.services.sravaani import (
     SraVaaniClient,
     SraVaaniProviderError,
 )
+from app.services.derivation_evidence import build_concept_evidence
 from app.services.free_learning_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     SUMMARY_STYLES,
@@ -592,39 +593,12 @@ async def education_summary(
             for index in range(8)
         ]
         concept_chunks = [concept_chunks[index] for index in selected_indices]
-    concept_evidence = [
-        {
-            "reference_id": index,
-            "page_number": page_number,
-            "text": text,
-            "evidence_kind": "ocr_text",
-        }
-        for index, (page_number, text) in enumerate(concept_chunks, 1)
-    ]
-
-    # Formula blocks are often short and can be lost when the document is sampled
-    # into evenly spaced concept chunks. Add only the verbatim primary Paddle OCR
-    # transcription when it can be matched back to the normalized source transcript.
-    # Qwen/Pix2Text candidates remain review-only and are never promoted to evidence.
-    normalized_source_for_formulas = re.sub(r"\\s+", " ", source_text).casefold()
-    seen_formula_evidence: set[str] = set()
-    for formula in formula_candidates[:12]:
-        formula_text = str(formula.get("paddle_ocr_formula_text") or "").strip()
-        normalized_formula = re.sub(r"\\s+", " ", formula_text).casefold()
-        if (
-            not normalized_formula
-            or normalized_formula in seen_formula_evidence
-            or normalized_formula not in normalized_source_for_formulas
-        ):
-            continue
-        seen_formula_evidence.add(normalized_formula)
-        concept_evidence.append({
-            "reference_id": len(concept_evidence) + 1,
-            "page_number": formula.get("page"),
-            "text": formula_text,
-            "evidence_kind": "verbatim_formula_ocr",
-        })
-
+    concept_evidence = build_concept_evidence(
+        concept_chunks,
+        formula_candidates,
+        source_text,
+        max_formula_candidates=12,
+    )
     conceptual_explanation = ""
     conceptual_explanation_source = ""
     conceptual_sources: list[dict] = []
