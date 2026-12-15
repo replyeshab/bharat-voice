@@ -187,8 +187,10 @@ def test_qwen_formula_inference_builds_result_from_normalized_fields(monkeypatch
     import sys
     from contextlib import nullcontext
 
-    class FakeEncoded:
-        input_ids = [[1, 2]]
+    class FakeEncoded(dict):
+        def __init__(self):
+            super().__init__(input_ids=[[1, 2]])
+            self.input_ids = [[1, 2]]
 
         def to(self, device):
             return self
