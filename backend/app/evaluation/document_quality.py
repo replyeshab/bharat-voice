@@ -164,6 +164,57 @@ def region_detection_metrics(
     }
 
 
+def _exact_multiset_counts(
+    references: list[Any],
+    predictions: list[Any],
+    normalizer,
+) -> tuple[int, int, int]:
+    """One-to-one exact matching; extra predictions count as false positives."""
+    from collections import Counter
+
+    normalized_references = [
+        normalizer(value) for value in references
+        if normalizer(value)
+    ]
+    normalized_predictions = [
+        normalizer(value) for value in predictions
+        if normalizer(value)
+    ]
+    overlap = Counter(normalized_references) & Counter(normalized_predictions)
+    true_positive = sum(overlap.values())
+    false_positive = len(normalized_predictions) - true_positive
+    false_negative = len(normalized_references) - true_positive
+    return true_positive, false_positive, false_negative
+
+
+def _precision_recall_f1(
+    true_positive: int,
+    false_positive: int,
+    false_negative: int,
+) -> dict[str, float | int | None]:
+    predicted_count = true_positive + false_positive
+    reference_count = true_positive + false_negative
+    if predicted_count == 0 and reference_count == 0:
+        precision = recall = f1 = None
+    else:
+        precision = true_positive / predicted_count if predicted_count else 0.0
+        recall = true_positive / reference_count if reference_count else 0.0
+        f1 = (
+            2 * precision * recall / (precision + recall)
+            if precision + recall else 0.0
+        )
+    return {
+        "true_positive": true_positive,
+        "false_positive": false_positive,
+        "false_negative": false_negative,
+        "reference_count": reference_count,
+        "prediction_count": predicted_count,
+        "precision": round(precision, 6) if precision is not None else None,
+        "recall": round(recall, 6) if recall is not None else None,
+        "f1": round(f1, 6) if f1 is not None else None,
+    }
+
+
 def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: float = 0.5) -> dict[str, Any]:
     if not rows:
         raise ValueError("Document-quality dataset contains no reviewed cases")
@@ -187,11 +238,23 @@ def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: floa
                 "exact_match": formula_exact_match(str(expected), str(actual)),
                 "normalized_edit_distance": normalized_formula_edit_distance(str(expected), str(actual)),
             })
+        formula_counts = _exact_multiset_counts(
+            refs, preds, lambda value: normalize_latex_whitespace(str(value))
+        )
+
+        reference_matrices = row.get("reference_matrices", [])
+        predicted_matrices = row.get("predicted_matrices", [])
+        if not isinstance(reference_matrices, list) or not isinstance(predicted_matrices, list):
+            raise ValueError("Matrix annotations must be arrays")
         matrices = []
-        for index, expected in enumerate(row.get("reference_matrices", [])):
-            actual = row.get("predicted_matrices", [])
-            actual_matrix = actual[index] if index < len(actual) else []
+        for index, expected in enumerate(reference_matrices):
+            actual_matrix = predicted_matrices[index] if index < len(predicted_matrices) else []
             matrices.append(matrix_metrics(expected, actual_matrix))
+        matrix_counts = _exact_multiset_counts(
+            reference_matrices,
+            predicted_matrices,
+            lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        )
         regions = None
         if "reference_regions" in row or "predicted_regions" in row:
             regions = region_detection_metrics(
@@ -202,7 +265,13 @@ def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: floa
         per_language[language].append({
             **text_result,
             "formula_results": formula_results,
+            "formula_counts": formula_counts,
+            "formula_reference_count": len(refs),
+            "formula_prediction_count": len(preds),
             "matrix_results": matrices,
+            "matrix_counts": matrix_counts,
+            "matrix_reference_count": len(reference_matrices),
+            "matrix_prediction_count": len(predicted_matrices),
             "region_results": regions,
         })
 
@@ -211,6 +280,16 @@ def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: floa
         formula_rows = [item for case in cases for item in case["formula_results"]]
         matrix_rows = [item for case in cases for item in case["matrix_results"]]
         region_rows = [case["region_results"] for case in cases if case["region_results"] is not None]
+        formula_counts = _precision_recall_f1(
+            sum(item["formula_counts"][0] for item in cases),
+            sum(item["formula_counts"][1] for item in cases),
+            sum(item["formula_counts"][2] for item in cases),
+        )
+        matrix_counts = _precision_recall_f1(
+            sum(item["matrix_counts"][0] for item in cases),
+            sum(item["matrix_counts"][1] for item in cases),
+            sum(item["matrix_counts"][2] for item in cases),
+        )
         language_report[language] = {
             "case_count": len(cases),
             "mean_cer": round(mean(item["cer"] for item in cases), 6),
@@ -222,6 +301,7 @@ def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: floa
             "formula_normalized_edit_distance": round(
                 mean(item["normalized_edit_distance"] for item in formula_rows), 6
             ) if formula_rows else None,
+            "formula_detection": formula_counts,
             "matrix_count": len(matrix_rows),
             "matrix_dimension_accuracy": round(
                 mean(item["dimensions_match"] for item in matrix_rows), 6
@@ -229,6 +309,7 @@ def evaluate_document_quality(rows: list[dict[str, Any]], *, iou_threshold: floa
             "matrix_entry_accuracy": round(
                 mean(item["entry_accuracy"] for item in matrix_rows), 6
             ) if matrix_rows else None,
+            "matrix_detection": matrix_counts,
             "region_detection": {
                 key: sum(int(item[key]) for item in region_rows)
                 if key in {"true_positive", "false_positive", "false_negative"}
