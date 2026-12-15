@@ -245,7 +245,7 @@ def _clean_latex_candidate(value: Any) -> tuple[str | None, str | None]:
         candidate = candidate[2:-2].strip()
     elif candidate.startswith(r"\[") and candidate.endswith(r"\]"):
         candidate = candidate[2:-2].strip()
-    elif candidate.startswith("$") and candidate.endswith("$"):
+    elif candidate.startswith("$$") and candidate.endswith("$$"):
         candidate = candidate[2:-2].strip()
     elif candidate.startswith("$") and candidate.endswith("$"):
         candidate = candidate[1:-1].strip()
