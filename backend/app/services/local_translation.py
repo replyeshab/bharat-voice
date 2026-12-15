@@ -207,7 +207,7 @@ async def translate_text(text: str, source_language: str, target_language: str) 
                 else type(exc).__name__
             )
             raise LocalTranslationError(
-                "Offline IndicTrans2 is not ready. Check the optional 'indictrans2' "
+                "Offline IndicTrans2 is not ready. Check the required 'indictrans2' "
                 "entry in LOCAL_MODEL_ARTIFACTS_JSON, its private B2 object, bucket "
                 "permissions and SHA-256. Staging detail: " + detail
             ) from exc
@@ -240,7 +240,7 @@ async def prepare_translation_bundle() -> Path:
                 else type(exc).__name__
             )
             raise LocalTranslationError(
-                "The optional offline IndicTrans2 bundle is not ready. Check the "
+                "The required offline IndicTrans2 bundle is not ready. Check the "
                 "'indictrans2' entry in LOCAL_MODEL_ARTIFACTS_JSON and the private "
                 "B2 object. Staging detail: " + detail
             ) from exc
