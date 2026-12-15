@@ -50,6 +50,24 @@ async def test_core_visual_model_cannot_be_disabled(monkeypatch):
         await local_visual_understanding.prepare_local_vision_model_path()
 
 
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (True, True),
+        (False, False),
+        ("true", True),
+        ("TRUE", True),
+        ("false", False),
+        ("no", False),
+        (1, False),
+        (None, False),
+    ],
+)
+def test_handwriting_candidate_requires_explicit_positive_detection(value, expected):
+    assert local_visual_understanding._is_explicit_true(value) is expected
+
+
 def test_vision_adapter_returns_no_candidates_when_no_model_is_configured():
     image = Image.new("RGB", (100, 100), "white")
     regions = [{
