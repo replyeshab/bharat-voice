@@ -2,7 +2,13 @@
 
 This runbook keeps the public website and API hosted while running the document-intelligence worker on an existing computer. It avoids renting a GPU and avoids paid OCR/vision/chat/translation inference APIs. It does **not** make third-party hosting, storage, bandwidth, electricity or existing free-tier limits inherently free.
 
-## What stays online and what runs locally
+### Render and local Docker build memory
+
+Both Dockerfiles install PyTorch from the CPU wheel index before the remaining model extras, so a CPU deployment does not pull CUDA runtime dependencies. Native CMake builds (notably `llama-cpp-python`) are limited to one concurrent job, and optional llama.cpp tests/examples/server targets are disabled. This intentionally favors a lower peak RAM requirement over maximum build parallelism. The local worker image still includes the full PaddleOCR-VL, Qwen, IndicTrans2 and GGUF runtime; these changes only constrain installation/build behavior and do not remove model capabilities.
+
+If a build still reaches the platform memory ceiling, inspect the last package/build step in the Render build log before changing service plans. Render distinguishes build-time out-of-memory errors from runtime memory exhaustion; they require different fixes.
+
+# What stays online and what runs locally
 
 - Vercel continues to host the frontend.
 - Render continues to host the FastAPI API.
