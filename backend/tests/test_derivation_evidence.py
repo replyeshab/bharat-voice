@@ -75,6 +75,26 @@ def test_same_formula_on_different_pages_keeps_both_page_citations():
     assert [item["page_number"] for item in evidence] == [1, 2]
 
 
+def test_formula_substring_inside_longer_expression_is_rejected():
+    evidence = build_concept_evidence(
+        [],
+        [{"page": 1, "paddle_ocr_formula_text": "x = 2"}],
+        "--- Page 1 ---\nx = 20",
+    )
+
+    assert evidence == []
+
+
+def test_complete_formula_component_in_a_system_can_be_matched():
+    evidence = build_concept_evidence(
+        [],
+        [{"page": 1, "paddle_ocr_formula_text": "x = 2"}],
+        "--- Page 1 ---\nx = 2, y = 3",
+    )
+
+    assert [item["text"] for item in evidence] == ["x = 2"]
+
+
 def test_secondary_latex_candidate_is_never_promoted_to_evidence():
     evidence = build_concept_evidence(
         [],
