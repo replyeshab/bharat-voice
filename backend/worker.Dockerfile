@@ -1,12 +1,20 @@
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
+    CMAKE_BUILD_PARALLEL_LEVEL=1 MAX_JOBS=1 MAKEFLAGS=-j1 \
+    CMAKE_ARGS="-DGGML_NATIVE=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF"
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 libgl1 build-essential cmake git tesseract-ocr tesseract-ocr-osd tesseract-ocr-eng tesseract-ocr-ben tesseract-ocr-hin tesseract-ocr-guj tesseract-ocr-kan tesseract-ocr-mal tesseract-ocr-mar tesseract-ocr-ori tesseract-ocr-pan tesseract-ocr-tam tesseract-ocr-tel tesseract-ocr-urd tesseract-ocr-san && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
 # Every runtime image contains the complete offline document-intelligence backbone.
 # These dependencies are intentionally unconditional: the worker must not start in a
 # reduced OCR-only or paid-provider-fallback configuration.
-RUN pip install --upgrade pip && \
-    CMAKE_ARGS="-DGGML_NATIVE=OFF" pip install ".[document-parser,local-translation,local-learning,local-vision]"
+# Install a CPU-only PyTorch wheel before resolving the remaining extras. This avoids
+# pulling CUDA runtime packages into the CPU deployment image.
+RUN python -m pip install --upgrade pip setuptools wheel && \
+    python -m pip install --no-cache-dir --no-compile \
+      --extra-index-url https://download.pytorch.org/whl/cpu \
+      "torch>=2.4,<3.0" && \
+    python -m pip install --no-cache-dir --no-compile --prefer-binary \
+      ".[document-parser,local-translation,local-learning,local-vision]"
 COPY app ./app
 CMD ["arq", "app.worker.WorkerSettings"]
