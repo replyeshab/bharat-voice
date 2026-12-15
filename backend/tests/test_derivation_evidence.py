@@ -36,7 +36,7 @@ def test_formula_match_is_whitespace_insensitive_but_not_fuzzy():
             {"page": 1, "paddle_ocr_formula_text": "a + b = c"},
             {"page": 2, "paddle_ocr_formula_text": "x + y = z"},
         ],
-        "--- Page 1 ---\na\\n+ b = c\n",
+        "--- Page 1 ---\na\n+ b = c\n",
     )
 
     assert [item["text"] for item in evidence] == ["a + b = c"]
@@ -81,7 +81,7 @@ def test_secondary_latex_candidate_is_never_promoted_to_evidence():
         [{
             "page": 3,
             "paddle_ocr_formula_text": "",
-            "vision_latex_candidate": r"\\frac{1}{2}",
+            "vision_latex_candidate": r"\frac{1}{2}",
         }],
         "--- Page 3 ---\nThe source contains no readable formula.",
     )
