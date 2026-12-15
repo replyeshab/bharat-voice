@@ -50,7 +50,7 @@ from app.services.sravaani import (
     SraVaaniClient,
     SraVaaniProviderError,
 )
-from app.services.derivation_evidence import build_concept_evidence
+from app.services.derivation_evidence import build_concept_evidence, prioritize_concept_chunks
 from app.services.free_learning_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     SUMMARY_STYLES,
@@ -585,14 +585,14 @@ async def education_summary(
         source_text,
         1000,
     )
-    # Sample across the whole document so non-Latin material is not lost because
-    # a fixed English retrieval query has no shared vocabulary with the source.
-    if len(concept_chunks) > 8:
-        selected_indices = [
-            round(index * (len(concept_chunks) - 1) / 7)
-            for index in range(8)
-        ]
-        concept_chunks = [concept_chunks[index] for index in selected_indices]
+    # Keep formula-bearing source pages and their local context in the tutor
+    # window, while preserving evenly sampled coverage of the rest of the document.
+    concept_chunks = prioritize_concept_chunks(
+        concept_chunks,
+        formula_candidates,
+        source_text,
+        max_chunks=8,
+    )
     concept_evidence = build_concept_evidence(
         concept_chunks,
         formula_candidates,
