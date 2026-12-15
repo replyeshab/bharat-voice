@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 from app.services import local_translation, model_artifacts
@@ -25,7 +23,7 @@ async def test_translate_text_surfaces_safe_b2_artifact_diagnostic(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_translation_same_language_returns_original_text(monkeypatch):
+async def test_same_language_translation_returns_original_without_loading_model(monkeypatch):
     monkeypatch.setattr(local_translation.settings, "indictrans2_model_root", None)
 
     result = await local_translation.translate_text("বাংলা লেখা", "bn", "bn")
