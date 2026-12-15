@@ -5,13 +5,13 @@ import re
 from typing import Any, Sequence
 
 _PAGE_MARKER = re.compile(
-    r"(?im)^\\s*(?:---\\s*Page\\s+(\\d+)\\s*---|\\[Page\\s+(\\d+)\\])\\s*$"
+    r"(?im)^\s*(?:---\s*Page\s+(\d+)\s*---|\[Page\s+(\d+)\])\s*$"
 )
 
 
 def _normalise_source_whitespace(value: str) -> str:
     """Collapse whitespace only; mathematical case and symbols are significant."""
-    return re.sub(r"\\s+", " ", value or "").strip()
+    return re.sub(r"\s+", " ", value or "").strip()
 
 
 def _split_source_pages(source_text: str) -> dict[int, str]:
@@ -30,7 +30,7 @@ def _split_source_pages(source_text: str) -> dict[int, str]:
             pages[current_page].append(line.strip())
 
     return {
-        page: _normalise_source_whitespace("\\n".join(lines))
+        page: _normalise_source_whitespace("\n".join(lines))
         for page, lines in pages.items()
     }
 
