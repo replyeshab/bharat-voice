@@ -4,7 +4,7 @@ This runbook keeps the public website and API hosted while running the document-
 
 ### Render and local Docker build memory
 
-Both Dockerfiles install PyTorch from the CPU wheel index before the remaining model extras, so a CPU deployment does not pull CUDA runtime dependencies. Native CMake builds (notably `llama-cpp-python`) are limited to one concurrent job, and optional llama.cpp tests/examples/server targets are disabled. This intentionally favors a lower peak RAM requirement over maximum build parallelism. The local worker image still includes the full PaddleOCR-VL, Qwen, IndicTrans2 and GGUF runtime; these changes only constrain installation/build behavior and do not remove model capabilities.
+Both Dockerfiles install PyTorch from the CPU wheel index before the remaining model extras, so a CPU deployment does not pull CUDA runtime dependencies. They also install `llama-cpp-python` from the maintainers' prebuilt CPU wheel index with `--only-binary`, so a missing compatible wheel fails immediately instead of triggering a lengthy C++ source build. CMake/native compilation remains limited to one concurrent job for any other package that needs it. The local worker image still includes the full PaddleOCR-VL, Qwen, IndicTrans2 and GGUF runtime; these changes only constrain installation/build behavior and do not remove model capabilities.
 
 If a build still reaches the platform memory ceiling, inspect the last package/build step in the Render build log before changing service plans. Render distinguishes build-time out-of-memory errors from runtime memory exhaustion; they require different fixes.
 

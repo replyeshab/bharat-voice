@@ -8,12 +8,15 @@ COPY pyproject.toml ./
 # Every runtime image contains the complete offline document-intelligence backbone.
 # These dependencies are intentionally unconditional: the worker must not start in a
 # reduced OCR-only or paid-provider-fallback configuration.
-# Install a CPU-only PyTorch wheel before resolving the remaining extras. This avoids
-# pulling CUDA runtime packages into the CPU deployment image.
+# Install CPU-only PyTorch and llama.cpp wheels before resolving model extras. This avoids
+# CUDA runtime packages and avoids compiling llama.cpp from source in a constrained builder.
 RUN python -m pip install --upgrade pip setuptools wheel && \
     python -m pip install --no-cache-dir --no-compile \
       --extra-index-url https://download.pytorch.org/whl/cpu \
       "torch>=2.4,<3.0" && \
+    python -m pip install --no-cache-dir --no-compile --only-binary=llama-cpp-python \
+      --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu \
+      "llama-cpp-python>=0.3,<1.0" && \
     python -m pip install --no-cache-dir --no-compile --prefer-binary \
       ".[document-parser,local-translation,local-learning,local-vision]"
 COPY app ./app
