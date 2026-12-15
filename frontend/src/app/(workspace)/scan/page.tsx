@@ -144,7 +144,7 @@ export default function ScanPage() {
       setBatchFiles([]);
       setBatchKeys([]);
     } catch (caught) {
-      const detail = caught instanceof Error ? caught.message : "Upload failed. Please try again.";
+      const detail = getUploadErrorMessage(caught);
       setError(queued.length ? `${queued.length} of ${batchFiles.length} PDFs were uploaded. ${detail}` : detail);
     } finally {
       setBatchBusy(false);
