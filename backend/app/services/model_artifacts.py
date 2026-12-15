@@ -18,13 +18,15 @@ from app.core.config import settings
 from app.services.storage import StorageError, get_storage
 
 _ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm", "local_vision", "document_parser"}
-CORE_MODEL_ARTIFACTS = ("document_parser", "local_vision", "local_llm", "indictrans2")
+# OCR and the local tutor must be available before the worker accepts jobs.
+# IndicTrans2 is an optional add-on loaded only when a translation is requested.
+CORE_MODEL_ARTIFACTS = ("document_parser", "local_vision", "local_llm")
 _ARTIFACT_LOCKS: dict[str, threading.Lock] = {}
 _LOCK_GUARD = threading.Lock()
 
 
 class ModelArtifactError(RuntimeError):
-    """Raised when a required local model artifact cannot be staged safely."""
+    """Raised when a local model artifact cannot be staged safely."""
 
 
 def _artifact_lock(name: str) -> threading.Lock:
@@ -81,7 +83,6 @@ def _manifest_entry(name: str) -> dict[str, Any]:
     }
 
 
-
 def is_model_artifact_configured(name: str) -> bool:
     """Return whether a named optional model has a valid private-B2 manifest entry."""
     try:
@@ -91,15 +92,14 @@ def is_model_artifact_configured(name: str) -> bool:
         return False
 
 
-
 def core_model_manifest_issues(config: Any | None = None) -> list[str]:
-    """Require checksummed private-B2 archives for every backbone model."""
+    """Require checksummed private-B2 archives for the OCR and tutor backbone."""
     config = config or settings
     raw = (getattr(config, "local_model_artifacts_json", None) or "").strip()
     if not raw:
         return [
-            "LOCAL_MODEL_ARTIFACTS_JSON must configure document_parser, local_vision, "
-            "local_llm and indictrans2 as private B2 archives with SHA-256 checksums."
+            "LOCAL_MODEL_ARTIFACTS_JSON must configure document_parser, local_vision "
+            "and local_llm as private B2 archives with SHA-256 checksums."
         ]
     try:
         manifest = json.loads(raw)
@@ -132,7 +132,7 @@ def core_model_manifest_issues(config: Any | None = None) -> list[str]:
 
 
 def validate_core_model_bundle(name: str, root: Path) -> None:
-    """Validate archive shape before a worker marks the model bundle ready."""
+    """Validate archive shape before a worker marks a model bundle ready."""
     if name == "document_parser":
         required = ("layout", "vl_rec")
         if any(not (root / part).is_dir() or not any((root / part).iterdir()) for part in required):
@@ -179,7 +179,7 @@ def is_model_artifact_ready(name: str) -> bool:
 
 
 async def prepare_core_model_artifacts() -> dict[str, Path]:
-    """Stage and validate every model required by BharatVoice's core workflow."""
+    """Stage the models required for OCR and the local conceptual tutor."""
     issues = core_model_manifest_issues()
     if issues:
         raise ModelArtifactError(
@@ -191,7 +191,6 @@ async def prepare_core_model_artifacts() -> dict[str, Path]:
         validate_core_model_bundle(name, root)
         staged[name] = root
     return staged
-
 
 
 def _safe_extract(
@@ -221,8 +220,6 @@ def _safe_extract(
                 raise ModelArtifactError("The model archive contains an unsafe path.")
             if not (member.isdir() or member.isfile()):
                 raise ModelArtifactError("The model archive contains a link or special file.")
-            # Ignore untrusted archive mode bits. Model files remain readable by
-            # the worker, while directories are traversable and non-writable by others.
             member.mode = 0o755 if member.isdir() else 0o644
             target = (root / Path(*parts)).resolve()
             if target != root and root not in target.parents:
@@ -293,7 +290,10 @@ async def prepare_model_artifact(name: str) -> Path:
             )
             actual_digest = await asyncio.to_thread(_hash_file, archive_path)
             if actual_digest != entry["sha256"]:
-                raise ModelArtifactError("The B2 model archive SHA-256 did not match the manifest.")
+                raise ModelArtifactError(
+                    "The B2 model archive SHA-256 did not match the manifest. "
+                    "Recalculate the hash after the final archive is uploaded."
+                )
             await asyncio.to_thread(shutil.rmtree, staging, True)
             staging.mkdir(parents=True, exist_ok=True)
             await asyncio.to_thread(
@@ -311,8 +311,11 @@ async def prepare_model_artifact(name: str) -> Path:
             raise
         except (StorageError, OSError, tarfile.TarError) as exc:
             await asyncio.to_thread(shutil.rmtree, staging, True)
+            # StorageError messages are normalized by storage.py and contain only
+            # the operation and provider error code, never credentials or signed URLs.
+            detail = str(exc) if isinstance(exc, StorageError) else type(exc).__name__
             raise ModelArtifactError(
-                "The model archive could not be staged from private B2 storage."
+                "The model archive could not be staged from private B2 storage: " + detail
             ) from exc
         finally:
             await asyncio.to_thread(archive_path.unlink, missing_ok=True)
