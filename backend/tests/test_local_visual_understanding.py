@@ -181,3 +181,70 @@ def test_diagram_fields_are_bounded_and_non_string_items_are_removed():
 def test_formula_response_removes_only_outer_math_delimiters(raw, expected):
     result = local_visual_understanding._normalise_model_response(raw, "math_formula_ocr")
     assert result["latex"] == expected
+
+
+def test_qwen_formula_inference_builds_result_from_normalized_fields(monkeypatch):
+    import sys
+    from contextlib import nullcontext
+
+    class FakeEncoded:
+        input_ids = [[1, 2]]
+
+        def to(self, device):
+            return self
+
+    class FakeProcessor:
+        def apply_chat_template(self, *args, **kwargs):
+            return "prompt"
+
+        def __call__(self, **kwargs):
+            return FakeEncoded()
+
+        def batch_decode(self, *args, **kwargs):
+            return [
+                '{"latex":"x^2 + 1 = 0","confidence":0.83,"uncertainties":[]}'
+            ]
+
+    class FakeModel:
+        def parameters(self):
+            return iter([SimpleNamespace(device="cpu")])
+
+        def generate(self, **kwargs):
+            return [[1, 2, 3]]
+
+    class FakeTorch:
+        @staticmethod
+        def inference_mode():
+            return nullcontext()
+
+    monkeypatch.setitem(sys.modules, "torch", FakeTorch)
+    monkeypatch.setitem(
+        sys.modules,
+        "qwen_vl_utils",
+        SimpleNamespace(process_vision_info=lambda messages: ([], [])),
+    )
+    monkeypatch.setattr(
+        local_visual_understanding,
+        "_load_model",
+        lambda model_path: (FakeModel(), FakeProcessor()),
+    )
+
+    results = local_visual_understanding._describe_sync(
+        Image.new("RGB", (100, 100), "white"),
+        [{
+            "page": 1,
+            "region_id": "p1-formula-1",
+            "bbox_norm": [0.1, 0.1, 0.9, 0.9],
+            "task_kind": "math_formula_ocr",
+            "status": "needs_visual_review",
+        }],
+        Path("/unused/local/model"),
+        max_candidates=1,
+    )
+
+    assert len(results) == 1
+    assert results[0]["candidate_latex"] == "x^2 + 1 = 0"
+    assert results[0]["candidate_confidence"] == pytest.approx(0.83)
+    assert results[0]["candidate_language_guess"] is None
+    assert results[0]["handwriting_detected"] is False
+    assert results[0]["status"] == "model_interpretation_unverified"
