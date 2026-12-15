@@ -15,16 +15,13 @@ from app.services.local_document_parser import LocalDocumentParserError, prepare
 from app.services.local_language_detection import detect_document_language
 from app.services.local_learning_assistant import LocalLearningModelError, prepare_local_learning_bundle
 from app.services.local_ocr import LocalOCRClient
+from app.services.local_translation import prepare_translation_bundle
 from app.services.local_visual_understanding import (
     LocalVisionError,
     prepare_local_vision_model_path,
     validate_local_vision_resources,
 )
-from app.services.model_artifacts import (
-    ModelArtifactError,
-    is_model_artifact_configured,
-    prepare_core_model_artifacts,
-)
+from app.services.model_artifacts import ModelArtifactError, prepare_core_model_artifacts
 from app.services.office_documents import extract_office_document_text
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
@@ -270,6 +267,7 @@ async def prepare_document_intelligence_backbone(ctx):
         "qwen_vl_utils": "Qwen image preprocessing",
         "lingua": "offline language identification",
         "llama_cpp": "local GGUF learning model runtime",
+        "IndicTransToolkit": "IndicTrans2 preprocessing",
     }
     missing = [
         label for module, label in required_modules.items()
@@ -284,24 +282,16 @@ async def prepare_document_intelligence_backbone(ctx):
         bundles = await prepare_core_model_artifacts()
         parser_root = await prepare_document_parser_root()
         vision_root = await prepare_local_vision_model_path()
+        translation_root = await prepare_translation_bundle()
         learning_model = await prepare_local_learning_bundle()
-        translation_configured = is_model_artifact_configured("indictrans2")
         logger.info(
             "document_intelligence_backbone_ready",
             artifacts=sorted(bundles),
             parser_root_valid=parser_root.is_dir(),
             vision_root_valid=vision_root.is_dir(),
+            translation_root_valid=translation_root.is_dir(),
             learning_model_valid=learning_model.is_file(),
-            optional_indictrans2_configured=translation_configured,
         )
-        if not translation_configured:
-            logger.warning(
-                "optional_indictrans2_not_configured",
-                message=(
-                    "OCR and study features can run; offline document translation "
-                    "will remain unavailable until its private B2 artifact is configured."
-                ),
-            )
     except Exception as exc:
         logger.error(
             "document_intelligence_backbone_not_ready",
