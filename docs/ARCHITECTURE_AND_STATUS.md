@@ -1,6 +1,6 @@
 # Student learning architecture and implementation status
 
-**Status snapshot: 12 December 2026.** This document distinguishes implemented code from experimental behavior and planned work. A feature in the repository is not proof that the production deployment has working provider credentials, quotas, workers, storage or browser compatibility.
+**Status snapshot: 15 December 2026.** This document distinguishes implemented code from experimental behavior and planned work. A feature in the repository is not proof that the production deployment has working provider credentials, quotas, workers, storage or browser compatibility.
 
 ## Product rule
 
@@ -23,48 +23,53 @@ flowchart TB
         WEB[Next.js Study Workspace]
         EXT[Chrome MV3 extension]
     end
-
     subgraph Intake["Source intake"]
-        PDF[PDF / image / notes]
+        PDF[PDF / raster image / notes]
         VIDEO[Uploaded lecture]
         TAB[Active browser video tab]
     end
-
-    subgraph Backend["FastAPI backend"]
-        DOC[Document upload and OCR API]
-        EDU[Educational summary service]
-        QA[Learning Q&A and claim verification]
+    subgraph API["FastAPI"]
+        UPLOAD[Authenticated upload + validation]
+        STATUS[Document/job status + retry]
+        STUDY[Study summary + derivation explanation]
+        QA[Evidence-grounded Q&A]
         TRANS[Document translation]
-        DUB[Uploaded-video dubbing API]
         LIVE[Live-translation WebSocket]
     end
-
+    subgraph Worker["ARQ document worker"]
+        PARSE[PaddleOCR-VL 1.8 / PP-DocLayoutV4]
+        ROUTE[Page + region router]
+        VISION[Local Qwen2.5-VL]
+        EVIDENCE[Verbatim OCR + unverified candidate store]
+    end
+    subgraph Models["Private local model bundles"]
+        DOCMODEL[document_parser]
+        QWEN[local_vision]
+        GGUF[local_llm]
+        INDIC[indictrans2]
+    end
     subgraph Infra["Shared infrastructure"]
         DB[(PostgreSQL)]
         REDIS[(Redis / ARQ)]
-        STORE[(Private object storage)]
+        STORE[(Private Backblaze B2)]
     end
-
-    subgraph Providers["Configured providers"]
-        OCR[Local Tesseract + native PDF text]
-        SARVAM[Sarvam translation, chat, speech and dubbing]
-        SPEECH[Configured Gemini / SraVaani speech fallback]
-    end
-
-    WEB --> PDF
-    PDF --> DOC --> OCR
-    DOC --> DB
-    DOC --> STORE
-    WEB --> EDU
+    WEB --> PDF --> UPLOAD
+    UPLOAD --> STORE
+    UPLOAD --> DB
+    UPLOAD --> REDIS --> PARSE
+    DOCMODEL --> PARSE
+    PARSE --> ROUTE --> VISION
+    QWEN --> VISION
+    PARSE --> EVIDENCE
+    VISION --> EVIDENCE
+    EVIDENCE --> DB
+    STATUS --> DB
+    WEB --> STUDY --> GGUF
     WEB --> QA --> DB
-    QA --> SARVAM
-    WEB --> TRANS --> SARVAM
-    WEB --> DUB --> REDIS
-    REDIS --> SARVAM
-    SARVAM --> STORE
+    WEB --> TRANS --> INDIC
+    STUDY --> INDIC
     EXT --> TAB --> LIVE
-    LIVE --> SARVAM
-    LIVE --> SPEECH
+    VIDEO --> REDIS
     LIVE --> EXT
 ~~~
 
@@ -88,15 +93,15 @@ The previous newspaper/editorial cache has been removed from the current model t
 
 ### Document pipeline
 
-PDF/image uploads are stored privately and queued through Redis/ARQ. Searchable PDFs retain their embedded text layer; scanned PDF pages and raster images run through local Tesseract with installed language data. The worker stores page markers, line-level text, reading order, bounding boxes, recognizer confidence and explicit review flags. DOCX/PPTX continue through the local OOXML parser. New uploads and retries ignore legacy hosted-provider selections and use the local path. The readiness endpoint reports database, Redis and ARQ worker heartbeat separately.
+PDF and raster-image uploads are stored privately and queued through Redis/ARQ. The production worker routes PDF pages and normalized image pages through the required local PaddleOCR-VL 1.8 / PP-DocLayoutV4 bundle. It preserves structured layout blocks, reading order, page Markdown, region geometry, formulas, tables and chart/image-block text. Explicit handwriting-labelled and low-confidence regions are routed to local Qwen2.5-VL for separate original-script transcription candidates; formula crops receive separate LaTeX candidates; diagram/chart/figure regions receive separate visual descriptions. These candidates retain page/region provenance and never overwrite the primary OCR transcript. DOCX/PPTX continue through the local OOXML parser. Legacy hosted-provider selections are ignored by upload and retry paths.
 
-Low-confidence lines are marked for human review. An optional TrOCR route can produce a separate English candidate only when its model files are already mounted locally; the runtime uses local-only model loading and never replaces original OCR. Tesseract confidence is a routing signal, not calibrated correctness probability. The current implementation does not claim reliable cursive handwriting, exact formula recognition, matrix-cell/table extraction or diagram understanding.
+The worker requires all four checksum-verified private B2 bundles: `document_parser`, `local_vision`, `local_llm` and `indictrans2`. Missing/incompatible bundles or insufficient local-vision resources block worker readiness and prevent OCR jobs from being marked complete. The documented floor is 32 GB container RAM for CPU or 16 GB GPU memory. This is a minimum preflight threshold, not a throughput guarantee. The readiness endpoint separately reports API dependencies and ARQ worker heartbeat.
 
 ### Summary and learning assistant
 
-The Learning Studio supports three free offline study-note styles: quick, detailed and exam-oriented. The summary engine ranks and selects verbatim OCR source spans, checks every factual bullet against normalized source text and keeps page references. It does not call a hosted LLM or translation API; output remains in the source language. This is an extractive anti-hallucination baseline, not an abstractive explanation engine. Learning Q&A accepts up to five selected documents and optional page ranges. It uses a two-pass BM25 lexical retriever, generates an answer from retrieved evidence, and checks claim support in a second model call.
+The Learning Studio supports quick, detailed and exam-oriented revision notes. The extractive notes preserve verbatim OCR spans and page citations. A local GGUF tutor generates conceptual explanations and numbered derivation walkthroughs; the prompt requires symbol/assumption explanations, source citations and explicit uncertainty when a step is missing or unreadable. Formula OCR evidence is appended to the explanation context only when the primary Paddle formula text can be matched to the normalized source transcript. Qwen/Pix2Text candidates are not promoted to source evidence. A second-pass citation verifier filters unsupported claims; it is a safeguard, not a formal proof of truth. Local IndicTrans2 handles supported offline language pairs.
 
-The current default retriever is **BM25 lexical search**; optional dense retrieval and reranking remain disabled until benchmarked. Low-confidence OCR observations are exposed as review metadata in the study summary response. The optional local handwriting transcription remains an unverified candidate. Hosted visual-model inspection is not called from the offline OCR or summary route. Automatic concept-map generation is disabled in offline mode rather than inventing relationships. The Q&A claim-verification pass in the separate assistant feature remains model-assisted, not a formal proof of truth. All OCR, summary, visual and answer quality still require held-out human-reviewed evaluation.
+Learning Q&A uses page-aware BM25 lexical retrieval and a separate claim-verification pass. Optional dense retrieval and reranking must remain disabled until their local model assets are provisioned and retrieval benchmarks justify the resource cost. Automatic concept-map generation remains disabled until a local evidence-checked relation extractor is configured. Handwriting, formulas, chart values and diagram relationships remain experimental until held-out human-reviewed evaluation is complete.
 
 ### Video workflows
 
@@ -160,7 +165,7 @@ Use [the accuracy benchmark](ACCURACY_BENCHMARK.md) for dataset design and propo
 The backend regression suite protects implementation contracts; it does not replace native-speaker translation review, OCR CER/WER evaluation or human-rated learning outcomes.
 
 
-## Release gap register (free offline OCR and summary branch pending CI and deployment validation, 14 December 2026)
+## Release gap register (required offline multimodal backbone merged; deployment and accuracy validation pending, 15 December 2026)
 
 This register supersedes older milestone wording above where implementation has advanced. It distinguishes code presence from measured quality and deployed-provider verification.
 
@@ -178,8 +183,10 @@ This register supersedes older milestone wording above where implementation has 
 
 ### Confirmed pull-request state
 
-- Existing PRs #34 (OCR reliability and transcript-backed video learning) and the previously confirmed release PRs remain merged on main. The new multimodal-learning-quality branch is separate and has not yet been merged; its CI and browser validation are pending.
-- PR #33 (multimodal STEM document intelligence): merged.
+- PR #52 (free local OCR and evidence-grounded study summaries): merged.
+- PR #53 (required offline multimodal document-intelligence backbone): superseded by the combined PR #54.
+- PR #54 (required PaddleOCR-VL + Qwen2.5-VL pipeline, math/diagram/embedded-image handoff and Docker dependency fix): merged to main on 15 December 2026.
+- The follow-up derivation-evidence hardening branch is not merged; its CI and model-backed tests must pass before merge.
 - PR #26 (accuracy-first foundation): merged.
 - PR #24 (structured study notes): merged.
 - PR #5 (RAG evaluation reporting): merged.
@@ -194,9 +201,10 @@ BharatVoice is **feature-rich but not yet quality-certified or operationally ver
 
 ## Operational dependencies
 
-- Document upload requires PostgreSQL, private storage and a configured OCR provider.
-- OCR jobs require a reachable Redis instance and a running ARQ worker. `/ready` now returns 503 when the worker heartbeat is absent; `/health` remains the process liveness endpoint.
-- Educational summaries, learning Q&A and translation require configured provider credentials.
+- Document upload requires PostgreSQL, private Backblaze B2 storage and Redis/ARQ.
+- Document OCR requires the four local model bundles, matching API/worker runtime dependencies and sufficient CPU/GPU memory. Configure `LOCAL_MODEL_ARTIFACTS_JSON` with real SHA-256 hashes; placeholders are not valid.
+- OCR jobs require a running ARQ worker. `/ready` must not be bypassed when the required model bundles are missing; `/health` remains process liveness.
+- Study explanations require the local GGUF tutor; offline Indic translation requires the IndicTrans2 bundles. No paid OCR/vision/chat/translation fallback is permitted for this document-intelligence backbone.
 - Uploaded-video dubbing requires the configured dubbing provider, a running ARQ worker and working storage for source/output files.
 - Chrome live translation requires extension setup, an authenticated short-lived token, an enabled provider realtime speech path and a compatible browser tab.
 - Provider quotas, costs, timeouts and deployment topology must be verified in the environment where BharatVoice is hosted.
