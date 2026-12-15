@@ -18,9 +18,8 @@ from app.core.config import settings
 from app.services.storage import StorageError, get_storage
 
 _ALLOWED_ARTIFACTS = {"indictrans2", "pix2text", "paddleocr", "handwriting", "local_llm", "local_vision", "document_parser"}
-# OCR and the local tutor must be available before the worker accepts jobs.
-# IndicTrans2 is an optional add-on loaded only when a translation is requested.
-CORE_MODEL_ARTIFACTS = ("document_parser", "local_vision", "local_llm")
+# All four local bundles are required before the worker accepts document jobs.
+CORE_MODEL_ARTIFACTS = ("document_parser", "local_vision", "local_llm", "indictrans2")
 _ARTIFACT_LOCKS: dict[str, threading.Lock] = {}
 _LOCK_GUARD = threading.Lock()
 
@@ -93,13 +92,13 @@ def is_model_artifact_configured(name: str) -> bool:
 
 
 def core_model_manifest_issues(config: Any | None = None) -> list[str]:
-    """Require checksummed private-B2 archives for the OCR and tutor backbone."""
+    """Require checksummed private-B2 archives for the complete document-intelligence backbone."""
     config = config or settings
     raw = (getattr(config, "local_model_artifacts_json", None) or "").strip()
     if not raw:
         return [
-            "LOCAL_MODEL_ARTIFACTS_JSON must configure document_parser, local_vision "
-            "and local_llm as private B2 archives with SHA-256 checksums."
+            "LOCAL_MODEL_ARTIFACTS_JSON must configure document_parser, local_vision, "
+            "local_llm and indictrans2 as private B2 archives with SHA-256 checksums."
         ]
     try:
         manifest = json.loads(raw)
@@ -179,7 +178,7 @@ def is_model_artifact_ready(name: str) -> bool:
 
 
 async def prepare_core_model_artifacts() -> dict[str, Path]:
-    """Stage the models required for OCR and the local conceptual tutor."""
+    """Stage all four models required by the document-intelligence backbone."""
     issues = core_model_manifest_issues()
     if issues:
         raise ModelArtifactError(
