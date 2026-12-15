@@ -373,8 +373,10 @@ def _describe_sync(
                 "If the crop is mixed, transcribe only the handwritten spans and do not copy "
                 "printed text into the candidate. Preserve the original writing system, line "
                 "breaks, punctuation, numbers, symbols and diacritics. Do not translate, normalize "
-                "spelling, complete missing words, or invent unclear characters. Use [unclear] "
-                "only for unreadable spans. Mark language_guess as null when uncertain."
+                "spelling, complete missing words, or invent unclear characters. Preserve each "
+                "derivation line separately. Do not conflate 0/O, 1/l/I, x/×, minus/dash, or "
+                "similar technical symbols; mark genuinely ambiguous characters as [unclear]. "
+                "Use [unclear] only for unreadable spans. Mark language_guess as null when uncertain."
             )
         elif task_kind == "math_formula_ocr":
             instructions = (
@@ -382,7 +384,9 @@ def _describe_sync(
                 "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
                 "visible operator, sign, number, variable, superscript, subscript, fraction, "
                 "root, bracket, matrix, Greek symbol, integral, summation, limit, and equation "
-                "alignment. Preserve line breaks for multi-line derivations. Return only a JSON "
+                "alignment. Preserve line breaks for multi-line derivations. For matrices, preserve "
+                "row boundaries, column order, delimiters and every cell; never flatten or reorder "
+                "entries. Preserve equation alignment and all visible conditions. Return only a JSON "
                 "object with keys latex, confidence, and uncertainties. If a symbol is unclear, "
                 "write \\text{[unclear]} at that position and describe the uncertainty; never "
                 "guess it. Treat the original image as the source of truth."
@@ -393,9 +397,14 @@ def _describe_sync(
                 "description, visible_labels, visible_text, relationships, and uncertainties. "
                 "Describe only what is visually present. Transcribe labels exactly when legible. "
                 "Do not guess the subject, values, causal meaning, or missing steps. "
-                "For a chart, distinguish axis labels, legend labels, units and plotted trends. "
-                "For a diagram, distinguish visible boxes, arrows and labels from inferred meaning. "
-                "For a photograph, describe only observable content. Mark unreadable content as uncertain."
+                "For a chart, distinguish axis labels, legend labels, units and plotted trends; "
+                "copy numeric values only when legible and never estimate missing values. For an "
+                "engineering diagram, distinguish components, wires/arrows, junctions, labels and "
+                "arrow direction. For a flowchart/state machine, preserve node labels and edge "
+                "direction. Report relationships only when an actual connector or arrow is visible; "
+                "mark unclear arrowheads, crossings and unreadable labels as uncertain. Do not infer "
+                "causality or circuit connectivity from proximity alone. For a photograph, describe "
+                "only observable content. Mark unreadable content as uncertain."
             )
         messages = [{
             "role": "user",
