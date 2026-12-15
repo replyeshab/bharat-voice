@@ -15,8 +15,8 @@ const ACCEPTED = ["application/pdf", "image/png", "image/jpeg", "image/webp", "i
 function getUploadErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : "Upload failed. Please try again.";
   const asksForLegacyProvider =
-    /\b(choose|select|required)\\b/i.test(message) &&
-    /\b(sarvam\s+vision|google\s+vision|bodhan\s+indicocr)\\b/i.test(message);
+    /\b(choose|select|required)\b/i.test(message) &&
+    /\b(sarvam\s+vision|google\s+vision|bodhan\s+indicocr)\b/i.test(message);
 
   if (asksForLegacyProvider) {
     return "The API is still using the old OCR provider-selection flow. This BharatVoice version routes uploads through local PaddleOCR-VL and Qwen automatically. Redeploy the latest backend from the main branch on Render, then retry. You do not need to choose or configure a paid OCR provider.";
