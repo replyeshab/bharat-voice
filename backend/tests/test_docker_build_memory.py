@@ -24,3 +24,17 @@ def test_api_and_worker_docker_builds_install_cpu_pytorch_before_model_extras():
         assert cpu_wheel_step < model_extras_step
         assert "--no-cache-dir --no-compile" in text
         assert "--prefer-binary" in text
+
+
+def test_api_and_worker_docker_builds_use_prebuilt_cpu_llama_wheel():
+    for dockerfile in ("Dockerfile", "worker.Dockerfile"):
+        text = (BACKEND_ROOT / dockerfile).read_text(encoding="utf-8")
+        wheel_step = text.index("https://abetlen.github.io/llama-cpp-python/whl/cpu")
+        extras_step = text.index(
+            '" .[document-parser,local-translation,local-learning,local-vision]"'
+        ) if False else text.index(
+            '".[document-parser,local-translation,local-learning,local-vision]"'
+        )
+        assert "--only-binary=llama-cpp-python" in text
+        assert '"llama-cpp-python>=0.3,<1.0"' in text
+        assert wheel_step < extras_step
