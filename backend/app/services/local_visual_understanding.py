@@ -219,7 +219,7 @@ def _latex_braces_balanced(value: str) -> bool:
             continue
         backslashes = 0
         cursor = index - 1
-        while cursor >= 0 and value[cursor] == "\\\\":
+        while cursor >= 0 and value[cursor] == "\\":
             backslashes += 1
             cursor -= 1
         if backslashes % 2:
@@ -241,9 +241,9 @@ def _clean_latex_candidate(value: Any) -> tuple[str | None, str | None]:
     for language in ("latex", "tex", ""):
         candidate = candidate.removeprefix(fence + language).strip()
     candidate = candidate.removesuffix(fence).strip()
-    if candidate.startswith(r"\\(") and candidate.endswith(r"\\)"):
+    if candidate.startswith(r"\(") and candidate.endswith(r"\)"):
         candidate = candidate[2:-2].strip()
-    elif candidate.startswith(r"\\[") and candidate.endswith(r"\\]"):
+    elif candidate.startswith(r"\[") and candidate.endswith(r"\]"):
         candidate = candidate[2:-2].strip()
     elif candidate.startswith("$") and candidate.endswith("$"):
         candidate = candidate[2:-2].strip()
