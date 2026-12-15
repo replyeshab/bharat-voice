@@ -11,6 +11,19 @@ const MAX_SIZE = 15 * 1024 * 1024;
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const ACCEPTED = ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/bmp", "image/gif", "image/tiff", DOCX_MIME, PPTX_MIME];
+
+function getUploadErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "Upload failed. Please try again.";
+  const asksForLegacyProvider =
+    /\b(choose|select|required)\b/i.test(message) &&
+    /\b(sarvam\s+vision|google\s+vision|bodhan\s+indicocr)\b/i.test(message);
+
+  if (asksForLegacyProvider) {
+    return "The API is still using the old OCR provider-selection flow. This BharatVoice version routes uploads through local PaddleOCR-VL and Qwen automatically. Redeploy the latest backend from the main branch on Render, then retry. You do not need to choose or configure a paid OCR provider.";
+  }
+
+  return message;
+}
 export default function ScanPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const batchInputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +108,7 @@ export default function ScanPage() {
       });
       router.push(`/learn?document=${result.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+      setError(getUploadErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -131,7 +144,7 @@ export default function ScanPage() {
       setBatchFiles([]);
       setBatchKeys([]);
     } catch (caught) {
-      const detail = caught instanceof Error ? caught.message : "Upload failed. Please try again.";
+      const detail = getUploadErrorMessage(caught);
       setError(queued.length ? `${queued.length} of ${batchFiles.length} PDFs were uploaded. ${detail}` : detail);
     } finally {
       setBatchBusy(false);
@@ -152,9 +165,9 @@ export default function ScanPage() {
           <p className="field-help">
             {officeFile
               ? "DOCX and PPTX are parsed locally."
-              : "BharatVoice detects the page script locally, then selects the installed OCR language pack. Ambiguous languages and low-confidence regions are flagged for review. No cloud OCR provider or paid OCR API is used."}
+              : "BharatVoice automatically detects the page language and script, then uses the provisioned local PaddleOCR-VL and Qwen models for text, handwriting, formulas and visual regions. Ambiguous or low-confidence results are flagged for review. No hosted OCR provider is used."}
           </p>
         </div>
       </div>{capabilityError&&<div className="alert alert-danger" role="alert">{capabilityError}</div>}{error && <div className="alert alert-danger" role="alert">{error}</div>}{batchProgress && <div className="alert alert-info" role="status">{batchProgress}</div>}<button className="btn btn-primary" disabled={!file || busy || (!officeFile && (capabilityLoading || (language !== "auto" && (!language || !ocrLanguages.includes(language)))))} onClick={()=>void upload()}>{busy ? <><LoaderCircle size={15} className="animate-spin"/> Uploading & queuing OCR…</> : <><FileScan size={15}/> Upload & extract text</>}</button>{batchFiles.length>0&&<button className="btn btn-primary" style={{marginTop:8}} disabled={batchBusy||capabilityLoading||(language !== "auto"&&(!language||!ocrLanguages.includes(language)))} onClick={()=>void uploadPdfBatch()}>{batchBusy?<><LoaderCircle size={15} className="animate-spin"/> {batchProgress||"Uploading PDFs…"}</>:<><FileScan size={15}/> Upload {batchFiles.length} PDFs</>}</button>}
-    </section><aside className="card instructions-card"><h3>What happens next</h3><div className="step-list"><div className="step-item"><span className="step-number">1</span><div><strong>Private upload</strong><p>Your file is validated and stored in private storage. It is not made public.</p></div></div><div className="step-item"><span className="step-number">2</span><div><strong>OCR on your device pipeline</strong><p>The worker detects page script, selects a local OCR language pack, preserves page regions and flags uncertain OCR for manual review. No paid OCR API is called.</p></div></div><div className="step-item"><span className="step-number">3</span><div><strong>Prepare your study material</strong><p>After OCR completes, BharatVoice keeps the extracted content available for study summaries, document-grounded questions, explanations and translation.</p></div></div><div className="step-item"><span className="step-number">4</span><div><strong>Understand and revise</strong><p>Open the Study Workspace to generate structured notes, ask questions with page references, translate the material and listen to supported speech output.</p></div></div></div><div className="alert alert-info" style={{marginTop:20}}><ShieldCheck size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>Your uploaded study materials remain private to your account. You control their deletion.</div></aside></div>{cropOpen&&preview&&<ImageCropper src={preview} onCancel={()=>setCropOpen(false)} onApply={blob=>{const cropped=new File([blob],(file?.name??"study-notes").replace(/\.[^.]+$/,"")+"-cropped.jpg",{type:"image/jpeg"});setFile(cropped);setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);setPreview(URL.createObjectURL(cropped));setCropOpen(false)}}/>}{cameraOpen&&<div className="crop-overlay" role="dialog" aria-modal="true" aria-label="Take a page photo"><div className="crop-dialog"><div className="crop-head"><div><strong>Capture page</strong><small>Keep the page flat and make sure the text is in focus.</small></div><button className="icon-button" onClick={()=>setCameraOpen(false)} aria-label="Close camera">×</button></div><div className="camera-stage"><video ref={videoRef} playsInline muted aria-label="Live camera preview"/>{cameraError&&<div className="alert alert-danger">{cameraError}</div>}</div><div className="crop-foot"><span>Camera indicator is active while preview is open.</span><button className="btn btn-primary" onClick={capturePhoto} disabled={!!cameraError}><Camera size={14}/> Capture photo</button></div></div></div>}</>;
+    </section><aside className="card instructions-card"><h3>What happens next</h3><div className="step-list"><div className="step-item"><span className="step-number">1</span><div><strong>Private upload</strong><p>Your file is validated and stored in private storage. It is not made public.</p></div></div><div className="step-item"><span className="step-number">2</span><div><strong>Local document intelligence</strong><p>Your configured local worker runs PaddleOCR-VL and local Qwen for page layout, text, formulas and visual regions. Unverified or low-confidence results are flagged for review. No hosted OCR API is called.</p></div></div><div className="step-item"><span className="step-number">3</span><div><strong>Prepare your study material</strong><p>After OCR completes, BharatVoice keeps the extracted content available for study summaries, document-grounded questions, explanations and translation.</p></div></div><div className="step-item"><span className="step-number">4</span><div><strong>Understand and revise</strong><p>Open the Study Workspace to generate structured notes, ask questions with page references, translate the material and listen to supported speech output.</p></div></div></div><div className="alert alert-info" style={{marginTop:20}}><ShieldCheck size={14} style={{display:"inline",verticalAlign:"middle",marginRight:6}}/>Your uploaded study materials remain private to your account. You control their deletion.</div></aside></div>{cropOpen&&preview&&<ImageCropper src={preview} onCancel={()=>setCropOpen(false)} onApply={blob=>{const cropped=new File([blob],(file?.name??"study-notes").replace(/\.[^.]+$/,"")+"-cropped.jpg",{type:"image/jpeg"});setFile(cropped);setUploadKey(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);setPreview(URL.createObjectURL(cropped));setCropOpen(false)}}/>}{cameraOpen&&<div className="crop-overlay" role="dialog" aria-modal="true" aria-label="Take a page photo"><div className="crop-dialog"><div className="crop-head"><div><strong>Capture page</strong><small>Keep the page flat and make sure the text is in focus.</small></div><button className="icon-button" onClick={()=>setCameraOpen(false)} aria-label="Close camera">×</button></div><div className="camera-stage"><video ref={videoRef} playsInline muted aria-label="Live camera preview"/>{cameraError&&<div className="alert alert-danger">{cameraError}</div>}</div><div className="crop-foot"><span>Camera indicator is active while preview is open.</span><button className="btn btn-primary" onClick={capturePhoto} disabled={!!cameraError}><Camera size={14}/> Capture photo</button></div></div></div>}</>;
 }
