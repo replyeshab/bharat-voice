@@ -36,6 +36,7 @@ def build_concept_evidence(
         normalized_formula = re.sub(r"\s+", " ", formula_text).casefold()
         if (
             not normalized_formula
+            or len(normalized_formula.replace(" ", "")) < 3
             or normalized_formula in seen
             or normalized_formula not in normalized_source
         ):
