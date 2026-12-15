@@ -590,6 +590,7 @@ async def education_summary(
     concept_chunks = prioritize_concept_chunks(
         concept_chunks,
         formula_candidates,
+        source_text,
         max_chunks=8,
     )
     concept_evidence = build_concept_evidence(
