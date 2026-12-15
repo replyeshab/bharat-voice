@@ -81,7 +81,7 @@ def test_model_manifest_rejects_invalid_hash(monkeypatch):
         model_artifacts._manifest_entry("local_llm")
 
 
-def test_core_manifest_requires_every_backbone_archive():
+def test_core_manifest_requires_all_four_backbone_archives():
     config = SimpleNamespace(local_model_artifacts_json=json.dumps({
         "document_parser": {"key": "private/models/parser.tar.gz", "sha256": "a" * 64},
         "local_vision": {"key": "private/models/vision.tar.gz", "sha256": "b" * 64},
@@ -89,6 +89,12 @@ def test_core_manifest_requires_every_backbone_archive():
     }))
     issues = model_artifacts.core_model_manifest_issues(config)
     assert any("indictrans2" in issue for issue in issues)
+    assert model_artifacts.CORE_MODEL_ARTIFACTS == (
+        "document_parser",
+        "local_vision",
+        "local_llm",
+        "indictrans2",
+    )
 
 
 def test_core_model_bundle_validates_paddleocr_and_indictrans2_layouts(tmp_path):

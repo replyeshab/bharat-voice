@@ -296,6 +296,11 @@ async def prepare_document_intelligence_backbone(ctx):
         logger.error(
             "document_intelligence_backbone_not_ready",
             error_type=type(exc).__name__,
+            error_reason=(
+                str(exc)
+                if isinstance(exc, (ModelArtifactError, LocalTranslationError, StorageError))
+                else None
+            ),
         )
         raise RuntimeError(
             "BharatVoice worker startup blocked: all required local document-intelligence "

@@ -198,8 +198,18 @@ async def translate_text(text: str, source_language: str, target_language: str) 
 
             model_root = str(await prepare_model_artifact("indictrans2"))
         except Exception as exc:
+            from app.services.model_artifacts import ModelArtifactError
+            from app.services.storage import StorageError
+
+            detail = (
+                str(exc)
+                if isinstance(exc, (ModelArtifactError, StorageError))
+                else type(exc).__name__
+            )
             raise LocalTranslationError(
-                "The offline IndicTrans2 model bundle is not available from private B2 storage."
+                "Offline IndicTrans2 is not ready. Check the required 'indictrans2' "
+                "entry in LOCAL_MODEL_ARTIFACTS_JSON, its private B2 object, bucket "
+                "permissions and SHA-256. Staging detail: " + detail
             ) from exc
     if not (Path(model_root).expanduser() / family).is_dir():
         raise LocalTranslationError(
@@ -221,8 +231,18 @@ async def prepare_translation_bundle() -> Path:
             from app.services.model_artifacts import prepare_model_artifact
             root = await prepare_model_artifact("indictrans2")
         except Exception as exc:
+            from app.services.model_artifacts import ModelArtifactError
+            from app.services.storage import StorageError
+
+            detail = (
+                str(exc)
+                if isinstance(exc, (ModelArtifactError, StorageError))
+                else type(exc).__name__
+            )
             raise LocalTranslationError(
-                "The required offline IndicTrans2 model bundle is not available from private B2."
+                "The required offline IndicTrans2 bundle is not ready. Check the "
+                "'indictrans2' entry in LOCAL_MODEL_ARTIFACTS_JSON and the private "
+                "B2 object. Staging detail: " + detail
             ) from exc
     required = ("en-indic", "indic-en", "indic-indic")
     if any(not (root / family).is_dir() or not any((root / family).iterdir()) for family in required):
