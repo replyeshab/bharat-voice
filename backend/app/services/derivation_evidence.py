@@ -122,20 +122,23 @@ def _sample_indices(indices: Sequence[int], limit: int) -> list[int]:
 def prioritize_concept_chunks(
     concept_chunks: Sequence[tuple[int | None, str]],
     formula_candidates: Sequence[dict[str, Any]],
+    source_text: str,
     *,
     max_chunks: int = 8,
 ) -> list[tuple[int | None, str]]:
     """Keep formula-page context in the tutor window without losing global coverage.
 
-    Exact Paddle formula OCR chunks are prioritized first, followed by other
-    chunks from the same pages, then evenly sampled chunks from the rest of the
-    document. Secondary vision/LaTeX candidates are never used for selection.
+    Exact Paddle formula OCR chunks are prioritized only when the expression
+    matches the explicitly marked source page. Other chunks from those pages
+    follow, then evenly sampled chunks from the rest of the document. Secondary
+    vision/LaTeX candidates and fallback page numbers are never used for selection.
     """
     if max_chunks <= 0 or not concept_chunks:
         return []
     if len(concept_chunks) <= max_chunks:
         return list(concept_chunks)
 
+    source_pages = _split_source_pages(source_text)
     formula_pages: set[int] = set()
     formula_texts: dict[int, list[str]] = {}
     for formula in formula_candidates:
@@ -146,7 +149,12 @@ def prioritize_concept_chunks(
         formula_text = _normalise_source_whitespace(
             str(formula.get("paddle_ocr_formula_text") or "")
         )
-        if len(formula_text.replace(" ", "")) < 3:
+        page_source = source_pages.get(page_number)
+        if (
+            len(formula_text.replace(" ", "")) < 3
+            or not page_source
+            or not _formula_occurs_as_complete_expression(page_source, formula_text)
+        ):
             continue
         formula_pages.add(page_number)
         formula_texts.setdefault(page_number, []).append(formula_text)
@@ -158,7 +166,7 @@ def prioritize_concept_chunks(
         normalized_chunk = _normalise_source_whitespace(chunk)
         if page_number in formula_pages:
             if any(
-                formula_text in normalized_chunk
+                _formula_occurs_as_complete_expression(normalized_chunk, formula_text)
                 for formula_text in formula_texts.get(int(page_number), [])
             ):
                 exact_formula_indices.append(index)
