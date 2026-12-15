@@ -173,3 +173,31 @@ The repository now contains executable scorers for:
 Use [QUALITY_EVALUATION_RUNBOOK.md](QUALITY_EVALUATION_RUNBOOK.md) for dataset schemas and commands and [VIDEO_CLOCK_VALIDATION.md](VIDEO_CLOCK_VALIDATION.md) for Chrome acceptance testing.
 
 These tools do not supply the source corpus or human labels. No real-world dataset or benchmark result is bundled with the repository; therefore no measured accuracy claim is established by adding the scorers or passing their deterministic unit tests.
+
+
+## 2D. STEM response integrity and false-positive accounting
+
+The local vision adapter accepts only bounded task-shaped JSON. Free-form text is not
+accepted as a formula transcription or diagram description when JSON parsing fails.
+Handwriting transcription requires an explicit positive handwriting flag and a string
+transcription. Formula candidates with unbalanced unescaped curly groups are withheld;
+this is a structural sanity check only, **not** a full LaTeX parser or proof of
+mathematical correctness. Confidence values outside the model's declared 0–1 range
+are discarded rather than rescaled or treated as calibrated probabilities.
+
+The page router explicitly recognizes matrix/formula layout labels, braced subscript
+and superscript patterns, common matrix environments, and circuit/block/network/state
+diagram labels. Routing recall must still be measured against reviewed region boxes;
+a new heuristic is not evidence that every STEM region is detected.
+
+For formula and matrix detection, report one-to-one exact-match **precision and
+recall**. Every unmatched extra candidate is a false positive; every missed reference
+is a false negative. Do not score only over reference items, because that can hide
+hallucinated extra formulas or matrices. Formula exact matching normalizes whitespace
+and harmless outer delimiters only; matrix matching preserves dimensions, row order,
+column order and every entry. Include TP, FP, FN and sample counts in each report.
+
+For engineering diagrams, annotate components, labels, junctions, connectors and
+arrow directions separately. A nearby line is not proof of an electrical connection;
+an arrowhead that cannot be read must be marked uncertain rather than assigned a
+direction. Report component/label recall and relationship precision/recall separately.
