@@ -115,10 +115,10 @@ cd backend
 python -m venv .venv
 # Activate .venv for your shell
 python -m pip install --upgrade pip
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,document-parser,local-translation,local-learning,local-vision]"
 ~~~
 
-Configure the backend environment for PostgreSQL, Redis, private storage, authentication secrets, allowed frontend origins/hosts and the providers you plan to use. The settings are defined in `backend/app/core/config.py`.
+Configure the backend environment for PostgreSQL, Redis, private Backblaze B2 storage, authentication secrets and allowed frontend origins/hosts. For document intelligence, upload the four required model archives to private B2 and set `LOCAL_MODEL_ARTIFACTS_JSON` with the exact private object keys and SHA-256 checksums. See `docs/LOCAL_MODEL_PROVISIONING.md`. The document parser requires substantial local compute (32 GB container RAM for CPU inference or 16 GB GPU memory); a small free web instance is not sufficient. Separate hosted providers are only needed for unrelated speech/video features you choose to enable. Settings are defined in `backend/app/core/config.py`.
 
 Run database migrations and start the API:
 
