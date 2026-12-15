@@ -597,9 +597,34 @@ async def education_summary(
             "reference_id": index,
             "page_number": page_number,
             "text": text,
+            "evidence_kind": "ocr_text",
         }
         for index, (page_number, text) in enumerate(concept_chunks, 1)
     ]
+
+    # Formula blocks are often short and can be lost when the document is sampled
+    # into evenly spaced concept chunks. Add only the verbatim primary Paddle OCR
+    # transcription when it can be matched back to the normalized source transcript.
+    # Qwen/Pix2Text candidates remain review-only and are never promoted to evidence.
+    normalized_source_for_formulas = re.sub(r"\\s+", " ", source_text).casefold()
+    seen_formula_evidence: set[str] = set()
+    for formula in formula_candidates[:12]:
+        formula_text = str(formula.get("paddle_ocr_formula_text") or "").strip()
+        normalized_formula = re.sub(r"\\s+", " ", formula_text).casefold()
+        if (
+            not normalized_formula
+            or normalized_formula in seen_formula_evidence
+            or normalized_formula not in normalized_source_for_formulas
+        ):
+            continue
+        seen_formula_evidence.add(normalized_formula)
+        concept_evidence.append({
+            "reference_id": len(concept_evidence) + 1,
+            "page_number": formula.get("page"),
+            "text": formula_text,
+            "evidence_kind": "verbatim_formula_ocr",
+        })
+
     conceptual_explanation = ""
     conceptual_explanation_source = ""
     conceptual_sources: list[dict] = []
@@ -617,10 +642,16 @@ async def education_summary(
         concept_prompt = (
             f"Explain the central ideas in this material for a student. "
             f"Summary style: {payload.summary_style}. "
-            "Define the concepts, explain why they matter, connect related ideas only "
-            "where the source supports the connection, and walk through any derivation "
-            "only when its steps are present. Explain formula symbols and assumptions. "
-            "Do not invent examples, claims or steps. If evidence is incomplete, say so."
+            "Define the concepts, explain why they matter, and connect related ideas only "
+            "where the source supports the connection. For every source-supported mathematical "
+            "derivation, identify the starting expression, define each visible symbol, and explain "
+            "the transition from one line to the next in numbered steps. You may show a standard "
+            "algebraic manipulation needed to explain a visible transition, but label it as an "
+            "explanatory step rather than claiming it was written in the source. Preserve signs, "
+            "indices, bounds, units and assumptions exactly. Never silently repair ambiguous OCR. "
+            "If a symbol, step or assumption is unreadable or missing, mark it [needs source review] "
+            "and explain what cannot be established. Cite every factual or mathematical claim using "
+            "the supplied [S#] references. Do not invent examples, equations or unsupported results."
         )
         try:
             generated_explanation = await generate_grounded_answer(
