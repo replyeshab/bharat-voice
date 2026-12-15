@@ -1114,10 +1114,10 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </div>
                 </section>}
                 {summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Conceptual understanding</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Concepts &amp; step-by-step derivations</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
                   <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.conceptual_explanation}</div>
                   {summary.conceptual_sources?.length ? <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Supporting pages</p><div className="mt-2 flex flex-wrap gap-2">{summary.conceptual_sources.map((source) => <span key={source.reference_id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">[S{source.reference_id}] Page {source.page_number ?? "—"}</span>)}</div></div> : null}
-                  <p className="mt-3 text-xs leading-5 text-slate-500">The second local model pass checks claim support and citations; it is an automated review aid, not a mathematical proof or a guarantee against hallucinations.</p>
+                  <p className="mt-3 text-xs leading-5 text-slate-500">The local tutor explains source-supported formula steps and visible symbols. The second model pass checks claim support and citations; it is an automated review aid, not a mathematical proof or a guarantee against hallucinations.</p>
                 </section>}
                 {summary.conceptual_review_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.conceptual_review_warning}</p>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
