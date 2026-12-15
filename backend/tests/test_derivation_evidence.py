@@ -203,7 +203,9 @@ def test_formula_context_selector_rejects_unmarked_fallback_page_number():
         max_chunks=4,
     )
 
-    assert [page for page, _ in selected] == [1, 5, 8, 12]
+    assert [chunk for _, chunk in selected] == [
+        "Section 1", "Section 5", "Section 8", "Section 12"
+    ]
 
 
 def test_formula_context_selector_requires_formula_to_match_its_own_page():
