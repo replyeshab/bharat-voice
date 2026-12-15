@@ -1,0 +1,26 @@
+services:
+  bharatvoice-cpu-worker:
+    build:
+      context: ./backend
+      dockerfile: worker.Dockerfile
+    image: bharatvoice-cpu-worker:local
+    env_file:
+      - .env.worker
+    environment:
+      CUDA_VISIBLE_DEVICES: ""
+      DOCUMENT_PARSER_DEVICE: cpu
+      MATH_OCR_DEVICE: cpu
+      LOCAL_MODEL_CACHE_DIR: /workspace/models
+      LOCAL_LLM_THREADS: "4"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "4"
+      TOKENIZERS_PARALLELISM: "false"
+    volumes:
+      - bharatvoice-model-cache:/workspace/models
+    init: true
+    shm_size: "2gb"
+    restart: unless-stopped
+
+volumes:
+  bharatvoice-model-cache:
