@@ -78,3 +78,52 @@ def test_document_quality_reports_language_stratified_results():
     assert report["per_language"]["bn"]["formula_exact_match_rate"] == 1.0
     assert report["per_language"]["bn"]["matrix_dimension_accuracy"] == 1.0
     assert report["per_language"]["bn"]["region_detection"]["f1"] == 1.0
+
+
+def test_stem_formula_precision_penalizes_extra_hallucinated_candidates():
+    report = evaluate_document_quality([{
+        "language": "en",
+        "reference_text": "x = 1",
+        "predicted_text": "x = 1",
+        "reference_formulas": ["x=1"],
+        "predicted_formulas": ["x = 1", "x = 2"],
+    }])
+    metrics = report["per_language"]["en"]["formula_detection"]
+    assert metrics["true_positive"] == 1
+    assert metrics["false_positive"] == 1
+    assert metrics["false_negative"] == 0
+    assert metrics["precision"] == pytest.approx(0.5)
+    assert metrics["recall"] == pytest.approx(1.0)
+
+
+def test_stem_matrix_precision_penalizes_extra_matrix_predictions():
+    report = evaluate_document_quality([{
+        "language": "en",
+        "reference_text": "A is a matrix.",
+        "predicted_text": "A is a matrix.",
+        "reference_matrices": [[[1, 0], [0, 1]]],
+        "predicted_matrices": [
+            [[1, 0], [0, 1]],
+            [[1, 2], [3, 4]],
+        ],
+    }])
+    metrics = report["per_language"]["en"]["matrix_detection"]
+    assert metrics["true_positive"] == 1
+    assert metrics["false_positive"] == 1
+    assert metrics["false_negative"] == 0
+    assert metrics["precision"] == pytest.approx(0.5)
+    assert metrics["recall"] == pytest.approx(1.0)
+
+
+def test_stem_precision_uses_one_to_one_matching_for_duplicate_formulas():
+    report = evaluate_document_quality([{
+        "language": "en",
+        "reference_text": "x = 1",
+        "predicted_text": "x = 1",
+        "reference_formulas": ["x=1"],
+        "predicted_formulas": ["x=1", "x=1"],
+    }])
+    metrics = report["per_language"]["en"]["formula_detection"]
+    assert metrics["true_positive"] == 1
+    assert metrics["false_positive"] == 1
+    assert metrics["precision"] == pytest.approx(0.5)
