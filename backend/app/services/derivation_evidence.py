@@ -7,6 +7,7 @@ from typing import Any, Sequence
 _PAGE_MARKER = re.compile(
     r"(?im)^\s*(?:---\s*Page\s+(\d+)\s*---|\[Page\s+(\d+)\])\s*$"
 )
+_MATH_TOKEN_BOUNDARY = r"[\w^_=<>+\-*/×÷≤≥≠≈·⋅.]"
 
 
 def _normalise_source_whitespace(value: str) -> str:
@@ -35,6 +36,16 @@ def _split_source_pages(source_text: str) -> dict[int, str]:
     }
 
 
+def _formula_occurs_as_complete_expression(page_source: str, formula: str) -> bool:
+    """Reject substring matches inside longer variable names or expressions."""
+    pattern = (
+        rf"(?<!{_MATH_TOKEN_BOUNDARY})"
+        rf"{re.escape(formula)}"
+        rf"(?!{_MATH_TOKEN_BOUNDARY})"
+    )
+    return re.search(pattern, page_source) is not None
+
+
 def build_concept_evidence(
     concept_chunks: Sequence[tuple[int | None, str]],
     formula_candidates: Sequence[dict[str, Any]],
@@ -46,9 +57,9 @@ def build_concept_evidence(
 
     Secondary vision/LaTeX candidates are intentionally excluded: they are
     review suggestions, not source truth. The Paddle OCR formula string must
-    occur on the same explicitly marked source page before it is sent to the
-    explanation model as evidence. Matching is whitespace-insensitive only:
-    case, operators, signs, indices and all other mathematical symbols matter.
+    occur as a complete expression on the same explicitly marked source page
+    before it is sent to the explanation model as evidence. Matching is
+    whitespace-insensitive only: mathematical case and symbols are preserved.
     """
     evidence = [
         {
@@ -76,7 +87,7 @@ def build_concept_evidence(
             not normalized_formula
             or len(normalized_formula.replace(" ", "")) < 3
             or not page_source
-            or normalized_formula not in page_source
+            or not _formula_occurs_as_complete_expression(page_source, normalized_formula)
         ):
             continue
 
