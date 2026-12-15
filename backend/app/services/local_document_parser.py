@@ -37,8 +37,8 @@ _FORMULA_TEXT_HINT = re.compile(
     r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉∝∩∪∀∃⊂⊆⊕⊗↔→←⇒⇔²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉∴∵∠⟂∥∧∨ℝℤℕℚℂ]|"
     r"\\(?:d?frac|tfrac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta|"
     r"matrix|pmatrix|bmatrix|vmatrix|Vmatrix|cases|aligned|det|vec|hat|bar|overline)|"
-    r"[A-Za-z0-9]\\s*[\\^_]\\s*(?:\\{[^}]{1,32}\\}|[A-Za-z0-9])|"
-    r"\\b(?:dy/dx|d[xy]\\s*/\\s*d[xy]|sin|cos|tan|log|ln)\\s*\\()",
+    r"[A-Za-z0-9]\s*[\^_]\s*(?:\{[^}]{1,32}\}|[A-Za-z0-9])|"
+    r"\b(?:dy/dx|d[xy]\s*/\s*d[xy]|sin|cos|tan|log|ln)\s*\()",
     re.IGNORECASE,
 )
 _FORMULA_LABEL_TERMS = (
