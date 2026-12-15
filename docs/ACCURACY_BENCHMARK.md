@@ -201,3 +201,21 @@ For engineering diagrams, annotate components, labels, junctions, connectors and
 arrow directions separately. A nearby line is not proof of an electrical connection;
 an arrowhead that cannot be read must be marked uncertain rather than assigned a
 direction. Report component/label recall and relationship precision/recall separately.
+
+
+## 2E. Derivation context coverage
+
+Evaluate derivation explanations with source-disjoint pages containing multi-line
+proofs, worked examples, formula definitions and the explanatory prose immediately
+before and after each expression. Record **formula-page context recall**: the
+fraction of formula-bearing source pages whose verbatim Paddle OCR text and
+necessary same-page explanatory context are present in the tutor evidence window.
+Also record source-page citation precision, step-support precision, omitted-step
+rate, symbol-preservation errors and unsupported-algebra rate.
+
+The context selector may prioritize only verbatim Paddle formula OCR. Unverified
+Qwen/Pix2Text LaTeX candidates must not influence which source passages become
+trusted evidence. If a page marker is missing or an OCR formula cannot be matched
+to its own source page, keep the candidate in the human-review channel and do not
+attach it as verified derivation evidence. Report global document coverage alongside
+formula-page coverage; do not optimize one by silently dropping unrelated sections.
