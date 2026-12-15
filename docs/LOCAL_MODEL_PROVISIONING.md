@@ -15,7 +15,7 @@ Upload four gzip-compressed tar archives (.tar.gz) to the existing private Backb
 | local_llm | Exactly one .gguf chat model file in the archive | Required local conceptual tutor and answer-verification pass |
 | indictrans2 | en-indic/, indic-en/, indic-indic/ at archive root, each containing a complete local Hugging Face snapshot | Required offline translation in both directions and Indic-to-Indic |
 
-The loader streams archives to the worker cache, verifies SHA-256 before extraction, rejects links/special files/path traversal, enforces archive and expansion limits, then atomically promotes the extracted directory. The configured upper bounds are 32 GB compressed and 48 GB expanded per artifact; set lower per-artifact limits when possible.
+The loader streams archives to the worker cache, verifies SHA-256 before extraction, rejects links/special files/path traversal, enforces archive and expansion limits, then atomically promotes the extracted directory. A missing manifest entry, absent B2 key, denied read, size-limit violation, checksum mismatch or invalid archive is a hard startup failure; do not remove IndicTrans2 from the required manifest to bypass it. The configured upper bounds are 32 GB compressed and 48 GB expanded per artifact; set lower per-artifact limits when possible.
 
 ### Preparing the PaddleOCR-VL bundle
 
@@ -76,7 +76,7 @@ Then configure LOCAL_MODEL_ARTIFACTS_JSON in the API/worker environment with the
       }
     }
 
-The values above are shape examples, not real checksums or a statement that any model archive has already been uploaded. Keep actual model files and credentials out of Git. Review each upstream model's current license and redistribution terms before storing or packaging it.
+The values above are shape examples, not real checksums or a statement that any model archive has already been uploaded. The actual B2 object key must match the `key` value exactly (including `private/models/`), and the checksum must be calculated from the final uploaded archive bytes. Keep actual model files and credentials out of Git. Review each upstream model's current license and redistribution terms before storing or packaging it.
 
 ## Docker/runtime requirements
 
