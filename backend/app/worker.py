@@ -15,7 +15,7 @@ from app.services.local_document_parser import LocalDocumentParserError, prepare
 from app.services.local_language_detection import detect_document_language
 from app.services.local_learning_assistant import LocalLearningModelError, prepare_local_learning_bundle
 from app.services.local_ocr import LocalOCRClient
-from app.services.local_translation import prepare_translation_bundle
+from app.services.local_translation import LocalTranslationError, prepare_translation_bundle
 from app.services.local_visual_understanding import (
     LocalVisionError,
     prepare_local_vision_model_path,
@@ -298,7 +298,7 @@ async def prepare_document_intelligence_backbone(ctx):
             error_type=type(exc).__name__,
             error_reason=(
                 str(exc)
-                if isinstance(exc, (ModelArtifactError, StorageError))
+                if isinstance(exc, (ModelArtifactError, LocalTranslationError, StorageError))
                 else None
             ),
         )
