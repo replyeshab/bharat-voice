@@ -144,6 +144,15 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
                     "visual_model": "Qwen2.5-VL (local)",
                     "status": "model_interpretation_unverified",
                 })
+            elif region.get("task_kind") == "handwriting_ocr":
+                output.append({
+                    "region_id": region["region_id"],
+                    "candidate_transcription": "Handwritten derivation candidate",
+                    "handwriting_detected": True,
+                    "candidate_confidence": 0.82,
+                    "visual_model": "Qwen2.5-VL (local)",
+                    "status": "model_interpretation_unverified",
+                })
             else:
                 output.append({
                     "region_id": region["region_id"],
@@ -174,6 +183,16 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
     )
     assert any(item.get("task_kind") == "math_formula_ocr" for item in calls)
     assert any(item.get("detected_kind") == "chart" for item in calls)
+    assert any(
+        item.get("task_kind") == "handwriting_ocr"
+        and item.get("region_id") == "p1-handwriting-page-audit"
+        for item in calls
+    )
+    page_handwriting = next(
+        item for item in parsed["structure"]["visual_regions"]
+        if item.get("detected_kind") == "handwriting_page_audit"
+    )
+    assert page_handwriting["candidate_transcription"] == "Handwritten derivation candidate"
     assert formula["ocr_text"] == "x^2 + 2x = 0"
     assert formula["qwen_latex_candidate"] == r"\frac{a}{b} = x^2"
     assert formula["status"] == "model_interpretation_unverified"

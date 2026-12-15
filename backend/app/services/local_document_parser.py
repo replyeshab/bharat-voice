@@ -402,13 +402,28 @@ def _extract_sync(
                         "needs_human_review": True,
                     })
 
-            # Qwen receives three distinct tasks: formula-to-LaTeX transcription,
+            # Qwen receives distinct tasks: formula-to-LaTeX transcription,
             # diagram/chart description, and original-script handwriting candidates.
-            # Every candidate remains separate from the primary Paddle OCR transcript.
+            # A page-level handwriting audit is also required because Paddle layout
+            # labels/confidence can miss neat or high-confidence handwriting.
+            # It returns a separate candidate only when Qwen explicitly detects
+            # handwriting; it never replaces the primary Paddle OCR transcript.
+            handwriting_page_region = {
+                "block_id": f"p{page_number}-handwriting-page-audit",
+                "region_id": f"p{page_number}-handwriting-page-audit",
+                "page": page_number,
+                "layout_tag": "page_handwriting_audit",
+                "detected_kind": "handwriting_page_audit",
+                "task_kind": "handwriting_ocr",
+                "bbox_norm": [0.0, 0.0, 1.0, 1.0],
+                "status": "needs_visual_review",
+                "needs_human_review": True,
+            }
             vision_tasks = [
                 *visual_regions,
                 *formula_regions,
                 *low_confidence_regions,
+                handwriting_page_region,
             ]
             visual_candidates: list[dict[str, Any]] = []
             for offset in range(0, len(vision_tasks), MAX_VISUAL_REGIONS_PER_PAGE):
@@ -425,6 +440,21 @@ def _extract_sync(
                 for item in visual_candidates
                 if item.get("region_id")
             }
+            handwriting_page_candidate = candidate_map.get(
+                handwriting_page_region["region_id"]
+            )
+            if (
+                handwriting_page_candidate
+                and handwriting_page_candidate.get("handwriting_detected") is True
+                and handwriting_page_candidate.get("candidate_transcription")
+            ):
+                all_visual_regions.append({
+                    **handwriting_page_region,
+                    **handwriting_page_candidate,
+                    "detected_kind": "handwriting_page_audit",
+                    "status": "model_interpretation_unverified",
+                    "needs_human_review": True,
+                })
             visual_regions = [
                 {
                     **region,

@@ -171,6 +171,13 @@ def _crop_region(image: Image.Image, bbox_norm: list[float] | tuple[float, ...])
     return image.crop((x0, y0, x1, y1)).convert("RGB")
 
 
+def _is_explicit_true(value: Any) -> bool:
+    """Accept only an explicit positive boolean from model-produced JSON."""
+    return value is True or (
+        isinstance(value, str) and value.strip().casefold() in {"true", "yes", "1"}
+    )
+
+
 def _describe_sync(
     image: Image.Image,
     regions: list[dict[str, Any]],
@@ -206,14 +213,14 @@ def _describe_sync(
         if task_kind == "handwriting_ocr":
             instructions = (
                 "Inspect this crop from a multilingual study document. First decide whether "
-                "the text is handwritten, printed, or mixed. Return a JSON object with keys "
+                "any content is handwritten, printed, or mixed. Return a JSON object with keys "
                 "handwriting_detected, transcription, script, language_guess, confidence, "
-                "and uncertainties. Transcribe every legible word exactly in its original "
-                "writing system and preserve line breaks, punctuation, numbers, symbols and "
-                "diacritics. Do not translate, normalize spelling, complete missing words, "
-                "or invent unclear characters. Use [unclear] only for unreadable spans. "
-                "If the crop is printed, still transcribe it faithfully and set "
-                "handwriting_detected to false. Mark language_guess as null when uncertain."
+                "and uncertainties. If handwriting_detected is false, set transcription to null. "
+                "If the crop is mixed, transcribe only the handwritten spans and do not copy "
+                "printed text into the candidate. Preserve the original writing system, line "
+                "breaks, punctuation, numbers, symbols and diacritics. Do not translate, normalize "
+                "spelling, complete missing words, or invent unclear characters. Use [unclear] "
+                "only for unreadable spans. Mark language_guess as null when uncertain."
             )
         elif task_kind == "math_formula_ocr":
             instructions = (
@@ -263,7 +270,7 @@ def _describe_sync(
             with torch.inference_mode():
                 generated = model.generate(
                     **encoded,
-                    max_new_tokens=768 if task_kind == "math_formula_ocr" else 320,
+                    max_new_tokens=768 if task_kind in {"math_formula_ocr", "handwriting_ocr"} else 320,
                     do_sample=False,
                 )
             trimmed = [
@@ -310,9 +317,12 @@ def _describe_sync(
             description = "" if is_handwriting_task else str(
                 parsed.get("description") or raw
             ).strip()[:1800]
+            handwriting_detected = _is_explicit_true(parsed.get("handwriting_detected"))
             transcription = str(
                 parsed.get("transcription") or parsed.get("text") or ""
             ).strip()[:1800]
+            if is_handwriting_task and not handwriting_detected:
+                transcription = ""
             candidate_latex = None
 
         visible_text = parsed.get("visible_text") or parsed.get("visible_labels") or []
@@ -320,7 +330,7 @@ def _describe_sync(
         uncertainties = parsed.get("uncertainties") or []
         candidate_ok = (
             bool(candidate_latex) if is_formula_task else
-            bool(transcription) if is_handwriting_task else
+            bool(transcription) if is_handwriting_task and handwriting_detected else
             bool(description)
         )
         results.append({
@@ -328,7 +338,7 @@ def _describe_sync(
             "candidate_description": description or None,
             "candidate_transcription": transcription or None,
             "candidate_latex": candidate_latex or None,
-            "handwriting_detected": parsed.get("handwriting_detected"),
+            "handwriting_detected": handwriting_detected if is_handwriting_task else parsed.get("handwriting_detected"),
             "candidate_language_guess": parsed.get("language_guess"),
             "candidate_confidence": parsed.get("confidence"),
             "candidate_visible_text": visible_text,

@@ -50,6 +50,7 @@ from app.services.sravaani import (
     SraVaaniClient,
     SraVaaniProviderError,
 )
+from app.services.derivation_evidence import build_concept_evidence
 from app.services.free_learning_summarizer import (
     MAX_SUMMARY_INPUT_CHARS,
     SUMMARY_STYLES,
@@ -592,14 +593,12 @@ async def education_summary(
             for index in range(8)
         ]
         concept_chunks = [concept_chunks[index] for index in selected_indices]
-    concept_evidence = [
-        {
-            "reference_id": index,
-            "page_number": page_number,
-            "text": text,
-        }
-        for index, (page_number, text) in enumerate(concept_chunks, 1)
-    ]
+    concept_evidence = build_concept_evidence(
+        concept_chunks,
+        formula_candidates,
+        source_text,
+        max_formula_candidates=12,
+    )
     conceptual_explanation = ""
     conceptual_explanation_source = ""
     conceptual_sources: list[dict] = []
@@ -617,10 +616,16 @@ async def education_summary(
         concept_prompt = (
             f"Explain the central ideas in this material for a student. "
             f"Summary style: {payload.summary_style}. "
-            "Define the concepts, explain why they matter, connect related ideas only "
-            "where the source supports the connection, and walk through any derivation "
-            "only when its steps are present. Explain formula symbols and assumptions. "
-            "Do not invent examples, claims or steps. If evidence is incomplete, say so."
+            "Define the concepts, explain why they matter, and connect related ideas only "
+            "where the source supports the connection. For every source-supported mathematical "
+            "derivation, identify the starting expression, define each visible symbol, and explain "
+            "the transition from one line to the next in numbered steps. You may show a standard "
+            "algebraic manipulation needed to explain a visible transition, but label it as an "
+            "explanatory step rather than claiming it was written in the source. Preserve signs, "
+            "indices, bounds, units and assumptions exactly. Never silently repair ambiguous OCR. "
+            "If a symbol, step or assumption is unreadable or missing, mark it [needs source review] "
+            "and explain what cannot be established. Cite every factual or mathematical claim using "
+            "the supplied [S#] references. Do not invent examples, equations or unsupported results."
         )
         try:
             generated_explanation = await generate_grounded_answer(
