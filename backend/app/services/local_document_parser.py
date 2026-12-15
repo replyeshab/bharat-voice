@@ -34,16 +34,22 @@ RENDER_DPI = 240
 MAX_VISUAL_REGIONS_PER_PAGE = 12
 
 _FORMULA_TEXT_HINT = re.compile(
-    r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉∝∩∪∀∃⊂⊆⊕⊗↔→←⇒⇔²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉]|"
-    r"\\(?:frac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta)|"
-    r"[A-Za-z0-9]\s*[\^_]\s*[A-Za-z0-9]|"
+    r"(?:[=∑∫√≤≥≠≈∞±÷×∂∇∏∈∉∝∩∪∀∃⊂⊆⊕⊗↔→←⇒⇔²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉∴∵∠⟂∥∧∨ℝℤℕℚℂ]|"
+    r"\\(?:d?frac|tfrac|sum|int|sqrt|lim|prod|begin|alpha|beta|theta|"
+    r"matrix|pmatrix|bmatrix|vmatrix|Vmatrix|cases|aligned|det|vec|hat|bar|overline)|"
+    r"[A-Za-z0-9]\s*[\^_]\s*(?:\{[^}]{1,32}\}|[A-Za-z0-9])|"
     r"\b(?:dy/dx|d[xy]\s*/\s*d[xy]|sin|cos|tan|log|ln)\s*\()",
     re.IGNORECASE,
 )
-_FORMULA_LABEL_TERMS = ("formula", "equation", "expression", "math")
+_FORMULA_LABEL_TERMS = (
+    "formula", "equation", "expression", "math", "matrix", "matrices",
+    "display_formula", "inline_formula",
+)
 _VISUAL_LABEL_TERMS = (
     "image", "figure", "diagram", "chart", "graph", "illustration",
     "flowchart", "plot", "schematic", "infographic", "picture", "graphic",
+    "circuit", "block_diagram", "network_diagram", "state_machine", "logic_gate",
+    "algorithm_flowchart",
 )
 
 

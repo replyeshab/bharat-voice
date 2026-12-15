@@ -79,3 +79,105 @@ def test_vision_adapter_returns_no_candidates_when_no_model_is_configured():
     assert local_visual_understanding.describe_visual_regions_sync(
         image, regions, None
     ) == []
+
+
+def test_formula_response_requires_valid_json_and_never_accepts_free_form_text():
+    result = local_visual_understanding._normalise_model_response(
+        "The answer is probably x=2.",
+        "math_formula_ocr",
+    )
+    assert result["response_valid"] is False
+    assert result["latex"] is None
+    assert result["uncertainties"]
+
+
+def test_formula_response_preserves_symbols_and_accepts_balanced_latex():
+    result = local_visual_understanding._normalise_model_response(
+        '{"latex":"\\\\frac{1}{2} + x_{i+1} = 0","confidence":0.82,"uncertainties":[]}',
+        "math_formula_ocr",
+    )
+    assert result["latex"] == r"\frac{1}{2} + x_{i+1} = 0"
+    assert result["confidence"] == pytest.approx(0.82)
+
+
+def test_formula_response_with_unbalanced_groups_is_withheld():
+    result = local_visual_understanding._normalise_model_response(
+        '{"latex":"\\\\frac{1}{2","confidence":0.9,"uncertainties":[]}',
+        "math_formula_ocr",
+    )
+    assert result["latex"] is None
+    assert any("unbalanced curly braces" in item for item in result["uncertainties"])
+
+
+def test_escaped_latex_braces_are_not_counted_as_groups():
+    result = local_visual_understanding._normalise_model_response(
+        r'{"latex":"\\{x\\}","confidence":0.7,"uncertainties":[]}',
+        "math_formula_ocr",
+    )
+    assert result["latex"] == r"\{x\}"
+
+
+def test_handwriting_transcription_requires_explicit_detection_and_string():
+    rejected = local_visual_understanding._normalise_model_response(
+        '{"transcription":"x squared","confidence":0.9}',
+        "handwriting_ocr",
+    )
+    assert rejected["handwriting_detected"] is False
+    assert rejected["transcription"] is None
+
+    malformed = local_visual_understanding._normalise_model_response(
+        '{"handwriting_detected":true,"transcription":{"guess":"x squared"}}',
+        "handwriting_ocr",
+    )
+    assert malformed["handwriting_detected"] is True
+    assert malformed["transcription"] is None
+    assert malformed["confidence"] is None
+
+
+def test_handwriting_response_keeps_original_script_text_only_when_flagged():
+    result = local_visual_understanding._normalise_model_response(
+        '{"handwriting_detected":true,"transcription":"x² − 3x + 2 = 0",'
+        '"script":"Latin","language_guess":"en","confidence":0.76,"uncertainties":[]}',
+        "handwriting_ocr",
+    )
+    assert result["transcription"] == "x² − 3x + 2 = 0"
+    assert result["script"] == "Latin"
+    assert result["language_guess"] == "en"
+
+
+def test_diagram_response_never_falls_back_to_free_form_model_prose():
+    result = local_visual_understanding._normalise_model_response(
+        "The arrow probably means current flows into the resistor.",
+        "diagram",
+    )
+    assert result["description"] is None
+    assert result["relationships"] == []
+    assert result["response_valid"] is False
+
+
+def test_diagram_fields_are_bounded_and_non_string_items_are_removed():
+    result = local_visual_understanding._normalise_model_response(
+        '{"description":"A two-node circuit.","visible_labels":["Vin",4,"R1"],'
+        '"relationships":["Vin -> R1",null,{"from":"R1","to":"ground"}],'
+        '"uncertainties":"Arrowhead is partly obscured.","confidence":82}',
+        "diagram",
+    )
+    assert result["description"] == "A two-node circuit."
+    assert result["visible_text"] == ["Vin", "R1"]
+    assert result["relationships"] == ["Vin -> R1"]
+    assert result["uncertainties"] == ["Arrowhead is partly obscured."]
+    assert result["confidence"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (r'{"latex":"$x+1$"}', "x+1"),
+        (r'{"latex":"$$x+1$$"}', "x+1"),
+        (r'{"latex":"\\(x+1\\)"}', "x+1"),
+        (r'{"latex":"\\[x+1\\]"}', "x+1"),
+    ],
+)
+def test_formula_response_removes_only_outer_math_delimiters(raw, expected):
+    result = local_visual_understanding._normalise_model_response(raw, "math_formula_ocr")
+    assert result["latex"] == expected
