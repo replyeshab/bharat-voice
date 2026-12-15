@@ -31,8 +31,6 @@ def test_api_and_worker_docker_builds_use_prebuilt_cpu_llama_wheel():
         text = (BACKEND_ROOT / dockerfile).read_text(encoding="utf-8")
         wheel_step = text.index("https://abetlen.github.io/llama-cpp-python/whl/cpu")
         extras_step = text.index(
-            '" .[document-parser,local-translation,local-learning,local-vision]"'
-        ) if False else text.index(
             '".[document-parser,local-translation,local-learning,local-vision]"'
         )
         assert "--only-binary=llama-cpp-python" in text
