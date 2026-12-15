@@ -150,6 +150,7 @@ def test_prioritizes_exact_formula_chunk_and_same_page_derivation_context():
     selected = prioritize_concept_chunks(
         chunks,
         [{"page": 8, "paddle_ocr_formula_text": "x = 2"}],
+        "--- Page 1 ---\nIntroduction.\n--- Page 2 ---\nEarlier theorem and assumptions.\n--- Page 3 ---\nWorked example.\n--- Page 4 ---\nProbability notes.\n--- Page 5 ---\nLinear algebra overview.\n--- Page 8 ---\nThe derivative is obtained from the previous identity.\nDisplayed equation: x = 2\n--- Page 9 ---\nApplications and conclusion.\n--- Page 10 ---\nAppendix notes.",
         max_chunks=4,
     )
 
@@ -166,6 +167,7 @@ def test_formula_context_selector_does_not_trust_secondary_latex_candidates():
     selected = prioritize_concept_chunks(
         chunks,
         [{"page": 11, "vision_latex_candidate": r"x^2 + y^2 = z^2"}],
+        "\\n".join(f"--- Page {page} ---\\nSection {page}" for page in range(1, 13)),
         max_chunks=4,
     )
 
@@ -178,7 +180,8 @@ def test_formula_context_selector_samples_document_when_no_formula_is_detected()
     from app.services.derivation_evidence import prioritize_concept_chunks
 
     chunks = [(page, f"Section {page}") for page in range(1, 13)]
-    selected = prioritize_concept_chunks(chunks, [], max_chunks=4)
+    source = "\\n".join(f"--- Page {page} ---\\nSection {page}" for page in range(1, 13))
+    selected = prioritize_concept_chunks(chunks, [], source, max_chunks=4)
 
     assert [page for page, _ in selected] == [1, 5, 8, 12]
 
@@ -186,4 +189,35 @@ def test_formula_context_selector_samples_document_when_no_formula_is_detected()
 def test_formula_context_selector_handles_zero_limit():
     from app.services.derivation_evidence import prioritize_concept_chunks
 
-    assert prioritize_concept_chunks([(1, "x = 1")], [], max_chunks=0) == []
+    assert prioritize_concept_chunks([(1, "x = 1")], [], "x = 1", max_chunks=0) == []
+
+
+def test_formula_context_selector_rejects_unmarked_fallback_page_number():
+    from app.services.derivation_evidence import prioritize_concept_chunks
+
+    chunks = [(1, f"Section {page}") for page in range(1, 13)]
+    selected = prioritize_concept_chunks(
+        chunks,
+        [{"page": 1, "paddle_ocr_formula_text": "x = 2"}],
+        "x = 2\n" + "\n".join(f"Section {page}" for page in range(1, 13)),
+        max_chunks=4,
+    )
+
+    assert [page for page, _ in selected] == [1, 5, 8, 12]
+
+
+def test_formula_context_selector_requires_formula_to_match_its_own_page():
+    from app.services.derivation_evidence import prioritize_concept_chunks
+
+    chunks = [(page, f"Section {page}") for page in range(1, 13)]
+    source = "--- Page 1 ---\nx = 2\n" + "\n".join(
+        f"--- Page {page} ---\nSection {page}" for page in range(2, 13)
+    )
+    selected = prioritize_concept_chunks(
+        chunks,
+        [{"page": 2, "paddle_ocr_formula_text": "x = 2"}],
+        source,
+        max_chunks=4,
+    )
+
+    assert [page for page, _ in selected] == [1, 5, 8, 12]
