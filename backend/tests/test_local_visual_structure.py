@@ -1,6 +1,6 @@
 import json
 
-from app.services.local_visual_understanding import (\n    _normalise_candidate_result,\n    _normalise_model_response,\n    _task_instructions,\n)
+from app.services.local_document_parser import _selected_visual_page_indices\nfrom app.services.local_visual_understanding import (\n    _normalise_candidate_result,\n    _normalise_model_response,\n    _task_instructions,\n)
 
 
 def test_visual_response_preserves_structured_diagram_nodes_and_edges():
@@ -126,3 +126,11 @@ def test_candidate_normalizer_keeps_source_region_provenance_and_review_status()
     assert result["candidate_chart_axes"][0]["label"] == "Time"
     assert result["needs_human_review"] is True
     assert result["status"] == "model_interpretation_unverified"
+
+
+
+def test_visual_page_budget_is_spread_across_large_documents():
+    assert _selected_visual_page_indices(30, 2) == {0, 29}
+    assert _selected_visual_page_indices(30, 3) == {0, 14, 29}
+    assert _selected_visual_page_indices(2, 4) == {0, 1}
+    assert _selected_visual_page_indices(30, 0) == set()
