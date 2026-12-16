@@ -7,6 +7,7 @@ Unsupported notation returns unable_to_verify rather than a false pass.
 from __future__ import annotations
 
 import ast
+import math
 import re
 from collections import defaultdict
 from fractions import Fraction
@@ -50,7 +51,12 @@ def _parse_node(node: ast.AST, depth: int = 0):
     if depth > 32:
         raise _UnsupportedExpression("expression nesting limit exceeded")
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        value = Fraction(str(node.value))
+        if isinstance(node.value, float) and not math.isfinite(node.value):
+            raise _UnsupportedExpression("non-finite numeric values are unsupported")
+        try:
+            value = Fraction(str(node.value))
+        except (ValueError, ZeroDivisionError):
+            raise _UnsupportedExpression("invalid numeric literal") from None
         return _constant(value)
     if isinstance(node, ast.Name) and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", node.id):
         return {(node.id,): Fraction(1)}
