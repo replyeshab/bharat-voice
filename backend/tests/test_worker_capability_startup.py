@@ -1,5 +1,6 @@
 import pytest
 
+from app import worker
 from app.worker import prepare_document_intelligence_backbone
 
 
