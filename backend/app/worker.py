@@ -250,15 +250,74 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
             return {"status": "failed", "reason": safe_message}
 
 
+async def recover_queued_ocr_jobs(ctx) -> int:
+    """Re-publish DB-queued OCR jobs after Redis loss or an interrupted enqueue.
+
+    The database is the durable source of truth. ARQ job IDs make this operation
+    idempotent: an already-enqueued job is left untouched.
+    """
+    redis = ctx.get("redis")
+    if redis is None:
+        logger.warning("ocr_queue_recovery_skipped", reason="worker_redis_unavailable")
+        return 0
+
+    async with SessionLocal() as db:
+        pending = (
+            await db.execute(
+                select(Document.id, Document.user_id)
+                .join(
+                    Job,
+                    (Job.document_id == Document.id)
+                    & (Job.user_id == Document.user_id),
+                )
+                .where(
+                    Document.status == ProcessingStatus.queued,
+                    Job.status == ProcessingStatus.queued,
+                    Job.job_type == "ocr",
+                )
+                .order_by(Job.created_at.asc())
+            )
+        ).all()
+
+    recovered = 0
+    for document_id, user_id in pending:
+        try:
+            await redis.enqueue_job(
+                "run_ocr",
+                str(document_id),
+                str(user_id),
+                _job_id=f"ocr:{document_id}",
+            )
+            recovered += 1
+        except Exception as exc:
+            # Do not block worker startup because one stale row cannot be republished.
+            logger.warning(
+                "ocr_queue_recovery_item_failed",
+                document_id=str(document_id),
+                error_type=type(exc).__name__,
+            )
+
+    logger.info("ocr_queue_recovery_finished", pending=len(pending), enqueued=recovered)
+    return recovered
+
+
 async def prepare_document_intelligence_backbone(ctx):
     """Start the queue worker without eagerly downloading/loading every specialist model.
 
     Each capability resolves and validates its own local model only when a job needs it.
     This keeps API/queue availability independent from optional GPU, tutor and translation
-    bundles. A job that lacks its required model fails that capability explicitly; it never
-    substitutes an unverified hosted provider or marks an unprocessed stage complete.
+    bundles. Before accepting work, restore DB-queued OCR jobs that may have been lost
+    during a Redis restart or an API/worker interruption.
     """
-    del ctx
+    try:
+        await recover_queued_ocr_jobs(ctx)
+    except Exception as exc:
+        # Redis/DB recovery is best-effort; ARQ must still start and expose its health key.
+        logger.warning(
+            "ocr_queue_recovery_unavailable",
+            error_type=type(exc).__name__,
+        )
+
     logger.info(
         "document_worker_runtime_ready",
         model_loading="lazy_per_capability",
