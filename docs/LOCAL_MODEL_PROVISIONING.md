@@ -129,8 +129,10 @@ vision worker environment (from the `backend/` directory):
 This enables NF4 4-bit Qwen loading when CUDA and bitsandbytes are available. Without
 the extra, the loader uses the existing unquantized path and its higher VRAM floor.
 The default document budget is two Qwen-enriched pages and four specialist crops per
-page; OCR still runs for every accepted page. Tune with
-`LOCAL_VISION_MAX_PAGES` and `LOCAL_VISION_MAX_REGIONS` only after measuring peak
+page. Crops of the same task are processed in micro-batches of two (maximum four),
+reducing repeated processor and model-call overhead while bounding activation memory.
+OCR still runs for every accepted page. Tune with `LOCAL_VISION_MAX_PAGES`,
+`LOCAL_VISION_MAX_REGIONS` and `LOCAL_VISION_BATCH_SIZE` only after measuring peak
 VRAM, latency and recognition accuracy. A low-memory free GPU session is best used
 for queued/batch enrichment, not as a permanently available production service.
 
