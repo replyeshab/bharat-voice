@@ -117,3 +117,24 @@ Measure at least:
 - p50/p95 latency, peak RAM/VRAM and worker failure rate.
 
 Do not describe handwriting or visual understanding as production-validated until those language/task-specific evaluation gates pass.
+
+
+## Low-VRAM optional vision worker
+
+For an affordable CUDA worker, install the optional quantization extra only in the
+vision worker environment (from the `backend/` directory):
+
+`pip install -e ".[local-vision,local-vision-low-vram]"`
+
+This enables NF4 4-bit Qwen loading when CUDA and bitsandbytes are available. Without
+the extra, the loader uses the existing unquantized path and its higher VRAM floor.
+The default document budget is two Qwen-enriched pages and four specialist crops per
+page; OCR still runs for every accepted page. Tune with
+`LOCAL_VISION_MAX_PAGES` and `LOCAL_VISION_MAX_REGIONS` only after measuring peak
+VRAM, latency and recognition accuracy. A low-memory free GPU session is best used
+for queued/batch enrichment, not as a permanently available production service.
+
+Mathematical candidate verification is CPU-only and dependency-free. It intentionally
+returns `unable_to_verify` for LaTeX and unsupported notation; it must not be
+interpreted as a proof of a derivation. Chart axes, series and point values remain
+unverified candidates linked to the original visual region.
