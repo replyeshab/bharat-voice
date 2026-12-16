@@ -315,6 +315,9 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
         "relationships": [],
         "diagram_nodes": [],
         "diagram_edges": [],
+        "chart_axes": [],
+        "chart_series": [],
+        "chart_data_points": [],
         "uncertainties": _bounded_string_list(parsed.get("uncertainties")),
     }
     if not parsed:
@@ -372,6 +375,48 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
             result["uncertainties"].append(
                 "Some proposed diagram edges referenced missing or invalid nodes and were discarded."
             )
+        axes = parsed.get("axes")
+        if isinstance(axes, list):
+            for axis in axes[:4]:
+                if not isinstance(axis, dict):
+                    continue
+                axis_name = _bounded_text(axis.get("axis"), 8)
+                axis_label = _bounded_text(axis.get("label"), 120)
+                axis_unit = _bounded_text(axis.get("unit"), 48)
+                if axis_name in {"x", "y", "z"} and axis_label:
+                    result["chart_axes"].append({
+                        "axis": axis_name,
+                        "label": axis_label,
+                        "unit": axis_unit,
+                    })
+        series = parsed.get("series")
+        if isinstance(series, list):
+            for item in series[:12]:
+                if not isinstance(item, dict):
+                    continue
+                label = _bounded_text(item.get("label"), 120)
+                if not label:
+                    continue
+                result["chart_series"].append({
+                    "id": _bounded_text(item.get("id"), 32) or f"series-{len(result['chart_series']) + 1}",
+                    "label": label,
+                    "legend_text": _bounded_text(item.get("legend_text"), 120),
+                })
+        points = parsed.get("data_points")
+        if isinstance(points, list):
+            valid_series = {item["id"] for item in result["chart_series"]}
+            for point in points[:160]:
+                if not isinstance(point, dict):
+                    continue
+                x_value = _bounded_text(str(point.get("x")), 48) if point.get("x") is not None else None
+                y_value = _bounded_text(str(point.get("y")), 48) if point.get("y") is not None else None
+                if not x_value or not y_value:
+                    continue
+                record = {"x": x_value, "y": y_value}
+                series_id = _bounded_text(point.get("series_id"), 32)
+                if series_id and series_id in valid_series:
+                    record["series_id"] = series_id
+                result["chart_data_points"].append(record)
         if not result["description"]:
             result["uncertainties"].append(
                 "The structured visual response did not contain a usable description."
@@ -442,15 +487,18 @@ def _describe_sync(
         else:
             instructions = (
                 "Inspect this crop from a study document. Return one JSON object with keys "
-                "description, visible_labels, visible_text, relationships, nodes, edges, and uncertainties. "
+                "description, visible_labels, visible_text, relationships, nodes, edges, axes, series, "
+                "data_points, and uncertainties. "
                 "Describe only what is visually present. Transcribe labels exactly when legible. "
                 "For nodes, use objects {id,label,kind}; ids must be unique short strings and labels "
                 "must match visible text. For edges, use objects {from,to,label,direction,visual_evidence}; "
                 "from/to must reference node ids and visual_evidence must describe the visible line, "
                 "wire or arrowhead supporting the connection. Do not create an edge based only on "
                 "proximity. Do not guess the subject, values, causal meaning, or missing steps. "
-                "For a chart, distinguish axis labels, legend labels, units and plotted trends; "
-                "copy numeric values only when legible and never estimate missing values. For an "
+                "For a chart, populate axes as {axis,label,unit}, series as {id,label,legend_text}, "
+                "and data_points as {series_id,x,y}. Copy numeric values only when legible, preserve "
+                "their printed strings, and never estimate or interpolate missing values. Leave "
+                "unreadable values out and explain uncertainty. For an "
                 "engineering diagram, distinguish components, wires/arrows, junctions, labels and "
                 "arrow direction. For a flowchart/state machine, preserve node labels and edge "
                 "direction. Report relationships only when an actual connector or arrow is visible; "
