@@ -537,6 +537,68 @@ def _normalise_candidate_result(item: dict[str, Any], raw: str, failed: bool) ->
     }
 
 
+def _run_vision_microbatch(
+    model: Any,
+    processor: Any,
+    conversations: list[list[dict[str, Any]]],
+    max_new_tokens: int,
+) -> list[tuple[str, bool]]:
+    """Run one micro-batch, recursively splitting it if memory is insufficient."""
+    import torch
+    from qwen_vl_utils import process_vision_info
+
+    try:
+        prompts = [
+            processor.apply_chat_template(
+                conversation,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            for conversation in conversations
+        ]
+        image_inputs, video_inputs = process_vision_info(conversations)
+        encoded = processor(
+            text=prompts,
+            images=image_inputs,
+            videos=video_inputs,
+            padding=True,
+            return_tensors="pt",
+        )
+        device = next(model.parameters()).device
+        encoded = encoded.to(device)
+        with torch.inference_mode():
+            generated = model.generate(
+                **encoded,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+            )
+        trimmed = [
+            output_ids[len(input_ids):]
+            for input_ids, output_ids in zip(encoded.input_ids, generated)
+        ]
+        decoded = processor.batch_decode(
+            trimmed,
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=False,
+        )
+        if len(decoded) != len(conversations):
+            raise RuntimeError("vision model returned an unexpected batch size")
+        return [(str(item).strip(), False) for item in decoded]
+    except Exception:
+        if torch.cuda.is_available():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+        if len(conversations) > 1:
+            midpoint = len(conversations) // 2
+            return (
+                _run_vision_microbatch(model, processor, conversations[:midpoint], max_new_tokens)
+                + _run_vision_microbatch(model, processor, conversations[midpoint:], max_new_tokens)
+            )
+        return [("", True)]
+
+
 def _describe_sync(
     image: Image.Image,
     regions: list[dict[str, Any]],
@@ -591,51 +653,15 @@ def _describe_sync(
                 }]
                 for _, _, crop in batch
             ]
-            failed = False
-            raw_outputs: list[str] = []
-            try:
-                prompts = [
-                    processor.apply_chat_template(
-                        conversation,
-                        tokenize=False,
-                        add_generation_prompt=True,
-                    )
-                    for conversation in conversations
-                ]
-                image_inputs, video_inputs = process_vision_info(conversations)
-                encoded = processor(
-                    text=prompts,
-                    images=image_inputs,
-                    videos=video_inputs,
-                    padding=True,
-                    return_tensors="pt",
-                )
-                device = next(model.parameters()).device
-                encoded = encoded.to(device)
-                with torch.inference_mode():
-                    generated = model.generate(
-                        **encoded,
-                        max_new_tokens=max_new_tokens,
-                        do_sample=False,
-                    )
-                trimmed = [
-                    output_ids[len(input_ids):]
-                    for input_ids, output_ids in zip(encoded.input_ids, generated)
-                ]
-                raw_outputs = processor.batch_decode(
-                    trimmed,
-                    skip_special_tokens=True,
-                    clean_up_tokenization_spaces=False,
-                )
-                if len(raw_outputs) != len(batch):
-                    raise RuntimeError("vision model returned an unexpected batch size")
-            except Exception:
-                failed = True
-                raw_outputs = [""] * len(batch)
-
-            for (original_index, item, _crop), raw in zip(batch, raw_outputs):
+            batch_results = _run_vision_microbatch(
+                model,
+                processor,
+                conversations,
+                max_new_tokens,
+            )
+            for (original_index, item, _crop), (raw, failed) in zip(batch, batch_results):
                 results_by_index[original_index] = _normalise_candidate_result(
-                    item, raw.strip(), failed
+                    item, raw, failed
                 )
 
     return [results_by_index[index] for index in sorted(results_by_index)]
