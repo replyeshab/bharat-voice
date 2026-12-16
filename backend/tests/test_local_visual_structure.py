@@ -58,3 +58,39 @@ def test_visual_response_discards_edges_with_unknown_node_ids():
 
     assert result["diagram_edges"] == []
     assert any("missing or invalid nodes" in item for item in result["uncertainties"])
+
+
+
+def test_visual_response_preserves_chart_axes_series_and_only_legible_points():
+    payload = {
+        "description": "A two-series line chart.",
+        "axes": [
+            {"axis": "x", "label": "Time", "unit": "s"},
+            {"axis": "y", "label": "Voltage", "unit": "V"},
+        ],
+        "series": [{"id": "s1", "label": "Measured", "legend_text": "Measured"}],
+        "data_points": [
+            {"series_id": "s1", "x": "0", "y": "1.2"},
+            {"series_id": "s1", "x": "1", "y": "1.8"},
+        ],
+    }
+
+    result = _normalise_model_response(json.dumps(payload), "visual_description")
+
+    assert result["chart_axes"] == [
+        {"axis": "x", "label": "Time", "unit": "s"},
+        {"axis": "y", "label": "Voltage", "unit": "V"},
+    ]
+    assert result["chart_series"][0]["label"] == "Measured"
+    assert len(result["chart_data_points"]) == 2
+
+
+def test_chart_points_without_both_coordinates_are_discarded():
+    payload = {
+        "description": "A chart with an unreadable point.",
+        "data_points": [{"x": "2", "y": None}],
+    }
+
+    result = _normalise_model_response(json.dumps(payload), "visual_description")
+
+    assert result["chart_data_points"] == []
