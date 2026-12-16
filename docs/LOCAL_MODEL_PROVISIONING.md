@@ -1,6 +1,8 @@
-# BharatVoice required offline document-intelligence backbone
+# BharatVoice offline model provisioning
 
-BharatVoice's document pipeline is not a Tesseract-only fallback with optional model add-ons. Every production OCR worker requires all four local model bundles below. A missing, corrupt, incompatible or unloadable backbone model blocks worker readiness; a document is never marked fully processed after silently skipping a core stage.
+BharatVoice uses capability-specific local model bundles. The ARQ queue worker does not download or load every model at startup. The document parser bundle is required when a PDF/image OCR job executes; Qwen vision, the local GGUF tutor and IndicTrans2 are staged only when their respective features are requested. A missing specialist bundle disables that specialist capability and reports it as unavailable; a missing parser bundle fails the OCR job explicitly. No model stage may silently fabricate output or claim success without processing.
+
+See `docs/CAPABILITY_BASED_DOCUMENT_PIPELINE.md` for the runtime boundaries and missing-model behavior.
 
 The document pipeline performs local page layout and region routing, multilingual text extraction, equations/formulas, tables and charts. PaddleOCR-VL image-block OCR is explicitly enabled so labels and text inside scanned figures are included in the primary page extraction where legible. Formula/equation regions are additionally cropped and routed to local Qwen2.5-VL for a separate LaTeX transcription candidate; the candidate is stored beside, and never overwrites, the original PaddleOCR-VL formula text. Low-confidence text regions and blocks explicitly labelled as handwriting are separately routed to Qwen for original-script transcription candidates. In addition, every parsed page receives a page-level handwriting screen so neat/high-confidence handwriting missed by layout labels can still be surfaced as a separate unverified candidate. Printed-only pages do not expose a handwriting transcription candidate. The same local vision model describes image/diagram/chart regions, including visible labels and relationships as unverified observations. Handwriting quality remains experimental and must be measured by script and document type. The learning workspace uses the local GGUF tutor, evidence checks, source-page references and local IndicTrans2 translation. Public web search remains a separate on-demand research tool; it does not process uploaded documents.
 
@@ -15,7 +17,7 @@ Upload four gzip-compressed tar archives (.tar.gz) to the existing private Backb
 | local_llm | Exactly one .gguf chat model file in the archive | Required local conceptual tutor and answer-verification pass |
 | indictrans2 | en-indic/, indic-en/, indic-indic/ at archive root, each containing a complete local Hugging Face snapshot | Required offline translation in both directions and Indic-to-Indic |
 
-The loader streams archives to the worker cache, verifies SHA-256 before extraction, rejects links/special files/path traversal, enforces archive and expansion limits, then atomically promotes the extracted directory. A missing manifest entry, absent B2 key, denied read, size-limit violation, checksum mismatch or invalid archive is a hard startup failure; do not remove IndicTrans2 from the required manifest to bypass it. The configured upper bounds are 32 GB compressed and 48 GB expanded per artifact; set lower per-artifact limits when possible.
+The loader streams an archive to the worker cache only when its capability is invoked, verifies SHA-256 before extraction, rejects links/special files/path traversal, enforces archive and expansion limits, then atomically promotes the extracted directory. A missing manifest entry, absent B2 key, denied read, size-limit violation, checksum mismatch or invalid archive fails that capability's request; it does not block ARQ worker startup. The configured upper bounds are 32 GB compressed and 48 GB expanded per artifact; set lower per-artifact limits when possible.
 
 ### Preparing the PaddleOCR-VL bundle
 
@@ -115,3 +117,26 @@ Measure at least:
 - p50/p95 latency, peak RAM/VRAM and worker failure rate.
 
 Do not describe handwriting or visual understanding as production-validated until those language/task-specific evaluation gates pass.
+
+
+## Low-VRAM optional vision worker
+
+For an affordable CUDA worker, install the optional quantization extra only in the
+vision worker environment (from the `backend/` directory):
+
+`pip install -e ".[local-vision,local-vision-low-vram]"`
+
+This enables NF4 4-bit Qwen loading when CUDA and bitsandbytes are available. Without
+the extra, the loader uses the existing unquantized path and its higher VRAM floor.
+The default document budget is two Qwen-enriched pages and four specialist crops per
+page. Crops of the same task are processed in micro-batches of two (maximum four),
+reducing repeated processor and model-call overhead while bounding activation memory.
+OCR still runs for every accepted page. Tune with `LOCAL_VISION_MAX_PAGES`,
+`LOCAL_VISION_MAX_REGIONS` and `LOCAL_VISION_BATCH_SIZE` only after measuring peak
+VRAM, latency and recognition accuracy. A low-memory free GPU session is best used
+for queued/batch enrichment, not as a permanently available production service.
+
+Mathematical candidate verification is CPU-only and dependency-free. It intentionally
+returns `unable_to_verify` for LaTeX and unsupported notation; it must not be
+interpreted as a proof of a derivation. Chart axes, series and point values remain
+unverified candidates linked to the original visual region.

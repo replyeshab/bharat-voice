@@ -6,6 +6,7 @@ Every output is a candidate description, never a replacement for OCR or source e
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import threading
@@ -91,12 +92,21 @@ def validate_local_vision_resources() -> None:
         raise LocalVisionError("PyTorch is required for local Qwen image/diagram understanding.") from exc
     if torch.cuda.is_available():
         try:
-            _, total_vram = torch.cuda.mem_get_info()
+            free_vram, _total_vram = torch.cuda.mem_get_info()
         except Exception as exc:
             raise LocalVisionError("GPU memory could not be inspected for the local vision model.") from exc
-        if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
+        quantized_available = (
+            bool(settings.local_vision_4bit_enabled)
+            and importlib.util.find_spec("bitsandbytes") is not None
+        )
+        minimum_vram = (
+            float(settings.local_vision_min_quantized_vram_gb)
+            if quantized_available else float(settings.local_vision_min_vram_gb)
+        )
+        if free_vram / (1024 ** 3) < minimum_vram:
             raise LocalVisionError(
-                f"Local vision requires at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
+                f"Local vision requires at least {minimum_vram:.1f} GB free GPU memory "
+                f"({'4-bit' if quantized_available else 'full precision'} mode)."
             )
         return
     memory_limit = _memory_limit_gb()
@@ -123,19 +133,40 @@ def _load_model(model_path: Path):
                 resolved,
                 local_files_only=True,
                 trust_remote_code=False,
-                min_pixels=256 * 28 * 28,
-                max_pixels=1024 * 28 * 28,
+                min_pixels=128 * 28 * 28,
+                max_pixels=512 * 28 * 28,
             )
-            dtype = torch.bfloat16 if torch.cuda.is_available() else "auto"
+            use_4bit = (
+                torch.cuda.is_available()
+                and bool(settings.local_vision_4bit_enabled)
+                and importlib.util.find_spec("bitsandbytes") is not None
+            )
+            load_options: dict[str, Any] = {
+                "local_files_only": True,
+                "trust_remote_code": False,
+                "low_cpu_mem_usage": True,
+                "attn_implementation": "sdpa",
+            }
+            if use_4bit:
+                from transformers import BitsAndBytesConfig
+
+                load_options["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_compute_dtype=torch.float16,
+                    bnb_4bit_use_double_quant=True,
+                )
+                load_options["device_map"] = "auto"
+            else:
+                load_options["torch_dtype"] = (
+                    torch.bfloat16 if torch.cuda.is_available() else "auto"
+                )
             model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                 resolved,
-                local_files_only=True,
-                trust_remote_code=False,
-                torch_dtype=dtype,
-                low_cpu_mem_usage=True,
-                attn_implementation="sdpa",
+                **load_options,
             )
-            model.to(target_device)
+            if not use_4bit:
+                model.to(target_device)
             model.eval()
         except LocalVisionError:
             _MODEL = None
@@ -199,6 +230,40 @@ def _bounded_string_list(value: Any, *, max_items: int = 24, max_chars: int = 24
             output.append(cleaned)
         if len(output) >= max_items:
             break
+    return output
+
+
+def _bounded_graph_items(value: Any, *, kind: str) -> list[dict[str, str]]:
+    """Validate model-proposed graph nodes/edges without treating them as ground truth."""
+    if not isinstance(value, list):
+        return []
+    output: list[dict[str, str]] = []
+    limit = 32 if kind == "nodes" else 48
+    for item in value[:limit]:
+        if not isinstance(item, dict):
+            continue
+        if kind == "nodes":
+            node_id = _bounded_text(item.get("id"), 48)
+            label = _bounded_text(item.get("label"), 160)
+            node_kind = _bounded_text(item.get("kind"), 48)
+            if not node_id or not label:
+                continue
+            record = {"id": node_id, "label": label}
+            if node_kind:
+                record["kind"] = node_kind
+        else:
+            source = _bounded_text(item.get("from"), 48)
+            target = _bounded_text(item.get("to"), 48)
+            evidence = _bounded_text(item.get("visual_evidence"), 240)
+            if not source or not target or not evidence:
+                continue
+            record = {"from": source, "to": target, "visual_evidence": evidence}
+            for field in ("label", "direction"):
+                value_text = _bounded_text(item.get(field), 80)
+                if value_text:
+                    record[field] = value_text
+        if record not in output:
+            output.append(record)
     return output
 
 
@@ -279,6 +344,11 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
         "confidence": None,
         "visible_text": [],
         "relationships": [],
+        "diagram_nodes": [],
+        "diagram_edges": [],
+        "chart_axes": [],
+        "chart_series": [],
+        "chart_data_points": [],
         "uncertainties": _bounded_string_list(parsed.get("uncertainties")),
     }
     if not parsed:
@@ -324,6 +394,60 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
         result["relationships"] = _bounded_string_list(
             parsed.get("relationships"), max_items=32, max_chars=320
         )
+        nodes = _bounded_graph_items(parsed.get("nodes"), kind="nodes")
+        node_ids = {item["id"] for item in nodes}
+        edges = _bounded_graph_items(parsed.get("edges"), kind="edges")
+        result["diagram_nodes"] = nodes
+        result["diagram_edges"] = [
+            edge for edge in edges
+            if edge["from"] in node_ids and edge["to"] in node_ids
+        ]
+        if edges and len(result["diagram_edges"]) != len(edges):
+            result["uncertainties"].append(
+                "Some proposed diagram edges referenced missing or invalid nodes and were discarded."
+            )
+        axes = parsed.get("axes")
+        if isinstance(axes, list):
+            for axis in axes[:4]:
+                if not isinstance(axis, dict):
+                    continue
+                axis_name = _bounded_text(axis.get("axis"), 8)
+                axis_label = _bounded_text(axis.get("label"), 120)
+                axis_unit = _bounded_text(axis.get("unit"), 48)
+                if axis_name in {"x", "y", "z"} and axis_label:
+                    result["chart_axes"].append({
+                        "axis": axis_name,
+                        "label": axis_label,
+                        "unit": axis_unit,
+                    })
+        series = parsed.get("series")
+        if isinstance(series, list):
+            for item in series[:12]:
+                if not isinstance(item, dict):
+                    continue
+                label = _bounded_text(item.get("label"), 120)
+                if not label:
+                    continue
+                result["chart_series"].append({
+                    "id": _bounded_text(item.get("id"), 32) or f"series-{len(result['chart_series']) + 1}",
+                    "label": label,
+                    "legend_text": _bounded_text(item.get("legend_text"), 120),
+                })
+        points = parsed.get("data_points")
+        if isinstance(points, list):
+            valid_series = {item["id"] for item in result["chart_series"]}
+            for point in points[:160]:
+                if not isinstance(point, dict):
+                    continue
+                x_value = _bounded_text(str(point.get("x")), 48) if point.get("x") is not None else None
+                y_value = _bounded_text(str(point.get("y")), 48) if point.get("y") is not None else None
+                if not x_value or not y_value:
+                    continue
+                record = {"x": x_value, "y": y_value}
+                series_id = _bounded_text(point.get("series_id"), 32)
+                if series_id and series_id in valid_series:
+                    record["series_id"] = series_id
+                result["chart_data_points"].append(record)
         if not result["description"]:
             result["uncertainties"].append(
                 "The structured visual response did not contain a usable description."
@@ -332,27 +456,168 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
     return result
 
 
+def _task_instructions(task_kind: str | None) -> str:
+    if task_kind == "handwriting_ocr":
+        return (
+            "Inspect this crop from a multilingual study document. First decide whether "
+            "any content is handwritten, printed, or mixed. Return a JSON object with keys "
+            "handwriting_detected, transcription, script, language_guess, confidence, "
+            "and uncertainties. If handwriting_detected is false, set transcription to null. "
+            "If the crop is mixed, transcribe only handwritten spans. Preserve the original "
+            "writing system, line breaks, punctuation, numbers, symbols and diacritics. Do not "
+            "translate, normalize spelling, complete missing words, or invent unclear characters. "
+            "Preserve derivation lines separately. Do not conflate 0/O, 1/l/I, x/× or minus/dash; "
+            "mark genuinely ambiguous characters as [unclear]."
+        )
+    if task_kind == "math_formula_ocr":
+        return (
+            "Transcribe the mathematical expression in this crop into syntactically valid "
+            "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
+            "visible operator, sign, number, variable, superscript, subscript, fraction, root, "
+            "bracket, matrix, Greek symbol, integral, summation, limit and equation alignment. "
+            "Preserve matrix rows and columns. Return JSON with latex, confidence and uncertainties. "
+            "Use \\text{[unclear]} for unreadable symbols; never guess."
+        )
+    return (
+        "Inspect this crop from a study document. Return JSON with description, visible_labels, "
+        "visible_text, relationships, nodes, edges, axes, series, data_points and uncertainties. "
+        "Describe only visible content. Nodes use {id,label,kind}; edges use "
+        "{from,to,label,direction,visual_evidence}, with endpoints referencing node ids and "
+        "evidence describing a visible connector or arrowhead. Do not infer connections from "
+        "proximity. For charts use axes {axis,label,unit}, series {id,label,legend_text}, and "
+        "data_points {series_id,x,y}. Copy values only when legible; never estimate or interpolate. "
+        "For engineering diagrams distinguish components, wires, junctions and arrow direction. "
+        "All observations remain unverified candidates tied to this source crop."
+    )
+
+
+def _normalise_candidate_result(item: dict[str, Any], raw: str, failed: bool) -> dict[str, Any]:
+    task_kind = str(item.get("task_kind") or "visual_description")
+    normalized = _normalise_model_response(raw, task_kind)
+    is_formula_task = task_kind == "math_formula_ocr"
+    is_handwriting_task = task_kind == "handwriting_ocr"
+    description = normalized["description"] or ""
+    transcription = normalized["transcription"] or ""
+    candidate_latex = normalized["latex"]
+    handwriting_detected = normalized["handwriting_detected"]
+    chart_axes = normalized["chart_axes"]
+    chart_series = normalized["chart_series"]
+    chart_data_points = normalized["chart_data_points"]
+    diagram_nodes = normalized["diagram_nodes"]
+    diagram_edges = normalized["diagram_edges"]
+    candidate_ok = (
+        bool(candidate_latex) if is_formula_task else
+        bool(transcription) if is_handwriting_task and handwriting_detected else
+        bool(
+            description or chart_axes or chart_series or chart_data_points
+            or diagram_nodes or diagram_edges
+        )
+    )
+    return {
+        **item,
+        "candidate_description": description or None,
+        "candidate_transcription": transcription or None,
+        "candidate_latex": candidate_latex or None,
+        "handwriting_detected": handwriting_detected if is_handwriting_task else False,
+        "candidate_language_guess": normalized["language_guess"],
+        "candidate_confidence": normalized["confidence"],
+        "candidate_visible_text": normalized["visible_text"],
+        "candidate_relationships": normalized["relationships"],
+        "candidate_diagram_nodes": diagram_nodes,
+        "candidate_diagram_edges": diagram_edges,
+        "candidate_chart_axes": chart_axes,
+        "candidate_chart_series": chart_series,
+        "candidate_chart_data_points": chart_data_points,
+        "candidate_uncertainties": normalized["uncertainties"],
+        "candidate_response_valid": normalized["response_valid"],
+        "visual_model": "Qwen2.5-VL (local)",
+        "vision_error": "inference_failed" if failed else None,
+        "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
+        "needs_human_review": True,
+    }
+
+
+def _run_vision_microbatch(
+    model: Any,
+    processor: Any,
+    conversations: list[list[dict[str, Any]]],
+    max_new_tokens: int,
+) -> list[tuple[str, bool]]:
+    """Run one micro-batch, recursively splitting it if memory is insufficient."""
+    import torch
+    from qwen_vl_utils import process_vision_info
+
+    try:
+        prompts = [
+            processor.apply_chat_template(
+                conversation,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            for conversation in conversations
+        ]
+        image_inputs, video_inputs = process_vision_info(conversations)
+        encoded = processor(
+            text=prompts,
+            images=image_inputs,
+            videos=video_inputs,
+            padding=True,
+            return_tensors="pt",
+        )
+        device = next(model.parameters()).device
+        encoded = encoded.to(device)
+        with torch.inference_mode():
+            generated = model.generate(
+                **encoded,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+            )
+        trimmed = [
+            output_ids[len(input_ids):]
+            for input_ids, output_ids in zip(encoded.input_ids, generated)
+        ]
+        decoded = processor.batch_decode(
+            trimmed,
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=False,
+        )
+        if len(decoded) != len(conversations):
+            raise RuntimeError("vision model returned an unexpected batch size")
+        return [(str(item).strip(), False) for item in decoded]
+    except Exception:
+        if torch.cuda.is_available():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+        if len(conversations) > 1:
+            midpoint = len(conversations) // 2
+            return (
+                _run_vision_microbatch(model, processor, conversations[:midpoint], max_new_tokens)
+                + _run_vision_microbatch(model, processor, conversations[midpoint:], max_new_tokens)
+            )
+        return [("", True)]
+
+
 def _describe_sync(
     image: Image.Image,
     regions: list[dict[str, Any]],
     model_path: Path,
     max_candidates: int,
 ) -> list[dict[str, Any]]:
-    import torch
-    from qwen_vl_utils import process_vision_info
-
+    """Run bounded same-task micro-batches; preserve source region ordering."""
     model, processor = _load_model(model_path)
-    results: list[dict[str, Any]] = []
     candidates = [
         item for item in regions
-        if item.get("status") == "needs_visual_review"
-        and item.get("bbox_norm")
+        if item.get("status") == "needs_visual_review" and item.get("bbox_norm")
     ][: max(0, min(max_candidates, 12))]
+    results_by_index: dict[int, dict[str, Any]] = {}
+    grouped: dict[str, list[tuple[int, dict[str, Any], Image.Image]]] = {}
 
-    for item in candidates:
+    for index, item in enumerate(candidates):
         crop = _crop_region(image, item["bbox_norm"])
         if crop is None:
-            results.append({
+            results_by_index[index] = {
                 **item,
                 "candidate_description": None,
                 "candidate_transcription": None,
@@ -361,127 +626,42 @@ def _describe_sync(
                 "skip_reason": "region_crop_too_small_or_invalid",
                 "status": "needs_visual_review",
                 "needs_human_review": True,
-            })
+            }
             continue
-        task_kind = item.get("task_kind")
-        if task_kind == "handwriting_ocr":
-            instructions = (
-                "Inspect this crop from a multilingual study document. First decide whether "
-                "any content is handwritten, printed, or mixed. Return a JSON object with keys "
-                "handwriting_detected, transcription, script, language_guess, confidence, "
-                "and uncertainties. If handwriting_detected is false, set transcription to null. "
-                "If the crop is mixed, transcribe only the handwritten spans and do not copy "
-                "printed text into the candidate. Preserve the original writing system, line "
-                "breaks, punctuation, numbers, symbols and diacritics. Do not translate, normalize "
-                "spelling, complete missing words, or invent unclear characters. Preserve each "
-                "derivation line separately. Do not conflate 0/O, 1/l/I, x/×, minus/dash, or "
-                "similar technical symbols; mark genuinely ambiguous characters as [unclear]. "
-                "Use [unclear] only for unreadable spans. Mark language_guess as null when uncertain."
-            )
-        elif task_kind == "math_formula_ocr":
-            instructions = (
-                "Transcribe the mathematical expression in this crop into syntactically valid "
-                "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
-                "visible operator, sign, number, variable, superscript, subscript, fraction, "
-                "root, bracket, matrix, Greek symbol, integral, summation, limit, and equation "
-                "alignment. Preserve line breaks for multi-line derivations. For matrices, preserve "
-                "row boundaries, column order, delimiters and every cell; never flatten or reorder "
-                "entries. Preserve equation alignment and all visible conditions. Return only a JSON "
-                "object with keys latex, confidence, and uncertainties. If a symbol is unclear, "
-                "write \\text{[unclear]} at that position and describe the uncertainty; never "
-                "guess it. Treat the original image as the source of truth."
-            )
-        else:
-            instructions = (
-                "Inspect this crop from a study document. Return a JSON object with keys "
-                "description, visible_labels, visible_text, relationships, and uncertainties. "
-                "Describe only what is visually present. Transcribe labels exactly when legible. "
-                "Do not guess the subject, values, causal meaning, or missing steps. "
-                "For a chart, distinguish axis labels, legend labels, units and plotted trends; "
-                "copy numeric values only when legible and never estimate missing values. For an "
-                "engineering diagram, distinguish components, wires/arrows, junctions, labels and "
-                "arrow direction. For a flowchart/state machine, preserve node labels and edge "
-                "direction. Report relationships only when an actual connector or arrow is visible; "
-                "mark unclear arrowheads, crossings and unreadable labels as uncertain. Do not infer "
-                "causality or circuit connectivity from proximity alone. For a photograph, describe "
-                "only observable content. Mark unreadable content as uncertain."
-            )
-        messages = [{
-            "role": "user",
-            "content": [
-                {"type": "image", "image": crop},
-                {"type": "text", "text": instructions},
-            ],
-        }]
-        generation_failed = False
-        try:
-            prompt = processor.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True,
-            )
-            image_inputs, video_inputs = process_vision_info(messages)
-            encoded = processor(
-                text=[prompt],
-                images=image_inputs,
-                videos=video_inputs,
-                padding=True,
-                return_tensors="pt",
-            )
-            device = next(model.parameters()).device
-            encoded = encoded.to(device)
-            with torch.inference_mode():
-                generated = model.generate(
-                    **encoded,
-                    max_new_tokens=768 if task_kind in {"math_formula_ocr", "handwriting_ocr"} else 320,
-                    do_sample=False,
-                )
-            trimmed = [
-                output_ids[len(input_ids):]
-                for input_ids, output_ids in zip(encoded.input_ids, generated)
-            ]
-            raw = processor.batch_decode(
-                trimmed,
-                skip_special_tokens=True,
-                clean_up_tokenization_spaces=False,
-            )[0].strip()
-        except Exception:
-            raw = ""
-            generation_failed = True
+        task_kind = str(item.get("task_kind") or "visual_description")
+        grouped.setdefault(task_kind, []).append((index, item, crop))
 
-        normalized = _normalise_model_response(raw, str(task_kind or "visual_description"))
-        is_formula_task = task_kind == "math_formula_ocr"
-        is_handwriting_task = task_kind == "handwriting_ocr"
-        description = normalized["description"] or ""
-        transcription = normalized["transcription"] or ""
-        candidate_latex = normalized["latex"]
-        handwriting_detected = normalized["handwriting_detected"]
-        visible_text = normalized["visible_text"]
-        relationships = normalized["relationships"]
-        uncertainties = normalized["uncertainties"]
-        candidate_ok = (
-            bool(candidate_latex) if is_formula_task else
-            bool(transcription) if is_handwriting_task and handwriting_detected else
-            bool(description)
+    batch_size = max(1, min(int(settings.local_vision_batch_size), 4))
+    for task_kind, task_items in grouped.items():
+        max_new_tokens = (
+            384 if task_kind == "math_formula_ocr"
+            else 512 if task_kind == "handwriting_ocr"
+            else 160
         )
-        results.append({
-            **item,
-            "candidate_description": description or None,
-            "candidate_transcription": transcription or None,
-            "candidate_latex": candidate_latex or None,
-            "handwriting_detected": handwriting_detected if is_handwriting_task else False,
-            "candidate_language_guess": normalized["language_guess"],
-            "candidate_confidence": normalized["confidence"],
-            "candidate_visible_text": visible_text,
-            "candidate_relationships": relationships,
-            "candidate_uncertainties": uncertainties,
-            "candidate_response_valid": normalized["response_valid"],
-            "visual_model": "Qwen2.5-VL (local)",
-            "vision_error": "inference_failed" if generation_failed else None,
-            "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
-            "needs_human_review": True,
-        })
-    return results
+        for offset in range(0, len(task_items), batch_size):
+            batch = task_items[offset:offset + batch_size]
+            conversations = [
+                [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": crop},
+                        {"type": "text", "text": _task_instructions(task_kind)},
+                    ],
+                }]
+                for _, _, crop in batch
+            ]
+            batch_results = _run_vision_microbatch(
+                model,
+                processor,
+                conversations,
+                max_new_tokens,
+            )
+            for (original_index, item, _crop), (raw, failed) in zip(batch, batch_results):
+                results_by_index[original_index] = _normalise_candidate_result(
+                    item, raw, failed
+                )
+
+    return [results_by_index[index] for index in sorted(results_by_index)]
 
 
 def describe_visual_regions_sync(

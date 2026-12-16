@@ -118,7 +118,7 @@ def test_scanned_page_routes_formula_and_diagram_regions_through_qwen(monkeypatc
                         "block_label": "text",
                         "block_content": "The result follows from the equation.",
                         "block_bbox": [100, 1200, 1200, 1500],
-                        "confidence": 0.99,
+                        "confidence": 0.50,
                     },
                 ]
             }

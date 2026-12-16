@@ -1,8 +1,9 @@
-"""Mandatory offline multimodal document parser built on PaddleOCR-VL 1.8.
+"""Offline multimodal document parser built on PaddleOCR-VL 1.8.
 
-The parser handles page layout, multilingual text, handwriting, formulas, tables and
-chart recognition. A separate local vision model describes image/diagram regions.
-No hosted inference provider or online model download is used at runtime.
+PaddleOCR-VL is the document-processing baseline. Qwen visual interpretation is an
+optional specialist stage: if its model is unavailable, source regions remain queued
+for review and the parser still returns verbatim OCR/layout evidence. No hosted
+inference provider or online model download is used at runtime.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from PIL import Image
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.local_language_detection import detect_document_language
+from app.services.local_math_verification import verify_formula_candidate
 from app.services.local_visual_understanding import (
     describe_visual_regions_sync,
     prepare_local_vision_model_path,
@@ -269,13 +271,27 @@ def _render_page(page: fitz.Page) -> Image.Image:
     return Image.open(io.BytesIO(pixmap.tobytes("png"))).convert("RGB")
 
 
+def _selected_visual_page_indices(total_pages: int, max_pages: int) -> set[int]:
+    """Spread a small visual-inference budget across the document, not just its start."""
+    if total_pages <= 0 or max_pages <= 0:
+        return set()
+    if total_pages <= max_pages:
+        return set(range(total_pages))
+    if max_pages == 1:
+        return {total_pages // 2}
+    return {
+        round(index * (total_pages - 1) / (max_pages - 1))
+        for index in range(max_pages)
+    }
+
+
 def _extract_sync(
     content: bytes,
     filename: str,
     content_type: str,
     source_language: str,
     parser_root: Path,
-    vision_model_path: Path,
+    vision_model_path: Path | None,
 ) -> dict[str, Any]:
     if not content:
         raise LocalDocumentParserError("The uploaded document is empty.")
@@ -305,6 +321,10 @@ def _extract_sync(
         all_visual_regions: list[dict[str, Any]] = []
         formula_candidates: list[dict[str, Any]] = []
         low_confidence_regions: list[dict[str, Any]] = []
+        visual_page_indices = _selected_visual_page_indices(
+            document.page_count,
+            max(0, int(settings.local_vision_max_pages)),
+        )
 
         for page_index in range(document.page_count):
             page_number = page_index + 1
@@ -425,20 +445,38 @@ def _extract_sync(
                 "status": "needs_visual_review",
                 "needs_human_review": True,
             }
-            vision_tasks = [
-                *visual_regions,
+            # Formula regions are prioritised, then diagrams/charts, then handwriting
+            # candidates. A strict per-page budget prevents unbounded GPU work.
+            raw_vision_tasks = [
                 *formula_regions,
+                *visual_regions,
                 *low_confidence_regions,
-                handwriting_page_region,
             ]
+            seen_region_ids: set[str] = set()
+            vision_tasks = []
+            for task in raw_vision_tasks:
+                region_id = str(task.get("region_id") or "")
+                if not region_id or region_id in seen_region_ids:
+                    continue
+                seen_region_ids.add(region_id)
+                vision_tasks.append(task)
+            vision_tasks = vision_tasks[:max(0, min(int(settings.local_vision_max_regions), 12))]
+            # Full-page handwriting audits are expensive. Run them only when layout/OCR
+            # has already surfaced uncertain or handwriting-like content on this page.
+            if low_confidence_regions:
+                vision_tasks.append(handwriting_page_region)
             visual_candidates: list[dict[str, Any]] = []
-            for offset in range(0, len(vision_tasks), MAX_VISUAL_REGIONS_PER_PAGE):
+            if (
+                vision_model_path is not None
+                and page_index in visual_page_indices
+                and vision_tasks
+            ):
                 visual_candidates.extend(
                     describe_visual_regions_sync(
                         image,
-                        vision_tasks[offset:offset + MAX_VISUAL_REGIONS_PER_PAGE],
+                        vision_tasks,
                         vision_model_path,
-                        max_candidates=MAX_VISUAL_REGIONS_PER_PAGE,
+                        max_candidates=len(vision_tasks),
                     )
                 )
             candidate_map = {
@@ -495,6 +533,10 @@ def _extract_sync(
                     "qwen_latex_candidate": (
                         candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
                     ),
+                    "candidate_verification": verify_formula_candidate(
+                        str(region.get("paddle_formula_text") or region.get("ocr_text") or ""),
+                        candidate_map.get(region.get("region_id"), {}).get("candidate_latex"),
+                    ),
                     "status": (
                         "model_interpretation_unverified"
                         if candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
@@ -504,10 +546,8 @@ def _extract_sync(
                 for region in formula_regions
             ]
             formula_candidates.extend(formula_regions)
-            if any(item.get("vision_error") for item in visual_candidates):
-                raise LocalDocumentParserError(
-                    f"Required local Qwen visual/handwriting inference failed on page {page_number}."
-                )
+            # A failed specialist inference must not discard source OCR/layout evidence.
+            # Regions without a usable candidate remain explicitly marked for human review.
 
             all_visual_regions.extend(visual_regions)
             all_visual_regions.extend(formula_regions)
@@ -520,14 +560,15 @@ def _extract_sync(
                 str(item.get("candidate_description") or "").strip()
                 for item in visual_regions
             )
-            if not page_text and not has_visual_description:
+            has_detected_content = bool(blocks or visual_regions or formula_regions)
+            if not page_text and not has_visual_description and not has_detected_content:
                 raise LocalDocumentParserError(
-                    f"No readable text, formula, table or interpretable visual region was parsed on page {page_number}."
+                    f"No readable text, formula, table or visual region was detected on page {page_number}."
                 )
             if not page_text:
                 page_text = (
-                    "[Visual-only page. Model interpretations are stored separately "
-                    "as unverified observations; consult the original page image.]"
+                    "[Visual-content page. Detected regions are preserved separately; "
+                    "no verified visual interpretation is available. Consult the original page image.]"
                 )
 
             pages.append({
@@ -566,18 +607,34 @@ def _extract_sync(
                 "review_regions": low_confidence_regions[:240],
                 "formula_candidates": formula_candidates[:240],
                 "formula_ocr_enabled": True,
-                "formula_ocr_provider": "PaddleOCR-VL 1.8 + Qwen2.5-VL (local candidates)",
+                "formula_ocr_provider": (
+                    "PaddleOCR-VL 1.8 + Qwen2.5-VL (unverified candidates)"
+                    if vision_model_path is not None else "PaddleOCR-VL 1.8 (source OCR only)"
+                ),
                 "visual_regions": all_visual_regions[:240],
                 "native_tables": [table for page in pages for table in page["tables"]],
-                "visual_model_enabled": True,
-                "visual_model_status": "local_vision_required",
-                "math_model_status": "paddleocr_vl_plus_qwen_formula_candidates",
-                "handwriting_model_status": "integrated_multilingual_document_parser",
+                "visual_model_enabled": vision_model_path is not None,
+                "visual_model_status": (
+                    "enabled_unverified_candidates" if vision_model_path is not None
+                    else "not_provisioned_regions_preserved_for_review"
+                ),
+                "math_model_status": (
+                    "paddleocr_vl_plus_unverified_qwen_candidates"
+                    if vision_model_path is not None else "paddleocr_vl_source_text_review_required"
+                ),
+                "handwriting_model_status": (
+                    "paddle_primary_plus_unverified_qwen_candidates"
+                    if vision_model_path is not None else "paddle_primary_review_regions_only"
+                ),
                 "visual_candidates_generated": sum(
                     bool(item.get("candidate_description")) for item in all_visual_regions
                 ),
-                "visual_understanding": "local_visual_candidates_unverified",
+                "visual_understanding": (
+                    "local_visual_candidates_unverified" if vision_model_path is not None
+                    else "visual_regions_preserved_for_human_review"
+                ),
                 "handwriting_model_enabled": True,
+                "handwriting_candidate_enrichment_enabled": vision_model_path is not None,
                 "handwriting_model_error": None,
                 "remote_processing": False,
                 "model_selection": "automatic_multimodal_page_and_region_routing",
@@ -593,15 +650,14 @@ async def extract_document_with_paddleocr_vl(
     content_type: str,
     source_language: str,
 ) -> dict[str, Any]:
-    """Run the mandatory local document + visual pipeline outside the event loop."""
+    """Run local parsing and enrich with Qwen only when that capability is provisioned."""
     parser_root = await prepare_document_parser_root()
     try:
         vision_model_path = await prepare_local_vision_model_path()
-    except Exception as exc:
-        raise LocalDocumentParserError(
-            "Required local image/diagram understanding model is unavailable. "
-            "Provision the local_vision artifact before accepting document jobs."
-        ) from exc
+    except Exception:
+        # Never fabricate a description when the VLM is absent. Keep detected regions
+        # and let the UI present them for review while searchable OCR remains usable.
+        vision_model_path = None
     return await asyncio.to_thread(
         _extract_sync,
         content,

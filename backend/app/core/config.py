@@ -89,10 +89,13 @@ class Settings(BaseSettings):
     local_llm_threads: int = 4
     local_vision_enabled: bool = True
     local_vision_model_path: str | None = None
-    local_vision_max_pages: int = 8
-    local_vision_max_regions: int = 8
+    local_vision_max_pages: int = 2
+    local_vision_max_regions: int = 4
+    local_vision_batch_size: int = 2
     local_vision_min_ram_gb: float = 32.0
     local_vision_min_vram_gb: float = 16.0
+    local_vision_min_quantized_vram_gb: float = 8.0
+    local_vision_4bit_enabled: bool = True
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
