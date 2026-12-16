@@ -20,6 +20,7 @@ from PIL import Image
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.local_language_detection import detect_document_language
+from app.services.local_math_verification import verify_formula_candidate
 from app.services.local_visual_understanding import (
     describe_visual_regions_sync,
     prepare_local_vision_model_path,
@@ -499,6 +500,10 @@ def _extract_sync(
                     ),
                     "qwen_latex_candidate": (
                         candidate_map.get(region.get("region_id"), {}).get("candidate_latex")
+                    ),
+                    "candidate_verification": verify_formula_candidate(
+                        str(region.get("paddle_formula_text") or region.get("ocr_text") or ""),
+                        candidate_map.get(region.get("region_id"), {}).get("candidate_latex"),
                     ),
                     "status": (
                         "model_interpretation_unverified"
