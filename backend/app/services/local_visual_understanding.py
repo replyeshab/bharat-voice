@@ -606,9 +606,6 @@ def _describe_sync(
     max_candidates: int,
 ) -> list[dict[str, Any]]:
     """Run bounded same-task micro-batches; preserve source region ordering."""
-    import torch
-    from qwen_vl_utils import process_vision_info
-
     model, processor = _load_model(model_path)
     candidates = [
         item for item in regions
