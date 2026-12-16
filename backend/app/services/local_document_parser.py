@@ -427,26 +427,40 @@ def _extract_sync(
                 "status": "needs_visual_review",
                 "needs_human_review": True,
             }
-            vision_tasks = [
-                *visual_regions,
+            # Formula regions are prioritised, then diagrams/charts, then handwriting
+            # candidates. A strict per-page budget prevents unbounded GPU work.
+            raw_vision_tasks = [
                 *formula_regions,
+                *visual_regions,
                 *low_confidence_regions,
             ]
+            seen_region_ids: set[str] = set()
+            vision_tasks = []
+            for task in raw_vision_tasks:
+                region_id = str(task.get("region_id") or "")
+                if not region_id or region_id in seen_region_ids:
+                    continue
+                seen_region_ids.add(region_id)
+                vision_tasks.append(task)
+            vision_tasks = vision_tasks[:max(0, min(int(settings.local_vision_max_regions), 12))]
             # Full-page handwriting audits are expensive. Run them only when layout/OCR
             # has already surfaced uncertain or handwriting-like content on this page.
             if low_confidence_regions:
                 vision_tasks.append(handwriting_page_region)
             visual_candidates: list[dict[str, Any]] = []
-            if vision_model_path is not None:
-                for offset in range(0, len(vision_tasks), MAX_VISUAL_REGIONS_PER_PAGE):
-                    visual_candidates.extend(
-                        describe_visual_regions_sync(
-                            image,
-                            vision_tasks[offset:offset + MAX_VISUAL_REGIONS_PER_PAGE],
-                            vision_model_path,
-                            max_candidates=MAX_VISUAL_REGIONS_PER_PAGE,
-                        )
+            if (
+                vision_model_path is not None
+                and page_index < max(0, int(settings.local_vision_max_pages))
+                and vision_tasks
+            ):
+                visual_candidates.extend(
+                    describe_visual_regions_sync(
+                        image,
+                        vision_tasks,
+                        vision_model_path,
+                        max_candidates=len(vision_tasks),
                     )
+                )
             candidate_map = {
                 item.get("region_id"): item
                 for item in visual_candidates
