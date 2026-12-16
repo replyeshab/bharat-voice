@@ -55,6 +55,29 @@ the worker now starts without the weights. Package size, import-time memory, act
 inference memory and latency still need measurement. The existing deployment images
 and dependencies must be split only after CI verifies each service's dependency set.
 
+## GPU and inference cost controls
+
+The default visual inference budget is deliberately small:
+
+- At most **2 pages per document** receive Qwen enrichment by default.
+- At most **4 specialist regions per page** are sent to Qwen; formula crops are prioritised, then diagrams/charts, then handwriting/low-confidence candidates.
+- Visual crops are capped at 512 × 28 × 28 processor pixels and generation limits are 160 tokens for visual descriptions, 384 for formula transcription and 512 for handwriting candidates.
+- The primary PaddleOCR-VL extraction remains CPU-configurable and continues across all accepted pages; the Qwen budget affects only optional candidate enrichment.
+- On CUDA workers, the loader uses NF4 4-bit quantization when the optional `local-vision-low-vram` extra (bitsandbytes + accelerate) is installed and enabled. Without it, the existing higher-memory BF16/full-precision path and configured VRAM floor apply.
+- GPU memory is checked using **currently free VRAM**, not total card capacity. If the available memory is insufficient, the specialist stage stays unavailable and source OCR/layout is retained for review.
+
+Install the optional low-VRAM extra only on a Linux CUDA worker:
+`pip install -e ".[local-vision,local-vision-low-vram]"`.
+Do not install it on the API/web service or a CPU-only worker. Quantization reduces memory use but can change recognition quality; benchmark formula, chart and handwriting accuracy against the unquantized baseline before making it the default production profile.
+
+Override the conservative limits with `LOCAL_VISION_MAX_PAGES`, `LOCAL_VISION_MAX_REGIONS`, `LOCAL_VISION_4BIT_ENABLED`, `LOCAL_VISION_MIN_QUANTIZED_VRAM_GB` and `LOCAL_VISION_MIN_VRAM_GB`. Increasing page/region limits increases inference time and GPU consumption.
+
+## Mathematical and chart candidates
+
+Formula candidates now receive a separate CPU-only verification result. The verifier accepts only a restricted arithmetic AST (numbers, symbols, parentheses, addition, subtraction, multiplication, division by constants and small non-negative integer powers). It compares normalized equation polynomials up to a non-zero scalar. It never evaluates arbitrary Python or tries to interpret general LaTeX. Unsupported notation, matrices, functions, fractions written in LaTeX, implicit multiplication and ambiguous OCR return `unable_to_verify`; a mismatch is not silently corrected. Even a supported equivalence result remains review-required and checks candidate transcription against source OCR, not the correctness of a multi-step derivation.
+
+Chart regions now preserve bounded candidate axes (label/unit), series/legend labels and explicitly legible x/y point strings. Unreadable or incomplete points are omitted rather than estimated. These values remain unverified model candidates tied to their source region; they are not a verified dataset.
+
 ## Accuracy and trust rules
 
 - The original page image is the visual source of truth.
