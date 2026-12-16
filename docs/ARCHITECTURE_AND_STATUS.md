@@ -148,7 +148,7 @@ This is a target data contract, not a current database model.
 |---|---|---|---|
 | P0 | Student-first information architecture | Implemented | One Study Workspace; legacy route redirects; remove editorial-only modules and labels |
 | P0 | Document summaries and Q&A | Implemented prototype; deployment and quality gated | Verify local model bundle loading, citation precision, answer support and per-language evaluation |
-| P1 | OCR structure and mathematical fidelity | Required PaddleOCR-VL + Qwen pipeline integrated; not quality-certified | Provision all four B2 bundles; evaluate formula exact match, matrix accuracy, handwriting CER/WER and table/layout/region coverage |
+| P1 | OCR structure and mathematical fidelity | Required PaddleOCR-VL + Qwen pipeline integrated; not quality-certified | Provision the parser bundle for OCR and the specialist bundles only for enabled capabilities; evaluate formula exact match, matrix accuracy, handwriting CER/WER and table/layout/region coverage |
 | P1 | Better document retrieval | BM25 baseline | Dense + lexical fusion, reranking, Recall@5/MRR/NDCG evaluation |
 | P1 | Video transcripts as learning sources | Implemented prototype with optional sampled player-clock provenance | Validate transcript accuracy, timestamp error, browser/site compatibility, cross-session search and long-session behavior |
 | P1 | Chrome voice-over latency | Experimental segment pipeline with best-effort media-clock provenance | Validate pause/seek/rate changes in real Chrome; add reconnect/recovery, synchronized TTS scheduling and drift control |
