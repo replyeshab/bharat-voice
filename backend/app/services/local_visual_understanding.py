@@ -592,6 +592,9 @@ def _describe_sync(
         relationships = normalized["relationships"]
         diagram_nodes = normalized["diagram_nodes"]
         diagram_edges = normalized["diagram_edges"]
+        chart_axes = normalized["chart_axes"]
+        chart_series = normalized["chart_series"]
+        chart_data_points = normalized["chart_data_points"]
         uncertainties = normalized["uncertainties"]
         candidate_ok = (
             bool(candidate_latex) if is_formula_task else
@@ -610,6 +613,9 @@ def _describe_sync(
             "candidate_relationships": relationships,
             "candidate_diagram_nodes": diagram_nodes,
             "candidate_diagram_edges": diagram_edges,
+            "candidate_chart_axes": chart_axes,
+            "candidate_chart_series": chart_series,
+            "candidate_chart_data_points": chart_data_points,
             "candidate_uncertainties": uncertainties,
             "candidate_response_valid": normalized["response_valid"],
             "visual_model": "Qwen2.5-VL (local)",
