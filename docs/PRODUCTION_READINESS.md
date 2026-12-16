@@ -28,7 +28,7 @@ Use the exact environment variable names defined in backend/app/core/config.py a
 - Google Vision and Bodhan OCR keys are not used by the document upload or retry paths in this branch.
 - Email credentials and a verified sender when password-reset email is enabled.
 
-Optional local math/layout recognition requires the optional math-ocr package plus MATH_OCR_ENABLED=true. Keep it disabled until the worker has enough memory, disk and CPU/GPU resources. Do not install large model weights on a small hosted worker without measuring startup time and memory use.
+Model bundles are loaded per capability, not during ARQ startup. Provision the `document_parser` bundle before accepting PDF/image OCR jobs. Provision `local_vision`, `local_llm` and `indictrans2` only for the specialist features being enabled. Missing vision weights must leave regions in human-review state; missing tutor/translation weights must return a capability-specific unavailable response. Do not install or load large vision weights on a small hosted worker without measuring startup time and memory use. See `docs/CAPABILITY_BASED_DOCUMENT_PIPELINE.md`.
 
 Provider keys must stay on the backend. Never add them to Next.js public variables, browser extension code or client bundles.
 
@@ -42,7 +42,7 @@ Before deploying this release:
 4. Confirm the API and worker connect to the same private Redis and PostgreSQL services.
 5. Verify GET /health returns the generic liveness response and GET /ready returns only an aggregate HTTP 200/503 status. Run `python -m app.ops.production_preflight` from a controlled operator environment for database, migration, Redis and worker diagnostics; do not publish that report.
 6. Confirm `/docs`, `/redoc` and `/openapi.json` are unavailable outside development.
-7. Upload a searchable PDF and a scanned/image document. Verify searchable PDFs take the embedded-text path, scans take the local Tesseract path, low-confidence regions are flagged, and failed jobs can be retried without provider credentials or paid-cost consent.
+7. Upload a searchable PDF and a scanned/image document. Verify the local PaddleOCR-VL parser produces page/region structure, preserves reading order and original OCR evidence, and flags uncertain regions. Confirm that the worker can start without optional specialist bundles; then verify Qwen visual candidates appear only when the local_vision bundle is available. Missing vision weights must not fabricate descriptions or discard usable OCR. A missing document_parser bundle must fail the OCR job clearly rather than mark it complete.
 8. Start a short live-translation session with test audio consent; verify source/translated transcript segments appear in the private Video Learning library and can be deleted.
 
 GET /health is a process liveness probe. GET /ready is an aggregate readiness probe and intentionally returns HTTP 503 when PostgreSQL, Redis or the ARQ worker heartbeat is missing. Its public body never identifies the failing dependency. Detailed checks belong in the operator-only production preflight.
