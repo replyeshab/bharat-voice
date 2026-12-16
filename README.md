@@ -71,7 +71,7 @@ flowchart TD
 - **PostgreSQL / SQLAlchemy / Alembic:** users, documents, processing jobs, translations and video-dubbing projects.
 - **Redis / ARQ:** queued document parsing, bounded retries, video-dubbing jobs and worker heartbeat.
 - **Private storage:** source uploads, model archives and generated media use the configured private S3-compatible Backblaze B2 backend.
-- **Document parser:** PaddleOCR-VL 1.8 / PP-DocLayoutV4 runs locally for layout-aware page parsing. Qwen2.5-VL is a separate local visual/handwriting/formula candidate engine. The four model bundles are mandatory for production worker readiness.
+- **Document parser:** PaddleOCR-VL 1.8 / PP-DocLayoutV4 runs locally for layout-aware page parsing. Qwen2.5-VL is a separate optional local visual/handwriting/formula candidate engine. Model bundles are resolved per capability; the queue worker does not preload all models at startup.
 - **Learning pipeline:** verbatim source-grounded extractive notes, local GGUF conceptual explanations, citation verification and local IndicTrans2 translation. Formula OCR candidates remain separate from primary source text.
 - **Next.js:** student dashboard, upload intake, Study Workspace, material history, review states and language settings.
 - **Chrome Manifest V3 extension:** user-initiated tab audio capture, offscreen audio processing, WebSocket transport and translated speech playback. This remains a separate experimental video workflow.
