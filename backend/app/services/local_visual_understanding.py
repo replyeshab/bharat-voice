@@ -6,9 +6,9 @@ Every output is a candidate description, never a replacement for OCR or source e
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
-import importlib.util
 import threading
 from pathlib import Path
 from typing import Any
@@ -599,7 +599,10 @@ def _describe_sync(
         candidate_ok = (
             bool(candidate_latex) if is_formula_task else
             bool(transcription) if is_handwriting_task and handwriting_detected else
-            bool(description)
+            bool(
+                description or chart_axes or chart_series or chart_data_points
+                or diagram_nodes or diagram_edges
+            )
         )
         results.append({
             **item,
