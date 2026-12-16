@@ -1,6 +1,6 @@
 import json
 
-from app.services.local_visual_understanding import _normalise_model_response
+from app.services.local_visual_understanding import (\n    _normalise_candidate_result,\n    _normalise_model_response,\n    _task_instructions,\n)
 
 
 def test_visual_response_preserves_structured_diagram_nodes_and_edges():
@@ -94,3 +94,35 @@ def test_chart_points_without_both_coordinates_are_discarded():
     result = _normalise_model_response(json.dumps(payload), "visual_description")
 
     assert result["chart_data_points"] == []
+
+
+
+def test_task_prompts_are_stable_and_task_specific_for_batching():
+    formula_prompt = _task_instructions("math_formula_ocr")
+    chart_prompt = _task_instructions("visual_description")
+    handwriting_prompt = _task_instructions("handwriting_ocr")
+
+    assert "LaTeX" in formula_prompt
+    assert "data_points" in chart_prompt
+    assert "handwriting_detected" in handwriting_prompt
+
+
+def test_candidate_normalizer_keeps_source_region_provenance_and_review_status():
+    item = {
+        "page": 4,
+        "region_id": "p4-chart-2",
+        "bbox_norm": [0.1, 0.2, 0.8, 0.9],
+        "task_kind": "visual_description",
+    }
+    payload = {
+        "description": "A chart with labelled axes.",
+        "axes": [{"axis": "x", "label": "Time", "unit": "s"}],
+    }
+
+    result = _normalise_candidate_result(item, json.dumps(payload), False)
+
+    assert result["page"] == 4
+    assert result["region_id"] == "p4-chart-2"
+    assert result["candidate_chart_axes"][0]["label"] == "Time"
+    assert result["needs_human_review"] is True
+    assert result["status"] == "model_interpretation_unverified"
