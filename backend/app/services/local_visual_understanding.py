@@ -456,27 +456,109 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
     return result
 
 
+def _task_instructions(task_kind: str | None) -> str:
+    if task_kind == "handwriting_ocr":
+        return (
+            "Inspect this crop from a multilingual study document. First decide whether "
+            "any content is handwritten, printed, or mixed. Return a JSON object with keys "
+            "handwriting_detected, transcription, script, language_guess, confidence, "
+            "and uncertainties. If handwriting_detected is false, set transcription to null. "
+            "If the crop is mixed, transcribe only handwritten spans. Preserve the original "
+            "writing system, line breaks, punctuation, numbers, symbols and diacritics. Do not "
+            "translate, normalize spelling, complete missing words, or invent unclear characters. "
+            "Preserve derivation lines separately. Do not conflate 0/O, 1/l/I, x/× or minus/dash; "
+            "mark genuinely ambiguous characters as [unclear]."
+        )
+    if task_kind == "math_formula_ocr":
+        return (
+            "Transcribe the mathematical expression in this crop into syntactically valid "
+            "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
+            "visible operator, sign, number, variable, superscript, subscript, fraction, root, "
+            "bracket, matrix, Greek symbol, integral, summation, limit and equation alignment. "
+            "Preserve matrix rows and columns. Return JSON with latex, confidence and uncertainties. "
+            "Use \\text{[unclear]} for unreadable symbols; never guess."
+        )
+    return (
+        "Inspect this crop from a study document. Return JSON with description, visible_labels, "
+        "visible_text, relationships, nodes, edges, axes, series, data_points and uncertainties. "
+        "Describe only visible content. Nodes use {id,label,kind}; edges use "
+        "{from,to,label,direction,visual_evidence}, with endpoints referencing node ids and "
+        "evidence describing a visible connector or arrowhead. Do not infer connections from "
+        "proximity. For charts use axes {axis,label,unit}, series {id,label,legend_text}, and "
+        "data_points {series_id,x,y}. Copy values only when legible; never estimate or interpolate. "
+        "For engineering diagrams distinguish components, wires, junctions and arrow direction. "
+        "All observations remain unverified candidates tied to this source crop."
+    )
+
+
+def _normalise_candidate_result(item: dict[str, Any], raw: str, failed: bool) -> dict[str, Any]:
+    task_kind = str(item.get("task_kind") or "visual_description")
+    normalized = _normalise_model_response(raw, task_kind)
+    is_formula_task = task_kind == "math_formula_ocr"
+    is_handwriting_task = task_kind == "handwriting_ocr"
+    description = normalized["description"] or ""
+    transcription = normalized["transcription"] or ""
+    candidate_latex = normalized["latex"]
+    handwriting_detected = normalized["handwriting_detected"]
+    chart_axes = normalized["chart_axes"]
+    chart_series = normalized["chart_series"]
+    chart_data_points = normalized["chart_data_points"]
+    diagram_nodes = normalized["diagram_nodes"]
+    diagram_edges = normalized["diagram_edges"]
+    candidate_ok = (
+        bool(candidate_latex) if is_formula_task else
+        bool(transcription) if is_handwriting_task and handwriting_detected else
+        bool(
+            description or chart_axes or chart_series or chart_data_points
+            or diagram_nodes or diagram_edges
+        )
+    )
+    return {
+        **item,
+        "candidate_description": description or None,
+        "candidate_transcription": transcription or None,
+        "candidate_latex": candidate_latex or None,
+        "handwriting_detected": handwriting_detected if is_handwriting_task else False,
+        "candidate_language_guess": normalized["language_guess"],
+        "candidate_confidence": normalized["confidence"],
+        "candidate_visible_text": normalized["visible_text"],
+        "candidate_relationships": normalized["relationships"],
+        "candidate_diagram_nodes": diagram_nodes,
+        "candidate_diagram_edges": diagram_edges,
+        "candidate_chart_axes": chart_axes,
+        "candidate_chart_series": chart_series,
+        "candidate_chart_data_points": chart_data_points,
+        "candidate_uncertainties": normalized["uncertainties"],
+        "candidate_response_valid": normalized["response_valid"],
+        "visual_model": "Qwen2.5-VL (local)",
+        "vision_error": "inference_failed" if failed else None,
+        "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
+        "needs_human_review": True,
+    }
+
+
 def _describe_sync(
     image: Image.Image,
     regions: list[dict[str, Any]],
     model_path: Path,
     max_candidates: int,
 ) -> list[dict[str, Any]]:
+    """Run bounded same-task micro-batches; preserve source region ordering."""
     import torch
     from qwen_vl_utils import process_vision_info
 
     model, processor = _load_model(model_path)
-    results: list[dict[str, Any]] = []
     candidates = [
         item for item in regions
-        if item.get("status") == "needs_visual_review"
-        and item.get("bbox_norm")
+        if item.get("status") == "needs_visual_review" and item.get("bbox_norm")
     ][: max(0, min(max_candidates, 12))]
+    results_by_index: dict[int, dict[str, Any]] = {}
+    grouped: dict[str, list[tuple[int, dict[str, Any], Image.Image]]] = {}
 
-    for item in candidates:
+    for index, item in enumerate(candidates):
         crop = _crop_region(image, item["bbox_norm"])
         if crop is None:
-            results.append({
+            results_by_index[index] = {
                 **item,
                 "candidate_description": None,
                 "candidate_transcription": None,
@@ -485,148 +567,78 @@ def _describe_sync(
                 "skip_reason": "region_crop_too_small_or_invalid",
                 "status": "needs_visual_review",
                 "needs_human_review": True,
-            })
+            }
             continue
-        task_kind = item.get("task_kind")
-        if task_kind == "handwriting_ocr":
-            instructions = (
-                "Inspect this crop from a multilingual study document. First decide whether "
-                "any content is handwritten, printed, or mixed. Return a JSON object with keys "
-                "handwriting_detected, transcription, script, language_guess, confidence, "
-                "and uncertainties. If handwriting_detected is false, set transcription to null. "
-                "If the crop is mixed, transcribe only the handwritten spans and do not copy "
-                "printed text into the candidate. Preserve the original writing system, line "
-                "breaks, punctuation, numbers, symbols and diacritics. Do not translate, normalize "
-                "spelling, complete missing words, or invent unclear characters. Preserve each "
-                "derivation line separately. Do not conflate 0/O, 1/l/I, x/×, minus/dash, or "
-                "similar technical symbols; mark genuinely ambiguous characters as [unclear]. "
-                "Use [unclear] only for unreadable spans. Mark language_guess as null when uncertain."
-            )
-        elif task_kind == "math_formula_ocr":
-            instructions = (
-                "Transcribe the mathematical expression in this crop into syntactically valid "
-                "LaTeX. Do not solve, simplify, explain, or infer missing steps. Preserve every "
-                "visible operator, sign, number, variable, superscript, subscript, fraction, "
-                "root, bracket, matrix, Greek symbol, integral, summation, limit, and equation "
-                "alignment. Preserve line breaks for multi-line derivations. For matrices, preserve "
-                "row boundaries, column order, delimiters and every cell; never flatten or reorder "
-                "entries. Preserve equation alignment and all visible conditions. Return only a JSON "
-                "object with keys latex, confidence, and uncertainties. If a symbol is unclear, "
-                "write \\text{[unclear]} at that position and describe the uncertainty; never "
-                "guess it. Treat the original image as the source of truth."
-            )
-        else:
-            instructions = (
-                "Inspect this crop from a study document. Return one JSON object with keys "
-                "description, visible_labels, visible_text, relationships, nodes, edges, axes, series, "
-                "data_points, and uncertainties. "
-                "Describe only what is visually present. Transcribe labels exactly when legible. "
-                "For nodes, use objects {id,label,kind}; ids must be unique short strings and labels "
-                "must match visible text. For edges, use objects {from,to,label,direction,visual_evidence}; "
-                "from/to must reference node ids and visual_evidence must describe the visible line, "
-                "wire or arrowhead supporting the connection. Do not create an edge based only on "
-                "proximity. Do not guess the subject, values, causal meaning, or missing steps. "
-                "For a chart, populate axes as {axis,label,unit}, series as {id,label,legend_text}, "
-                "and data_points as {series_id,x,y}. Copy numeric values only when legible, preserve "
-                "their printed strings, and never estimate or interpolate missing values. Leave "
-                "unreadable values out and explain uncertainty. For an "
-                "engineering diagram, distinguish components, wires/arrows, junctions, labels and "
-                "arrow direction. For a flowchart/state machine, preserve node labels and edge "
-                "direction. Report relationships only when an actual connector or arrow is visible; "
-                "mark unclear arrowheads, crossings and unreadable labels as uncertain. Do not infer "
-                "causality or circuit connectivity from proximity alone. For a photograph, describe "
-                "only observable content. Mark unreadable content as uncertain. All observations "
-                "remain unverified candidates tied to this source crop."
-            )
-        messages = [{
-            "role": "user",
-            "content": [
-                {"type": "image", "image": crop},
-                {"type": "text", "text": instructions},
-            ],
-        }]
-        generation_failed = False
-        try:
-            prompt = processor.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True,
-            )
-            image_inputs, video_inputs = process_vision_info(messages)
-            encoded = processor(
-                text=[prompt],
-                images=image_inputs,
-                videos=video_inputs,
-                padding=True,
-                return_tensors="pt",
-            )
-            device = next(model.parameters()).device
-            encoded = encoded.to(device)
-            with torch.inference_mode():
-                generated = model.generate(
-                    **encoded,
-                    max_new_tokens=(384 if task_kind == "math_formula_ocr" else 512 if task_kind == "handwriting_ocr" else 160),
-                    do_sample=False,
-                )
-            trimmed = [
-                output_ids[len(input_ids):]
-                for input_ids, output_ids in zip(encoded.input_ids, generated)
-            ]
-            raw = processor.batch_decode(
-                trimmed,
-                skip_special_tokens=True,
-                clean_up_tokenization_spaces=False,
-            )[0].strip()
-        except Exception:
-            raw = ""
-            generation_failed = True
+        task_kind = str(item.get("task_kind") or "visual_description")
+        grouped.setdefault(task_kind, []).append((index, item, crop))
 
-        normalized = _normalise_model_response(raw, str(task_kind or "visual_description"))
-        is_formula_task = task_kind == "math_formula_ocr"
-        is_handwriting_task = task_kind == "handwriting_ocr"
-        description = normalized["description"] or ""
-        transcription = normalized["transcription"] or ""
-        candidate_latex = normalized["latex"]
-        handwriting_detected = normalized["handwriting_detected"]
-        visible_text = normalized["visible_text"]
-        relationships = normalized["relationships"]
-        diagram_nodes = normalized["diagram_nodes"]
-        diagram_edges = normalized["diagram_edges"]
-        chart_axes = normalized["chart_axes"]
-        chart_series = normalized["chart_series"]
-        chart_data_points = normalized["chart_data_points"]
-        uncertainties = normalized["uncertainties"]
-        candidate_ok = (
-            bool(candidate_latex) if is_formula_task else
-            bool(transcription) if is_handwriting_task and handwriting_detected else
-            bool(
-                description or chart_axes or chart_series or chart_data_points
-                or diagram_nodes or diagram_edges
-            )
+    batch_size = max(1, min(int(settings.local_vision_batch_size), 4))
+    for task_kind, task_items in grouped.items():
+        max_new_tokens = (
+            384 if task_kind == "math_formula_ocr"
+            else 512 if task_kind == "handwriting_ocr"
+            else 160
         )
-        results.append({
-            **item,
-            "candidate_description": description or None,
-            "candidate_transcription": transcription or None,
-            "candidate_latex": candidate_latex or None,
-            "handwriting_detected": handwriting_detected if is_handwriting_task else False,
-            "candidate_language_guess": normalized["language_guess"],
-            "candidate_confidence": normalized["confidence"],
-            "candidate_visible_text": visible_text,
-            "candidate_relationships": relationships,
-            "candidate_diagram_nodes": diagram_nodes,
-            "candidate_diagram_edges": diagram_edges,
-            "candidate_chart_axes": chart_axes,
-            "candidate_chart_series": chart_series,
-            "candidate_chart_data_points": chart_data_points,
-            "candidate_uncertainties": uncertainties,
-            "candidate_response_valid": normalized["response_valid"],
-            "visual_model": "Qwen2.5-VL (local)",
-            "vision_error": "inference_failed" if generation_failed else None,
-            "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
-            "needs_human_review": True,
-        })
-    return results
+        for offset in range(0, len(task_items), batch_size):
+            batch = task_items[offset:offset + batch_size]
+            conversations = [
+                [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": crop},
+                        {"type": "text", "text": _task_instructions(task_kind)},
+                    ],
+                }]
+                for _, _, crop in batch
+            ]
+            failed = False
+            raw_outputs: list[str] = []
+            try:
+                prompts = [
+                    processor.apply_chat_template(
+                        conversation,
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+                    for conversation in conversations
+                ]
+                image_inputs, video_inputs = process_vision_info(conversations)
+                encoded = processor(
+                    text=prompts,
+                    images=image_inputs,
+                    videos=video_inputs,
+                    padding=True,
+                    return_tensors="pt",
+                )
+                device = next(model.parameters()).device
+                encoded = encoded.to(device)
+                with torch.inference_mode():
+                    generated = model.generate(
+                        **encoded,
+                        max_new_tokens=max_new_tokens,
+                        do_sample=False,
+                    )
+                trimmed = [
+                    output_ids[len(input_ids):]
+                    for input_ids, output_ids in zip(encoded.input_ids, generated)
+                ]
+                raw_outputs = processor.batch_decode(
+                    trimmed,
+                    skip_special_tokens=True,
+                    clean_up_tokenization_spaces=False,
+                )
+                if len(raw_outputs) != len(batch):
+                    raise RuntimeError("vision model returned an unexpected batch size")
+            except Exception:
+                failed = True
+                raw_outputs = [""] * len(batch)
+
+            for (original_index, item, _crop), raw in zip(batch, raw_outputs):
+                results_by_index[original_index] = _normalise_candidate_result(
+                    item, raw.strip(), failed
+                )
+
+    return [results_by_index[index] for index in sorted(results_by_index)]
 
 
 def describe_visual_regions_sync(
