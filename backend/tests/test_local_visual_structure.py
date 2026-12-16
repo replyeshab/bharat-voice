@@ -1,6 +1,11 @@
 import json
 
-from app.services.local_document_parser import _selected_visual_page_indices\nfrom app.services.local_visual_understanding import (\n    _normalise_candidate_result,\n    _normalise_model_response,\n    _task_instructions,\n)
+from app.services.local_document_parser import _selected_visual_page_indices
+from app.services.local_visual_understanding import (
+    _normalise_candidate_result,
+    _normalise_model_response,
+    _task_instructions,
+)
 
 
 def test_visual_response_preserves_structured_diagram_nodes_and_edges():
