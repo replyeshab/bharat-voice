@@ -430,8 +430,11 @@ def _extract_sync(
                 *visual_regions,
                 *formula_regions,
                 *low_confidence_regions,
-                handwriting_page_region,
             ]
+            # Full-page handwriting audits are expensive. Run them only when layout/OCR
+            # has already surfaced uncertain or handwriting-like content on this page.
+            if low_confidence_regions:
+                vision_tasks.append(handwriting_page_region)
             visual_candidates: list[dict[str, Any]] = []
             if vision_model_path is not None:
                 for offset in range(0, len(vision_tasks), MAX_VISUAL_REGIONS_PER_PAGE):
@@ -567,7 +570,10 @@ def _extract_sync(
                 "review_regions": low_confidence_regions[:240],
                 "formula_candidates": formula_candidates[:240],
                 "formula_ocr_enabled": True,
-                "formula_ocr_provider": "PaddleOCR-VL 1.8 + Qwen2.5-VL (local candidates)",
+                "formula_ocr_provider": (
+                    "PaddleOCR-VL 1.8 + Qwen2.5-VL (unverified candidates)"
+                    if vision_model_path is not None else "PaddleOCR-VL 1.8 (source OCR only)"
+                ),
                 "visual_regions": all_visual_regions[:240],
                 "native_tables": [table for page in pages for table in page["tables"]],
                 "visual_model_enabled": vision_model_path is not None,
@@ -575,13 +581,22 @@ def _extract_sync(
                     "enabled_unverified_candidates" if vision_model_path is not None
                     else "not_provisioned_regions_preserved_for_review"
                 ),
-                "math_model_status": "paddleocr_vl_plus_qwen_formula_candidates",
-                "handwriting_model_status": "integrated_multilingual_document_parser",
+                "math_model_status": (
+                    "paddleocr_vl_plus_unverified_qwen_candidates"
+                    if vision_model_path is not None else "paddleocr_vl_source_text_review_required"
+                ),
+                "handwriting_model_status": (
+                    "paddle_layout_plus_unverified_qwen_candidates"
+                    if vision_model_path is not None else "paddle_layout_review_regions_only"
+                ),
                 "visual_candidates_generated": sum(
                     bool(item.get("candidate_description")) for item in all_visual_regions
                 ),
-                "visual_understanding": "local_visual_candidates_unverified",
-                "handwriting_model_enabled": True,
+                "visual_understanding": (
+                    "local_visual_candidates_unverified" if vision_model_path is not None
+                    else "visual_regions_preserved_for_human_review"
+                ),
+                "handwriting_model_enabled": vision_model_path is not None,
                 "handwriting_model_error": None,
                 "remote_processing": False,
                 "model_selection": "automatic_multimodal_page_and_region_routing",
