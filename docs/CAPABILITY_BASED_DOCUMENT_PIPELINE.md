@@ -59,7 +59,7 @@ and dependencies must be split only after CI verifies each service's dependency 
 
 The default visual inference budget is deliberately small:
 
-- At most **2 pages per document** receive Qwen enrichment by default.
+- At most **2 pages per document** receive Qwen enrichment by default; for long documents, selected pages are spread across the document (first and last by default) instead of always enriching only the opening pages.
 - At most **4 specialist regions per page** are sent to Qwen; formula crops are prioritised, then diagrams/charts, then handwriting/low-confidence candidates. Eligible crops are grouped by task and run in configurable micro-batches of 2 by default (maximum 4).
 - Visual crops are capped at 512 × 28 × 28 processor pixels and generation limits are 160 tokens for visual descriptions, 384 for formula transcription and 512 for handwriting candidates. Same-task crops share one processor/model call per micro-batch, reducing repeated launch and tokenization overhead without creating unbounded batches.
 - The primary PaddleOCR-VL extraction remains CPU-configurable and continues across all accepted pages; the Qwen budget affects only optional candidate enrichment.
