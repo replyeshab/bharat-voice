@@ -586,8 +586,8 @@ def _extract_sync(
                     if vision_model_path is not None else "paddleocr_vl_source_text_review_required"
                 ),
                 "handwriting_model_status": (
-                    "paddle_layout_plus_unverified_qwen_candidates"
-                    if vision_model_path is not None else "paddle_layout_review_regions_only"
+                    "paddle_primary_plus_unverified_qwen_candidates"
+                    if vision_model_path is not None else "paddle_primary_review_regions_only"
                 ),
                 "visual_candidates_generated": sum(
                     bool(item.get("candidate_description")) for item in all_visual_regions
@@ -596,7 +596,8 @@ def _extract_sync(
                     "local_visual_candidates_unverified" if vision_model_path is not None
                     else "visual_regions_preserved_for_human_review"
                 ),
-                "handwriting_model_enabled": vision_model_path is not None,
+                "handwriting_model_enabled": True,
+                "handwriting_candidate_enrichment_enabled": vision_model_path is not None,
                 "handwriting_model_error": None,
                 "remote_processing": False,
                 "model_selection": "automatic_multimodal_page_and_region_routing",
