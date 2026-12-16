@@ -1,5 +1,4 @@
 import asyncio
-import importlib.util
 import json
 import time
 from uuid import UUID
@@ -11,17 +10,12 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
-from app.services.local_document_parser import LocalDocumentParserError, prepare_document_parser_root
+from app.services.local_document_parser import LocalDocumentParserError
 from app.services.local_language_detection import detect_document_language
-from app.services.local_learning_assistant import LocalLearningModelError, prepare_local_learning_bundle
+from app.services.local_learning_assistant import LocalLearningModelError
 from app.services.local_ocr import LocalOCRClient
-from app.services.local_translation import LocalTranslationError, prepare_translation_bundle
-from app.services.local_visual_understanding import (
-    LocalVisionError,
-    prepare_local_vision_model_path,
-    validate_local_vision_resources,
-)
-from app.services.model_artifacts import ModelArtifactError, prepare_core_model_artifacts
+from app.services.local_translation import LocalTranslationError
+from app.services.model_artifacts import ModelArtifactError
 from app.services.office_documents import extract_office_document_text
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
@@ -117,12 +111,12 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 await db.commit()
                 raise Retry(defer=5) from exc
             safe_message = (
-                "Document intelligence could not finish because a required local model is "
-                "missing, incompatible, or exceeded worker resources. Check the core model "
-                "bundles and worker memory, then retry."
+                "Document processing could not finish because its required local parser model "
+                "is missing, incompatible, or exceeded worker resources. Check the parser "
+                "bundle and worker memory, then retry."
                 if isinstance(
                     exc,
-                    (LocalDocumentParserError, LocalVisionError, ModelArtifactError,
+                    (LocalDocumentParserError, ModelArtifactError,
                      LocalTranslationError, LocalLearningModelError),
                 )
                 else "OCR processing failed. Try again with a clearer file or contact support."
@@ -257,55 +251,23 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
 
 
 async def prepare_document_intelligence_backbone(ctx):
-    """Stage every required local model before ARQ advertises worker health."""
+    """Start the queue worker without eagerly downloading/loading every specialist model.
+
+    Each capability resolves and validates its own local model only when a job needs it.
+    This keeps API/queue availability independent from optional GPU, tutor and translation
+    bundles. A job that lacks its required model fails that capability explicitly; it never
+    substitutes an unverified hosted provider or marks an unprocessed stage complete.
+    """
     del ctx
-    required_modules = {
-        "paddleocr": "PaddleOCR document parser",
-        "paddle": "PaddlePaddle inference runtime",
-        "torch": "PyTorch local vision and IndicTrans2 runtime",
-        "transformers": "local vision and translation model loader",
-        "qwen_vl_utils": "Qwen image preprocessing",
-        "lingua": "offline language identification",
-        "llama_cpp": "local GGUF learning model runtime",
-        "IndicTransToolkit": "IndicTrans2 preprocessing",
-    }
-    missing = [
-        label for module, label in required_modules.items()
-        if importlib.util.find_spec(module) is None
-    ]
-    if missing:
-        raise RuntimeError(
-            "Required local model runtime dependencies are missing: " + ", ".join(missing)
-        )
-    try:
-        validate_local_vision_resources()
-        bundles = await prepare_core_model_artifacts()
-        parser_root = await prepare_document_parser_root()
-        vision_root = await prepare_local_vision_model_path()
-        translation_root = await prepare_translation_bundle()
-        learning_model = await prepare_local_learning_bundle()
-        logger.info(
-            "document_intelligence_backbone_ready",
-            artifacts=sorted(bundles),
-            parser_root_valid=parser_root.is_dir(),
-            vision_root_valid=vision_root.is_dir(),
-            translation_root_valid=translation_root.is_dir(),
-            learning_model_valid=learning_model.is_file(),
-        )
-    except Exception as exc:
-        logger.error(
-            "document_intelligence_backbone_not_ready",
-            error_type=type(exc).__name__,
-            error_reason=(
-                str(exc)
-                if isinstance(exc, (ModelArtifactError, LocalTranslationError, StorageError))
-                else None
-            ),
-        )
-        raise RuntimeError(
-            "BharatVoice worker startup blocked: all required local document-intelligence "
-            "models must be provisioned and valid before processing uploads."
-        ) from exc
+    logger.info(
+        "document_worker_runtime_ready",
+        model_loading="lazy_per_capability",
+        document_parser="required_for_pdf_and_image_jobs",
+        local_vision="optional_specialist_stage",
+        local_learning="loaded_on_demand",
+        indictrans2="loaded_on_demand",
+        remote_document_inference=False,
+    )
 
 
 class WorkerSettings:
