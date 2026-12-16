@@ -10,12 +10,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
-from app.services.local_document_parser import LocalDocumentParserError
 from app.services.local_language_detection import detect_document_language
-from app.services.local_learning_assistant import LocalLearningModelError
-from app.services.local_ocr import LocalOCRClient
-from app.services.local_translation import LocalTranslationError
-from app.services.model_artifacts import ModelArtifactError
 from app.services.office_documents import extract_office_document_text
 from app.services.sarvam_dubbing import (
     DubbingProviderError,
@@ -50,7 +45,21 @@ async def run_ocr(ctx, document_id: str, user_id: str):
         job.status = ProcessingStatus.processing
         job.attempts += 1
         await db.commit()
+        known_model_errors: tuple[type[BaseException], ...] = ()
         try:
+            # Load the OCR stack only when an OCR job is consumed, not when ARQ boots.
+            from app.services.local_document_parser import LocalDocumentParserError
+            from app.services.local_learning_assistant import LocalLearningModelError
+            from app.services.local_ocr import LocalOCRClient
+            from app.services.local_translation import LocalTranslationError
+            from app.services.model_artifacts import ModelArtifactError
+
+            known_model_errors = (
+                LocalDocumentParserError,
+                LocalLearningModelError,
+                LocalTranslationError,
+                ModelArtifactError,
+            )
             content = await get_storage().get(document.storage_key)
             if document.ocr_provider == "native_document":
                 text = extract_office_document_text(document.original_filename, content)
@@ -114,11 +123,7 @@ async def run_ocr(ctx, document_id: str, user_id: str):
                 "Document processing could not finish because its required local parser model "
                 "is missing, incompatible, or exceeded worker resources. Check the parser "
                 "bundle and worker memory, then retry."
-                if isinstance(
-                    exc,
-                    (LocalDocumentParserError, ModelArtifactError,
-                     LocalTranslationError, LocalLearningModelError),
-                )
+                if isinstance(exc, known_model_errors)
                 else "OCR processing failed. Try again with a clearer file or contact support."
             )
             document.status = ProcessingStatus.failed
