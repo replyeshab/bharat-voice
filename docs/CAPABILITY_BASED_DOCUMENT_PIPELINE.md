@@ -60,8 +60,8 @@ and dependencies must be split only after CI verifies each service's dependency 
 The default visual inference budget is deliberately small:
 
 - At most **2 pages per document** receive Qwen enrichment by default.
-- At most **4 specialist regions per page** are sent to Qwen; formula crops are prioritised, then diagrams/charts, then handwriting/low-confidence candidates.
-- Visual crops are capped at 512 × 28 × 28 processor pixels and generation limits are 160 tokens for visual descriptions, 384 for formula transcription and 512 for handwriting candidates.
+- At most **4 specialist regions per page** are sent to Qwen; formula crops are prioritised, then diagrams/charts, then handwriting/low-confidence candidates. Eligible crops are grouped by task and run in configurable micro-batches of 2 by default (maximum 4).
+- Visual crops are capped at 512 × 28 × 28 processor pixels and generation limits are 160 tokens for visual descriptions, 384 for formula transcription and 512 for handwriting candidates. Same-task crops share one processor/model call per micro-batch, reducing repeated launch and tokenization overhead without creating unbounded batches.
 - The primary PaddleOCR-VL extraction remains CPU-configurable and continues across all accepted pages; the Qwen budget affects only optional candidate enrichment.
 - On CUDA workers, the loader uses NF4 4-bit quantization when the optional `local-vision-low-vram` extra (bitsandbytes + accelerate) is installed and enabled. Without it, the existing higher-memory BF16/full-precision path and configured VRAM floor apply.
 - GPU memory is checked using **currently free VRAM**, not total card capacity. If the available memory is insufficient, the specialist stage stays unavailable and source OCR/layout is retained for review.
@@ -70,7 +70,7 @@ Install the optional low-VRAM extra only on a Linux CUDA worker:
 `pip install -e ".[local-vision,local-vision-low-vram]"`.
 Do not install it on the API/web service or a CPU-only worker. Quantization reduces memory use but can change recognition quality; benchmark formula, chart and handwriting accuracy against the unquantized baseline before making it the default production profile.
 
-Override the conservative limits with `LOCAL_VISION_MAX_PAGES`, `LOCAL_VISION_MAX_REGIONS`, `LOCAL_VISION_4BIT_ENABLED`, `LOCAL_VISION_MIN_QUANTIZED_VRAM_GB` and `LOCAL_VISION_MIN_VRAM_GB`. Increasing page/region limits increases inference time and GPU consumption.
+Override the conservative limits with `LOCAL_VISION_MAX_PAGES`, `LOCAL_VISION_MAX_REGIONS`, `LOCAL_VISION_BATCH_SIZE`, `LOCAL_VISION_4BIT_ENABLED`, `LOCAL_VISION_MIN_QUANTIZED_VRAM_GB` and `LOCAL_VISION_MIN_VRAM_GB`. Increasing page/region limits increases inference time and GPU consumption.
 
 ## Mathematical and chart candidates
 
