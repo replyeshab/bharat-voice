@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import importlib.util
 import threading
 from pathlib import Path
 from typing import Any
@@ -91,12 +92,21 @@ def validate_local_vision_resources() -> None:
         raise LocalVisionError("PyTorch is required for local Qwen image/diagram understanding.") from exc
     if torch.cuda.is_available():
         try:
-            _, total_vram = torch.cuda.mem_get_info()
+            free_vram, _total_vram = torch.cuda.mem_get_info()
         except Exception as exc:
             raise LocalVisionError("GPU memory could not be inspected for the local vision model.") from exc
-        if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
+        quantized_available = (
+            bool(settings.local_vision_4bit_enabled)
+            and importlib.util.find_spec("bitsandbytes") is not None
+        )
+        minimum_vram = (
+            float(settings.local_vision_min_quantized_vram_gb)
+            if quantized_available else float(settings.local_vision_min_vram_gb)
+        )
+        if free_vram / (1024 ** 3) < minimum_vram:
             raise LocalVisionError(
-                f"Local vision requires at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
+                f"Local vision requires at least {minimum_vram:.1f} GB free GPU memory "
+                f"({'4-bit' if quantized_available else 'full precision'} mode)."
             )
         return
     memory_limit = _memory_limit_gb()
@@ -123,19 +133,40 @@ def _load_model(model_path: Path):
                 resolved,
                 local_files_only=True,
                 trust_remote_code=False,
-                min_pixels=256 * 28 * 28,
-                max_pixels=1024 * 28 * 28,
+                min_pixels=128 * 28 * 28,
+                max_pixels=512 * 28 * 28,
             )
-            dtype = torch.bfloat16 if torch.cuda.is_available() else "auto"
+            use_4bit = (
+                torch.cuda.is_available()
+                and bool(settings.local_vision_4bit_enabled)
+                and importlib.util.find_spec("bitsandbytes") is not None
+            )
+            load_options: dict[str, Any] = {
+                "local_files_only": True,
+                "trust_remote_code": False,
+                "low_cpu_mem_usage": True,
+                "attn_implementation": "sdpa",
+            }
+            if use_4bit:
+                from transformers import BitsAndBytesConfig
+
+                load_options["quantization_config"] = BitsAndBytesConfig(
+                    load_in_4bit=True,
+                    bnb_4bit_quant_type="nf4",
+                    bnb_4bit_compute_dtype=torch.float16,
+                    bnb_4bit_use_double_quant=True,
+                )
+                load_options["device_map"] = "auto"
+            else:
+                load_options["torch_dtype"] = (
+                    torch.bfloat16 if torch.cuda.is_available() else "auto"
+                )
             model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                 resolved,
-                local_files_only=True,
-                trust_remote_code=False,
-                torch_dtype=dtype,
-                low_cpu_mem_usage=True,
-                attn_implementation="sdpa",
+                **load_options,
             )
-            model.to(target_device)
+            if not use_4bit:
+                model.to(target_device)
             model.eval()
         except LocalVisionError:
             _MODEL = None
@@ -534,7 +565,7 @@ def _describe_sync(
             with torch.inference_mode():
                 generated = model.generate(
                     **encoded,
-                    max_new_tokens=768 if task_kind in {"math_formula_ocr", "handwriting_ocr"} else 320,
+                    max_new_tokens=(384 if task_kind == "math_formula_ocr" else 512 if task_kind == "handwriting_ocr" else 160),
                     do_sample=False,
                 )
             trimmed = [
