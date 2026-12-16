@@ -271,6 +271,20 @@ def _render_page(page: fitz.Page) -> Image.Image:
     return Image.open(io.BytesIO(pixmap.tobytes("png"))).convert("RGB")
 
 
+def _selected_visual_page_indices(total_pages: int, max_pages: int) -> set[int]:
+    """Spread a small visual-inference budget across the document, not just its start."""
+    if total_pages <= 0 or max_pages <= 0:
+        return set()
+    if total_pages <= max_pages:
+        return set(range(total_pages))
+    if max_pages == 1:
+        return {total_pages // 2}
+    return {
+        round(index * (total_pages - 1) / (max_pages - 1))
+        for index in range(max_pages)
+    }
+
+
 def _extract_sync(
     content: bytes,
     filename: str,
@@ -307,6 +321,10 @@ def _extract_sync(
         all_visual_regions: list[dict[str, Any]] = []
         formula_candidates: list[dict[str, Any]] = []
         low_confidence_regions: list[dict[str, Any]] = []
+        visual_page_indices = _selected_visual_page_indices(
+            document.page_count,
+            max(0, int(settings.local_vision_max_pages)),
+        )
 
         for page_index in range(document.page_count):
             page_number = page_index + 1
@@ -450,7 +468,7 @@ def _extract_sync(
             visual_candidates: list[dict[str, Any]] = []
             if (
                 vision_model_path is not None
-                and page_index < max(0, int(settings.local_vision_max_pages))
+                and page_index in visual_page_indices
                 and vision_tasks
             ):
                 visual_candidates.extend(
