@@ -202,6 +202,40 @@ def _bounded_string_list(value: Any, *, max_items: int = 24, max_chars: int = 24
     return output
 
 
+def _bounded_graph_items(value: Any, *, kind: str) -> list[dict[str, str]]:
+    """Validate model-proposed graph nodes/edges without treating them as ground truth."""
+    if not isinstance(value, list):
+        return []
+    output: list[dict[str, str]] = []
+    limit = 32 if kind == "nodes" else 48
+    for item in value[:limit]:
+        if not isinstance(item, dict):
+            continue
+        if kind == "nodes":
+            node_id = _bounded_text(item.get("id"), 48)
+            label = _bounded_text(item.get("label"), 160)
+            node_kind = _bounded_text(item.get("kind"), 48)
+            if not node_id or not label:
+                continue
+            record = {"id": node_id, "label": label}
+            if node_kind:
+                record["kind"] = node_kind
+        else:
+            source = _bounded_text(item.get("from"), 48)
+            target = _bounded_text(item.get("to"), 48)
+            evidence = _bounded_text(item.get("visual_evidence"), 240)
+            if not source or not target or not evidence:
+                continue
+            record = {"from": source, "to": target, "visual_evidence": evidence}
+            for field in ("label", "direction"):
+                value_text = _bounded_text(item.get(field), 80)
+                if value_text:
+                    record[field] = value_text
+        if record not in output:
+            output.append(record)
+    return output
+
+
 def _bounded_confidence(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -279,6 +313,8 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
         "confidence": None,
         "visible_text": [],
         "relationships": [],
+        "diagram_nodes": [],
+        "diagram_edges": [],
         "uncertainties": _bounded_string_list(parsed.get("uncertainties")),
     }
     if not parsed:
@@ -324,6 +360,18 @@ def _normalise_model_response(raw: str, task_kind: str) -> dict[str, Any]:
         result["relationships"] = _bounded_string_list(
             parsed.get("relationships"), max_items=32, max_chars=320
         )
+        nodes = _bounded_graph_items(parsed.get("nodes"), kind="nodes")
+        node_ids = {item["id"] for item in nodes}
+        edges = _bounded_graph_items(parsed.get("edges"), kind="edges")
+        result["diagram_nodes"] = nodes
+        result["diagram_edges"] = [
+            edge for edge in edges
+            if edge["from"] in node_ids and edge["to"] in node_ids
+        ]
+        if edges and len(result["diagram_edges"]) != len(edges):
+            result["uncertainties"].append(
+                "Some proposed diagram edges referenced missing or invalid nodes and were discarded."
+            )
         if not result["description"]:
             result["uncertainties"].append(
                 "The structured visual response did not contain a usable description."
@@ -393,10 +441,14 @@ def _describe_sync(
             )
         else:
             instructions = (
-                "Inspect this crop from a study document. Return a JSON object with keys "
-                "description, visible_labels, visible_text, relationships, and uncertainties. "
+                "Inspect this crop from a study document. Return one JSON object with keys "
+                "description, visible_labels, visible_text, relationships, nodes, edges, and uncertainties. "
                 "Describe only what is visually present. Transcribe labels exactly when legible. "
-                "Do not guess the subject, values, causal meaning, or missing steps. "
+                "For nodes, use objects {id,label,kind}; ids must be unique short strings and labels "
+                "must match visible text. For edges, use objects {from,to,label,direction,visual_evidence}; "
+                "from/to must reference node ids and visual_evidence must describe the visible line, "
+                "wire or arrowhead supporting the connection. Do not create an edge based only on "
+                "proximity. Do not guess the subject, values, causal meaning, or missing steps. "
                 "For a chart, distinguish axis labels, legend labels, units and plotted trends; "
                 "copy numeric values only when legible and never estimate missing values. For an "
                 "engineering diagram, distinguish components, wires/arrows, junctions, labels and "
@@ -404,7 +456,8 @@ def _describe_sync(
                 "direction. Report relationships only when an actual connector or arrow is visible; "
                 "mark unclear arrowheads, crossings and unreadable labels as uncertain. Do not infer "
                 "causality or circuit connectivity from proximity alone. For a photograph, describe "
-                "only observable content. Mark unreadable content as uncertain."
+                "only observable content. Mark unreadable content as uncertain. All observations "
+                "remain unverified candidates tied to this source crop."
             )
         messages = [{
             "role": "user",
