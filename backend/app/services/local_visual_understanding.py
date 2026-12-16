@@ -511,6 +511,8 @@ def _describe_sync(
         handwriting_detected = normalized["handwriting_detected"]
         visible_text = normalized["visible_text"]
         relationships = normalized["relationships"]
+        diagram_nodes = normalized["diagram_nodes"]
+        diagram_edges = normalized["diagram_edges"]
         uncertainties = normalized["uncertainties"]
         candidate_ok = (
             bool(candidate_latex) if is_formula_task else
@@ -527,6 +529,8 @@ def _describe_sync(
             "candidate_confidence": normalized["confidence"],
             "candidate_visible_text": visible_text,
             "candidate_relationships": relationships,
+            "candidate_diagram_nodes": diagram_nodes,
+            "candidate_diagram_edges": diagram_edges,
             "candidate_uncertainties": uncertainties,
             "candidate_response_valid": normalized["response_valid"],
             "visual_model": "Qwen2.5-VL (local)",
