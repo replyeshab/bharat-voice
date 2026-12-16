@@ -282,13 +282,14 @@ async def recover_queued_ocr_jobs(ctx) -> int:
     recovered = 0
     for document_id, user_id in pending:
         try:
-            await redis.enqueue_job(
+            queued_job = await redis.enqueue_job(
                 "run_ocr",
                 str(document_id),
                 str(user_id),
                 _job_id=f"ocr:{document_id}",
             )
-            recovered += 1
+            if queued_job is not None:
+                recovered += 1
         except Exception as exc:
             # Do not block worker startup because one stale row cannot be republished.
             logger.warning(
