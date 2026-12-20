@@ -33,7 +33,10 @@ The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extrac
 
 For CPU-only Qwen2.5-VL, use the Apache-2.0 GGUF files from ggml-org/Qwen2.5-VL-3B-Instruct-GGUF: Q4_K_M model (about 1.93 GB) and Q8_0 mmproj (about 845 MB). Package only these two regular files, not a Transformers cache or symlinks:
 
-    tar -czf qwen2.5-vl-cpu.tar.gz Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf
+    mkdir -p qwen2.5-vl-cpu
+    hf download ggml-org/Qwen2.5-VL-3B-Instruct-GGUF Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf --local-dir qwen2.5-vl-cpu
+    hf download ggml-org/Qwen2.5-VL-3B-Instruct-GGUF mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf --local-dir qwen2.5-vl-cpu
+    tar -czf qwen2.5-vl-cpu.tar.gz -C qwen2.5-vl-cpu Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf
 
 For IndicTrans2, the archive root must contain the three family folders:
 
@@ -59,8 +62,8 @@ Then configure LOCAL_MODEL_ARTIFACTS_JSON in the API/worker environment with the
       "local_vision": {
         "key": "private/models/qwen2.5-vl-cpu.tar.gz",
         "sha256": "<64-character-actual-sha256>",
-        "max_bytes": 8000000000,
-        "max_unpacked_bytes": 16000000000
+        "max_bytes": 4000000000,
+        "max_unpacked_bytes": 4000000000
       },
       "local_llm": {
         "key": "private/models/local-learning.tar.gz",
