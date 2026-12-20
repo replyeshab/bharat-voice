@@ -109,9 +109,15 @@ def test_core_model_bundle_validates_paddleocr_and_indictrans2_layouts(tmp_path)
 def test_core_model_bundle_requires_one_gguf_and_vision_weights(tmp_path):
     vision = tmp_path / "vision"
     vision.mkdir()
-    (vision / "config.json").write_text("{}", encoding="utf-8")
-    (vision / "model.safetensors").write_bytes(b"weights")
+    (vision / "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf").write_bytes(b"vision model")
+    (vision / "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf").write_bytes(b"vision projector")
     model_artifacts.validate_core_model_bundle("local_vision", vision)
+
+    invalid_vision = tmp_path / "invalid-vision"
+    invalid_vision.mkdir()
+    (invalid_vision / "model.gguf").write_bytes(b"model without projector")
+    with pytest.raises(model_artifacts.ModelArtifactError, match="exactly one model GGUF"):
+        model_artifacts.validate_core_model_bundle("local_vision", invalid_vision)
 
     tutor = tmp_path / "tutor"
     tutor.mkdir()
