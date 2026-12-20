@@ -39,7 +39,7 @@ flowchart TB
     subgraph Worker["ARQ document worker"]
         PARSE[PaddleOCR-VL 1.8 / PP-DocLayoutV4]
         ROUTE[Page + region router]
-        VISION[Local Qwen2.5-VL]
+        VISION[Local quantized Qwen2.5-VL-3B (CPU)]
         EVIDENCE[Verbatim OCR + unverified candidate store]
     end
     subgraph Models["Private local model bundles"]
@@ -95,7 +95,7 @@ The previous newspaper/editorial cache has been removed from the current model t
 
 PDF and raster-image uploads are stored privately and queued through Redis/ARQ. The production worker routes PDF pages and normalized image pages through the required local PaddleOCR-VL 1.8 / PP-DocLayoutV4 bundle. It preserves structured layout blocks, reading order, page Markdown, region geometry, formulas, tables and chart/image-block text. Explicit handwriting-labelled and low-confidence regions are routed to local Qwen2.5-VL for separate original-script transcription candidates; formula crops receive separate LaTeX candidates; diagram/chart/figure regions receive separate visual descriptions. These candidates retain page/region provenance and never overwrite the primary OCR transcript. DOCX/PPTX continue through the local OOXML parser. Legacy hosted-provider selections are ignored by upload and retry paths.
 
-The worker requires all four checksum-verified private B2 bundles: `document_parser`, `local_vision`, `local_llm` and `indictrans2`. IndicTrans2 is not optional; a missing or inaccessible translation archive blocks worker readiness. Missing/incompatible bundles or insufficient local-vision resources block worker readiness and prevent OCR jobs from being marked complete. The documented floor is 32 GB container RAM for CPU or 16 GB GPU memory. This is a minimum preflight threshold, not a throughput guarantee. The readiness endpoint separately reports API dependencies and ARQ worker heartbeat.
+The worker requires all four checksum-verified private B2 bundles: `document_parser`, `local_vision`, `local_llm` and `indictrans2`. IndicTrans2 is not optional; a missing or inaccessible translation archive blocks worker readiness. Missing/incompatible bundles or insufficient CPU RAM for local vision block worker readiness and prevent OCR jobs from being marked complete. The documented floor is 16 GB container RAM for CPU-only inference; GPU offload is disabled. This is a minimum preflight threshold, not a throughput guarantee. The readiness endpoint separately reports API dependencies and ARQ worker heartbeat.
 
 ### Summary and learning assistant
 
@@ -153,7 +153,7 @@ This is a target data contract, not a current database model.
 | P1 | Video transcripts as learning sources | Implemented prototype with optional sampled player-clock provenance | Validate transcript accuracy, timestamp error, browser/site compatibility, cross-session search and long-session behavior |
 | P1 | Chrome voice-over latency | Experimental segment pipeline with best-effort media-clock provenance | Validate pause/seek/rate changes in real Chrome; add reconnect/recovery, synchronized TTS scheduling and drift control |
 | P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
-| P2 | Diagram and figure understanding | Integrated experimental local Qwen candidate path | Provision Qwen weights; test diagram/flowchart/chart/plot region recall, labels, arrows, relationships and unsupported-description rate |
+| P2 | Diagram and figure understanding | Integrated experimental local Qwen candidate path | Provision Qwen2.5-VL GGUF model and mmproj; test diagram/flowchart/chart/plot region recall, labels, arrows, relationships and unsupported-description rate |
 | P2 | Rich document formats | Local OOXML extraction prototype | Validate real DOCX/PPTX files, images, OMML formulas, chart/SmartArt relationships and page/slide provenance |
 
 There is no honest single completion percentage for the whole platform. Features have different maturity levels, and source code is not deployment verification.
@@ -202,7 +202,7 @@ BharatVoice is **feature-rich but not yet quality-certified or operationally ver
 ## Operational dependencies
 
 - Document upload requires PostgreSQL, private Backblaze B2 storage and Redis/ARQ.
-- Document OCR requires the four local model bundles, matching API/worker runtime dependencies and sufficient CPU/GPU memory. Configure `LOCAL_MODEL_ARTIFACTS_JSON` with real SHA-256 hashes; placeholders are not valid.
+- Document OCR requires the four local model bundles, matching API/worker runtime dependencies and sufficient CPU RAM. Configure `LOCAL_MODEL_ARTIFACTS_JSON` with real SHA-256 hashes; placeholders are not valid.
 - OCR jobs require a running ARQ worker. `/ready` must not be bypassed when the required model bundles are missing; `/health` remains process liveness.
 - Study explanations require the local GGUF tutor; offline Indic translation requires the IndicTrans2 bundles. No paid OCR/vision/chat/translation fallback is permitted for this document-intelligence backbone.
 - Uploaded-video dubbing requires the configured dubbing provider, a running ARQ worker and working storage for source/output files.
