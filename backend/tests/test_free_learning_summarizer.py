@@ -79,3 +79,38 @@ def test_summary_style_controls_coverage_not_factual_content():
     assert "Detailed source notes" in detailed
     assert "Exam-oriented revision" in exam
     assert all(statement in source for statement in ("first in first out", "last in first out"))
+
+
+
+def test_quick_summary_never_drops_equations_or_table_rows():
+    source = (
+        "--- Page 1 ---\\n"
+        "A short introduction to the topic.\\n"
+        "x^2 + y^2 = r^2\\n"
+        "| Operation | Time complexity |\\n"
+        "| Search | O(log n) |\\n"
+        "Definition: a binary search tree orders keys by their values.\\n"
+    )
+    summary = summarize_educational_content(source, style="quick")
+    assert "x^2 + y^2 = r^2" in summary
+    assert "| Operation | Time complexity |" in summary
+    assert "| Search | O(log n) |" in summary
+    assert "Definition: a binary search tree" in summary
+
+
+def test_summary_flags_visual_regions_without_trusting_their_descriptions():
+    source = "--- Page 2 ---\\nA graph contains vertices and edges.\\n"
+    summary = summarize_educational_content(
+        source,
+        style="quick",
+        visual_notes=[{
+            "page": 2,
+            "region_id": "p2-diagram-1",
+            "task_kind": "diagram",
+            "candidate_description": "UNSUPPORTED invented diagram claim",
+        }],
+    )
+    assert "Figures, diagrams and handwriting to review" in summary
+    assert "Page 2: diagram p2-diagram-1" in summary
+    assert "unverified" in summary
+    assert "UNSUPPORTED invented diagram claim" not in summary
