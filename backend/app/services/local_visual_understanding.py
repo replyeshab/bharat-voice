@@ -6,6 +6,8 @@ Every output is a candidate description, never a replacement for OCR or source e
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import os
 import threading
@@ -17,7 +19,7 @@ from PIL import Image
 from app.core.config import settings
 
 _MODEL: Any | None = None
-_PROCESSOR: Any | None = None
+_CHAT_HANDLER: Any | None = None
 _MODEL_PATH: str | None = None
 _MODEL_LOCK = threading.Lock()
 
@@ -27,37 +29,45 @@ class LocalVisionError(RuntimeError):
 
 
 async def prepare_local_vision_model_path() -> Path:
-    """Resolve the mandatory local Qwen model from a mounted path or private B2."""
+    """Resolve the mandatory CPU-only Qwen2.5-VL GGUF bundle."""
     if not settings.local_vision_enabled:
-        raise LocalVisionError("LOCAL_VISION_ENABLED must remain true; image/diagram understanding is a core capability.")
+        raise LocalVisionError(
+            "LOCAL_VISION_ENABLED must remain true; image/diagram understanding is a core capability."
+        )
     configured = (settings.local_vision_model_path or "").strip()
-    if configured:
-        path = Path(configured).expanduser().resolve()
-    else:
-        try:
-            from app.services.model_artifacts import (
-                ModelArtifactError,
-                prepare_model_artifact,
-                validate_core_model_bundle,
-            )
+    try:
+        if configured:
+            path = Path(configured).expanduser().resolve()
+        else:
+            from app.services.model_artifacts import prepare_model_artifact
 
-            root = await prepare_model_artifact("local_vision")
-            validate_core_model_bundle("local_vision", root)
-            path = root
-        except Exception as exc:
-            raise LocalVisionError(
-                "The required local Qwen vision model is unavailable. Provision the local_vision "
-                "private B2 archive before starting the OCR worker."
-            ) from exc
-    if not path.is_dir() or not (path / "config.json").is_file():
-        raise LocalVisionError("LOCAL_VISION_MODEL_PATH must contain a complete local model snapshot.")
-    has_weights = any(path.glob("*.safetensors")) or any(path.glob("*.safetensors.index.json")) or any(
-        path.glob("pytorch_model*.bin")
-    )
-    if not has_weights:
-        raise LocalVisionError("The local vision model snapshot does not contain model weights.")
-    return path
+            path = await prepare_model_artifact("local_vision")
+        from app.services.model_artifacts import validate_core_model_bundle
 
+        if not path.is_dir():
+            raise LocalVisionError("LOCAL_VISION_MODEL_PATH must be a directory containing the model bundle.")
+        validate_core_model_bundle("local_vision", path)
+        _vision_model_files(path)
+        return path
+    except LocalVisionError:
+        raise
+    except Exception as exc:
+        raise LocalVisionError(
+            "The required local Qwen vision model is unavailable. Provision the local_vision private B2 "
+            "archive with one Qwen2.5-VL GGUF model and one matching mmproj GGUF file."
+        ) from exc
+
+
+def _vision_model_files(root: Path) -> tuple[Path, Path]:
+    """Find exactly one quantized vision model and one multimodal projector."""
+    files = [item for item in root.rglob("*.gguf") if item.is_file()]
+    projectors = [item for item in files if "mmproj" in item.name.casefold()]
+    models = [item for item in files if "mmproj" not in item.name.casefold()]
+    if len(models) != 1 or len(projectors) != 1:
+        raise LocalVisionError(
+            "The local_vision bundle must contain exactly one model .gguf and exactly one mmproj .gguf file."
+        )
+    return models[0], projectors[0]
 
 def _memory_limit_gb() -> float | None:
     """Read the container memory limit where available, then fall back to host RAM."""
@@ -84,76 +94,118 @@ def _memory_limit_gb() -> float | None:
 
 
 def validate_local_vision_resources() -> None:
-    """Fail worker startup when the mandatory local vision model cannot fit."""
-    try:
-        import torch
-    except Exception as exc:
-        raise LocalVisionError("PyTorch is required for local Qwen image/diagram understanding.") from exc
-    if torch.cuda.is_available():
-        try:
-            _, total_vram = torch.cuda.mem_get_info()
-        except Exception as exc:
-            raise LocalVisionError("GPU memory could not be inspected for the local vision model.") from exc
-        if total_vram / (1024 ** 3) < float(settings.local_vision_min_vram_gb):
-            raise LocalVisionError(
-                f"Local vision requires at least {settings.local_vision_min_vram_gb:.1f} GB GPU memory."
-            )
-        return
+    """Enforce the CPU-only memory floor; this path never probes or uses a GPU."""
     memory_limit = _memory_limit_gb()
-    if memory_limit is not None and memory_limit < float(settings.local_vision_min_ram_gb):
+    required = float(settings.local_vision_min_ram_gb)
+    if memory_limit is not None and memory_limit < required:
         raise LocalVisionError(
-            f"Local vision requires at least {settings.local_vision_min_ram_gb:.1f} GB container RAM."
+            f"CPU-only local vision requires at least {required:.1f} GB container RAM "
+            "for the quantized Qwen2.5-VL model and document parser."
         )
 
 
+def _cpu_qwen_chat_handler_type():
+    """Build a Qwen handler whose multimodal projector is explicitly CPU-only.
+
+    llama-cpp-python's Qwen25VLChatHandler enables GPU use for the multimodal
+    context by default. This override is required even when Llama uses n_gpu_layers=0.
+    """
+    import llama_cpp
+    from llama_cpp.llama_chat_format import Qwen25VLChatHandler, suppress_stdout_stderr
+
+    class CPUOnlyQwen25VLChatHandler(Qwen25VLChatHandler):
+        def _init_mtmd_context(self, llama_model):
+            if self.mtmd_ctx is not None:
+                return
+
+            with suppress_stdout_stderr(disable=self.verbose):
+                ctx_params = self._mtmd_cpp.mtmd_context_params_default()
+                ctx_params.use_gpu = False
+                ctx_params.print_timings = self.verbose
+                ctx_params.n_threads = llama_model.n_threads
+                ctx_params.flash_attn_type = (
+                    llama_cpp.LLAMA_FLASH_ATTN_TYPE_ENABLED
+                    if (
+                        llama_model.context_params.flash_attn_type
+                        == llama_cpp.LLAMA_FLASH_ATTN_TYPE_ENABLED
+                    )
+                    else llama_cpp.LLAMA_FLASH_ATTN_TYPE_DISABLED
+                )
+                self.mtmd_ctx = self._mtmd_cpp.mtmd_init_from_file(
+                    self.clip_model_path.encode(), llama_model.model, ctx_params
+                )
+                if self.mtmd_ctx is None:
+                    raise LocalVisionError(
+                        f"Failed to load the CPU multimodal projector: {self.clip_model_path}"
+                    )
+                if not self._mtmd_cpp.mtmd_support_vision(self.mtmd_ctx):
+                    raise LocalVisionError("The configured local vision model does not support image input.")
+
+                def mtmd_free():
+                    with suppress_stdout_stderr(disable=self.verbose):
+                        if self.mtmd_ctx is not None:
+                            self._mtmd_cpp.mtmd_free(self.mtmd_ctx)
+                            self.mtmd_ctx = None
+
+                llama_model._stack.callback(mtmd_free)
+
+    return CPUOnlyQwen25VLChatHandler
+
+
 def _load_model(model_path: Path):
-    global _MODEL, _PROCESSOR, _MODEL_PATH
+    global _MODEL, _CHAT_HANDLER, _MODEL_PATH
     resolved = str(model_path.resolve())
     with _MODEL_LOCK:
         if _MODEL is not None and _MODEL_PATH == resolved:
-            return _MODEL, _PROCESSOR
+            return _MODEL, _CHAT_HANDLER
         try:
-            import torch
-            from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+            from llama_cpp import Llama
 
             validate_local_vision_resources()
-            target_device = "cuda" if torch.cuda.is_available() else "cpu"
-
-            processor = AutoProcessor.from_pretrained(
-                resolved,
-                local_files_only=True,
-                trust_remote_code=False,
-                min_pixels=256 * 28 * 28,
-                max_pixels=1024 * 28 * 28,
+            model_file, mmproj_file = _vision_model_files(model_path)
+            handler_type = _cpu_qwen_chat_handler_type()
+            chat_handler = handler_type(
+                clip_model_path=str(mmproj_file),
+                verbose=False,
             )
-            dtype = torch.bfloat16 if torch.cuda.is_available() else "auto"
-            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-                resolved,
-                local_files_only=True,
-                trust_remote_code=False,
-                torch_dtype=dtype,
-                low_cpu_mem_usage=True,
-                attn_implementation="sdpa",
+            model = Llama(
+                model_path=str(model_file),
+                chat_handler=chat_handler,
+                n_ctx=4096,
+                n_batch=128,
+                n_threads=max(1, min(int(getattr(settings, "local_llm_threads", 4)), 8)),
+                n_gpu_layers=0,
+                use_mmap=True,
+                verbose=False,
             )
-            model.to(target_device)
-            model.eval()
         except LocalVisionError:
             _MODEL = None
-            _PROCESSOR = None
+            _CHAT_HANDLER = None
             _MODEL_PATH = None
             raise
         except Exception as exc:
             _MODEL = None
-            _PROCESSOR = None
+            _CHAT_HANDLER = None
             _MODEL_PATH = None
             raise LocalVisionError(
-                "The local Qwen2.5-VL model could not be loaded. Check model files, optional dependencies and worker memory."
+                "The CPU-only Qwen2.5-VL GGUF model could not be loaded. Check the model/projector "
+                "files, llama-cpp-python CPU wheel and available worker RAM."
             ) from exc
         _MODEL = model
-        _PROCESSOR = processor
+        _CHAT_HANDLER = chat_handler
         _MODEL_PATH = resolved
-        return _MODEL, _PROCESSOR
+        return _MODEL, _CHAT_HANDLER
 
+
+def _image_data_uri(image: Image.Image) -> str:
+    """Encode a bounded RGB crop as a data URI for llama.cpp's multimodal handler."""
+    prepared = image.convert("RGB")
+    if max(prepared.size) > 1280:
+        prepared.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    prepared.save(buffer, format="PNG", optimize=True)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
 
 def _crop_region(image: Image.Image, bbox_norm: list[float] | tuple[float, ...]) -> Image.Image | None:
     if len(bbox_norm) != 4:
@@ -338,10 +390,7 @@ def _describe_sync(
     model_path: Path,
     max_candidates: int,
 ) -> list[dict[str, Any]]:
-    import torch
-    from qwen_vl_utils import process_vision_info
-
-    model, processor = _load_model(model_path)
+    model, _chat_handler = _load_model(model_path)
     results: list[dict[str, Any]] = []
     candidates = [
         item for item in regions
@@ -357,7 +406,7 @@ def _describe_sync(
                 "candidate_description": None,
                 "candidate_transcription": None,
                 "candidate_latex": None,
-                "visual_model": "Qwen2.5-VL (local)",
+                "visual_model": "Qwen2.5-VL-3B Q4_K_M (CPU)",
                 "skip_reason": "region_crop_too_small_or_invalid",
                 "status": "needs_visual_review",
                 "needs_human_review": True,
@@ -409,42 +458,24 @@ def _describe_sync(
         messages = [{
             "role": "user",
             "content": [
-                {"type": "image", "image": crop},
+                {"type": "image_url", "image_url": {"url": _image_data_uri(crop)}},
                 {"type": "text", "text": instructions},
             ],
         }]
         generation_failed = False
         try:
-            prompt = processor.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True,
+            completion = model.create_chat_completion(
+                messages=messages,
+                max_tokens=768 if task_kind in {"math_formula_ocr", "handwriting_ocr"} else 320,
+                temperature=0.0,
+                top_p=0.9,
+                repeat_penalty=1.05,
             )
-            image_inputs, video_inputs = process_vision_info(messages)
-            encoded = processor(
-                text=[prompt],
-                images=image_inputs,
-                videos=video_inputs,
-                padding=True,
-                return_tensors="pt",
-            )
-            device = next(model.parameters()).device
-            encoded = encoded.to(device)
-            with torch.inference_mode():
-                generated = model.generate(
-                    **encoded,
-                    max_new_tokens=768 if task_kind in {"math_formula_ocr", "handwriting_ocr"} else 320,
-                    do_sample=False,
-                )
-            trimmed = [
-                output_ids[len(input_ids):]
-                for input_ids, output_ids in zip(encoded.input_ids, generated)
-            ]
-            raw = processor.batch_decode(
-                trimmed,
-                skip_special_tokens=True,
-                clean_up_tokenization_spaces=False,
-            )[0].strip()
+            choices = completion.get("choices") if isinstance(completion, dict) else None
+            message = choices[0].get("message") if isinstance(choices, list) and choices else None
+            raw = message.get("content", "") if isinstance(message, dict) else ""
+            if not isinstance(raw, str):
+                raw = ""
         except Exception:
             raw = ""
             generation_failed = True
@@ -476,13 +507,12 @@ def _describe_sync(
             "candidate_relationships": relationships,
             "candidate_uncertainties": uncertainties,
             "candidate_response_valid": normalized["response_valid"],
-            "visual_model": "Qwen2.5-VL (local)",
+            "visual_model": "Qwen2.5-VL-3B Q4_K_M (CPU)",
             "vision_error": "inference_failed" if generation_failed else None,
             "status": "model_interpretation_unverified" if candidate_ok else "needs_visual_review",
             "needs_human_review": True,
         })
     return results
-
 
 def describe_visual_regions_sync(
     image: Image.Image,

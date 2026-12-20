@@ -148,15 +148,12 @@ def validate_core_model_bundle(name: str, root: Path) -> None:
         if len(list(root.rglob("*.gguf"))) != 1:
             raise ModelArtifactError("The local_llm archive must contain exactly one GGUF model.")
     elif name == "local_vision":
-        has_config = (root / "config.json").is_file()
-        has_weights = (
-            any(root.glob("*.safetensors"))
-            or any(root.glob("*.safetensors.index.json"))
-            or any(root.glob("pytorch_model*.bin"))
-        )
-        if not has_config or not has_weights:
+        gguf_files = [item for item in root.rglob("*.gguf") if item.is_file()]
+        projectors = [item for item in gguf_files if "mmproj" in item.name.casefold()]
+        models = [item for item in gguf_files if "mmproj" not in item.name.casefold()]
+        if len(models) != 1 or len(projectors) != 1:
             raise ModelArtifactError(
-                "The local_vision archive must contain a Hugging Face config.json and model weights at its root."
+                "The local_vision archive must contain exactly one model GGUF file and exactly one mmproj GGUF projector."
             )
 
 

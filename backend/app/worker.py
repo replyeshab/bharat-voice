@@ -264,9 +264,8 @@ async def prepare_document_intelligence_backbone(ctx):
         "paddle": "PaddlePaddle inference runtime",
         "torch": "PyTorch local vision and IndicTrans2 runtime",
         "transformers": "local vision and translation model loader",
-        "qwen_vl_utils": "Qwen image preprocessing",
         "lingua": "offline language identification",
-        "llama_cpp": "local GGUF learning model runtime",
+        "llama_cpp": "local GGUF tutor and CPU vision runtime",
         "IndicTransToolkit": "IndicTrans2 preprocessing",
     }
     missing = [

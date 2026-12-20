@@ -11,7 +11,7 @@ Upload four gzip-compressed tar archives (.tar.gz) to the existing private Backb
 | Manifest key | Required archive structure | Purpose |
 |---|---|---|
 | document_parser | layout/ and vl_rec/ at archive root, both populated | PaddleOCR-VL 1.8 with PP-DocLayoutV4 and its local vision-language recogniser |
-| local_vision | A complete Qwen2.5-VL Hugging Face snapshot at archive root, including config.json, processor/tokenizer files and model weights | Required descriptions of figures/diagrams/charts and original-script transcription candidates for handwritten or low-confidence text regions |
+| local_vision | Exactly one Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf model plus one mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf projector | Required descriptions of figures/diagrams/charts and original-script transcription candidates for handwritten or low-confidence text regions |
 | local_llm | Exactly one .gguf chat model file in the archive | Required local conceptual tutor and answer-verification pass |
 | indictrans2 | en-indic/, indic-en/, indic-indic/ at archive root, each containing a complete local Hugging Face snapshot | Required offline translation in both directions and Indic-to-Indic |
 
@@ -31,9 +31,12 @@ The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extrac
 
 ### Preparing the other bundles
 
-For Qwen2.5-VL, package a complete local Hugging Face snapshot (not a symlinked cache):
+For CPU-only Qwen2.5-VL, install the Hugging Face CLI with `python -m pip install -U huggingface_hub`, then download the Apache-2.0 GGUF files from [ggml-org/Qwen2.5-VL-3B-Instruct-GGUF](https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF): Q4_K_M model (about 1.93 GB) and Q8_0 mmproj (about 845 MB). Package only these two regular files, not a Transformers cache or symlinks:
 
-    tar -czf qwen2.5-vl.tar.gz -C /path/to/qwen2.5-vl-snapshot .
+    mkdir -p qwen2.5-vl-cpu
+    hf download ggml-org/Qwen2.5-VL-3B-Instruct-GGUF Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf --local-dir qwen2.5-vl-cpu
+    hf download ggml-org/Qwen2.5-VL-3B-Instruct-GGUF mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf --local-dir qwen2.5-vl-cpu
+    tar -czf qwen2.5-vl-cpu.tar.gz -C qwen2.5-vl-cpu Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf
 
 For IndicTrans2, the archive root must contain the three family folders:
 
@@ -45,7 +48,7 @@ For the local tutor, select a quantized GGUF model with a chat template supporte
 
 Calculate actual hashes after the archives are final:
 
-    sha256sum document-parser.tar.gz qwen2.5-vl.tar.gz indictrans2.tar.gz local-learning.tar.gz
+    sha256sum document-parser.tar.gz qwen2.5-vl-cpu.tar.gz indictrans2.tar.gz local-learning.tar.gz
 
 Then configure LOCAL_MODEL_ARTIFACTS_JSON in the API/worker environment with the actual B2 keys and SHA-256 values:
 
@@ -57,10 +60,10 @@ Then configure LOCAL_MODEL_ARTIFACTS_JSON in the API/worker environment with the
         "max_unpacked_bytes": 14000000000
       },
       "local_vision": {
-        "key": "private/models/qwen2.5-vl.tar.gz",
+        "key": "private/models/qwen2.5-vl-cpu.tar.gz",
         "sha256": "<64-character-actual-sha256>",
-        "max_bytes": 8000000000,
-        "max_unpacked_bytes": 16000000000
+        "max_bytes": 4000000000,
+        "max_unpacked_bytes": 4000000000
       },
       "local_llm": {
         "key": "private/models/local-learning.tar.gz",
@@ -80,13 +83,13 @@ The values above are shape examples, not real checksums or a statement that any 
 
 ## Docker/runtime requirements
 
-Both backend/Dockerfile and backend/worker.Dockerfile install the complete offline runtime unconditionally. There are no build arguments to disable a backbone component. Each image installs the PaddleOCR-VL document-parser extra, CPU PaddlePaddle runtime, Transformers/PyTorch/Qwen vision stack, IndicTrans2 runtime, and llama.cpp GGUF runtime. The Dockerfiles include the system build libraries and Git needed by those packages.
+Both backend/Dockerfile and backend/worker.Dockerfile install the complete offline runtime unconditionally. There are no build arguments to disable a backbone component. Each image installs the PaddleOCR-VL document-parser extra, CPU PaddlePaddle runtime, CPU-only llama.cpp GGUF vision runtime, IndicTrans2 runtime, and llama.cpp GGUF runtime. The Dockerfiles include the system build libraries and Git needed by those packages.
 
 Both images must be built from the same backend/pyproject.toml. Do not replace either image with a reduced OCR-only image or a hosted AI fallback configuration.
 
 Use a persistent worker disk for LOCAL_MODEL_CACHE_DIR large enough for the expanded required archives plus temporary staging headroom. Every API/worker instance that executes a relevant feature must have the matching Python dependencies and private B2 access. Do not set RUN_ARQ_WORKER=false unless a separate, identically provisioned ARQ worker is deployed.
 
-The local visual model preflight in this release requires at least 32 GB container RAM on CPU or 16 GB GPU memory. This is a conservative startup/runtime threshold, not a measured speed guarantee. PaddleOCR-VL 1.8 CPU parsing can be slow; benchmark the actual chosen model files, page sizes, concurrency and hardware before public rollout. A Render instance that does not meet these requirements must not be treated as a production document-intelligence worker.
+The local visual model preflight in this release requires at least 16 GB container RAM for CPU-only inference. GPU inference and GPU offload are disabled. This is a conservative startup/runtime threshold, not a measured speed guarantee. PaddleOCR-VL 1.8 CPU parsing can be slow; benchmark the actual chosen model files, page sizes, concurrency and hardware before public rollout. A Render instance that does not meet these requirements must not be treated as a production document-intelligence worker.
 
 ## Behaviour and trust boundaries
 
@@ -112,6 +115,6 @@ Measure at least:
 - page/region coverage, reading order and unhandled-region rate;
 - language ID accuracy, abstention quality and confusion matrices for shared scripts;
 - grounded-summary claim support, citation coverage and unsupported-claim rate;
-- p50/p95 latency, peak RAM/VRAM and worker failure rate.
+- p50/p95 latency, peak RAM and worker failure rate.
 
 Do not describe handwriting or visual understanding as production-validated until those language/task-specific evaluation gates pass.

@@ -20,12 +20,12 @@ When the computer is off or disconnected, document jobs stay queued and are proc
 
 ## Hard prerequisites — verify before downloading models
 
-1. The computer must have enough **memory available to the worker container**. The current local-vision readiness gate requires at least 32 GB container RAM when CUDA is unavailable. Installed system RAM is not the same as RAM allocated to Docker Desktop. A host with 32 GB installed may not be able to give the container the full 32 GB while Windows is running; 64 GB system RAM gives more headroom but is not itself a guarantee.
+1. The computer must have enough **memory available to the worker container**. The current local-vision readiness gate requires at least 16 GB container RAM for the quantized CPU-only Qwen2.5-VL bundle. Installed system RAM is not the same as RAM allocated to Docker Desktop. A host with 32 GB installed may not be able to give the container the full 32 GB while Windows is running; 64 GB system RAM gives more headroom but is not itself a guarantee.
 2. Calculate required disk from the actual compressed archive sizes plus expanded sizes and extraction headroom. The provisioning examples allow up to 44 GB compressed and 78 GB expanded across all four artifacts in aggregate. If the archives approach those bounds, plan for roughly 150 GB free disk; actual requirements may be much lower.
 3. The four private B2 archives must exist and their SHA-256 values must match `LOCAL_MODEL_ARTIFACTS_JSON`. The worker refuses to become ready when any required model is missing, corrupt or incompatible.
 4. The local computer must be able to reach the **public/external** PostgreSQL and Redis endpoints over the internet. Render internal-only `*.internal` addresses will not work from a laptop. Do not expose Redis/PostgreSQL publicly without TLS and authentication. If the current services do not offer an authenticated external connection, stop here rather than opening firewall ports or creating an insecure tunnel.
 
-The 32 GB threshold is a startup gate, not a speed promise. CPU inference for Qwen2.5-VL and PaddleOCR-VL can be slow. A smaller machine must not bypass the readiness check; it needs a separately evaluated smaller-model design.
+The 16 GB threshold is a startup gate, not a speed promise. CPU inference for quantized Qwen2.5-VL and PaddleOCR-VL can be slow. A smaller machine must not bypass the readiness check; it needs a separately evaluated smaller-model design.
 
 ## 1. Prepare Docker Desktop on Windows
 
@@ -36,7 +36,7 @@ docker --version
 docker compose version
 ```
 
-In Docker Desktop, open **Settings → Resources** and make sure the memory limit assigned to Docker is at least 32 GB only if your computer genuinely has that much memory available. Do not over-allocate memory that Windows needs.
+In Docker Desktop, open **Settings → Resources** and make sure the memory limit assigned to Docker is at least 16 GB only if your computer genuinely has that much memory available. Do not over-allocate memory that Windows needs.
 
 ## 2. Get the latest repository
 
@@ -61,7 +61,7 @@ Required archive keys (all private):
 | Manifest key | Expected archive contents |
 |---|---|
 | `document_parser` | `layout/` and `vl_rec/` |
-| `local_vision` | Complete Qwen2.5-VL Hugging Face snapshot, including config, processor/tokenizer files and weights |
+| `local_vision` | Qwen2.5-VL-3B Q4_K_M model GGUF plus Q8_0 mmproj GGUF projector |
 | `local_llm` | Exactly one compatible `.gguf` chat model |
 | `indictrans2` | `en-indic/`, `indic-en/`, `indic-indic/` |
 

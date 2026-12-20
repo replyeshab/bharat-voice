@@ -34,5 +34,8 @@ def test_api_and_worker_docker_builds_use_prebuilt_cpu_llama_wheel():
             '".[document-parser,local-translation,local-learning,local-vision]"'
         )
         assert "--only-binary=llama-cpp-python" in text
-        assert '"llama-cpp-python>=0.3,<1.0"' in text
+        assert 'CUDA_VISIBLE_DEVICES=""' in text
+        assert "-DGGML_CUDA=OFF" in text
+        assert "--index-url https://download.pytorch.org/whl/cpu" in text
+        assert '"llama-cpp-python>=0.3.16,<0.4"' in text
         assert wheel_step < extras_step

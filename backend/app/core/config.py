@@ -91,8 +91,7 @@ class Settings(BaseSettings):
     local_vision_model_path: str | None = None
     local_vision_max_pages: int = 8
     local_vision_max_regions: int = 8
-    local_vision_min_ram_gb: float = 32.0
-    local_vision_min_vram_gb: float = 16.0
+    local_vision_min_ram_gb: float = 16.0
     resend_api_key: str | None = None
     reset_email_from: str | None = None
     frontend_url: str = "http://localhost:3000"
@@ -193,6 +192,16 @@ class Settings(BaseSettings):
         if value < 0:
             raise ValueError("DATABASE_MAX_OVERFLOW cannot be negative")
         return value
+
+    @field_validator("document_parser_device", "math_ocr_device")
+    @classmethod
+    def enforce_cpu_only_document_inference(cls, value: str) -> str:
+        normalized = str(value or "cpu").strip().lower()
+        if normalized != "cpu":
+            raise ValueError(
+                "BharatVoice document, math and visual inference is CPU-only; set the device to cpu."
+            )
+        return "cpu"
 
     @staticmethod
     def _is_local_or_unspecified_host(host: str) -> bool:

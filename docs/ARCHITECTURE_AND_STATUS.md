@@ -39,7 +39,7 @@ flowchart TB
     subgraph Worker["ARQ document worker"]
         PARSE[PaddleOCR-VL 1.8 / PP-DocLayoutV4]
         ROUTE[Page + region router]
-        VISION[Local Qwen2.5-VL]
+        VISION[CPU-only quantized Qwen2.5-VL-3B]
         EVIDENCE[Verbatim OCR + unverified candidate store]
     end
     subgraph Models["Private local model bundles"]
@@ -93,9 +93,9 @@ The previous newspaper/editorial cache has been removed from the current model t
 
 ### Document pipeline
 
-PDF and raster-image uploads are stored privately and queued through Redis/ARQ. The production worker routes PDF pages and normalized image pages through the required local PaddleOCR-VL 1.8 / PP-DocLayoutV4 bundle. It preserves structured layout blocks, reading order, page Markdown, region geometry, formulas, tables and chart/image-block text. Explicit handwriting-labelled and low-confidence regions are routed to local Qwen2.5-VL for separate original-script transcription candidates; formula crops receive separate LaTeX candidates; diagram/chart/figure regions receive separate visual descriptions. These candidates retain page/region provenance and never overwrite the primary OCR transcript. DOCX/PPTX continue through the local OOXML parser. Legacy hosted-provider selections are ignored by upload and retry paths.
+PDF and raster-image uploads are stored privately and queued through Redis/ARQ. The production worker routes PDF pages and normalized image pages through the required local PaddleOCR-VL 1.8 / PP-DocLayoutV4 bundle. It preserves structured layout blocks, reading order, page Markdown, region geometry, formulas, tables and chart/image-block text. Explicit handwriting-labelled and low-confidence regions are routed to local CPU-only quantized Qwen2.5-VL-3B for separate original-script transcription candidates; formula crops receive separate LaTeX candidates; diagram/chart/figure regions receive separate visual descriptions. These candidates retain page/region provenance and never overwrite the primary OCR transcript. DOCX/PPTX continue through the local OOXML parser. Legacy hosted-provider selections are ignored by upload and retry paths.
 
-The worker requires all four checksum-verified private B2 bundles: `document_parser`, `local_vision`, `local_llm` and `indictrans2`. IndicTrans2 is not optional; a missing or inaccessible translation archive blocks worker readiness. Missing/incompatible bundles or insufficient local-vision resources block worker readiness and prevent OCR jobs from being marked complete. The documented floor is 32 GB container RAM for CPU or 16 GB GPU memory. This is a minimum preflight threshold, not a throughput guarantee. The readiness endpoint separately reports API dependencies and ARQ worker heartbeat.
+The worker requires all four checksum-verified private B2 bundles: `document_parser`, `local_vision`, `local_llm` and `indictrans2`. IndicTrans2 is not optional; a missing or inaccessible translation archive blocks worker readiness. Missing/incompatible bundles or insufficient CPU RAM for local vision block worker readiness and prevent OCR jobs from being marked complete. The documented floor is 16 GB container RAM for CPU-only inference; GPU offload is disabled. This is a minimum preflight threshold, not a throughput guarantee. The readiness endpoint separately reports API dependencies and ARQ worker heartbeat.
 
 ### Summary and learning assistant
 
@@ -153,7 +153,7 @@ This is a target data contract, not a current database model.
 | P1 | Video transcripts as learning sources | Implemented prototype with optional sampled player-clock provenance | Validate transcript accuracy, timestamp error, browser/site compatibility, cross-session search and long-session behavior |
 | P1 | Chrome voice-over latency | Experimental segment pipeline with best-effort media-clock provenance | Validate pause/seek/rate changes in real Chrome; add reconnect/recovery, synchronized TTS scheduling and drift control |
 | P2 | External search | Not implemented | Search connector, trusted source filters, answer/source separation and citations |
-| P2 | Diagram and figure understanding | Integrated experimental local Qwen candidate path | Provision Qwen weights; test diagram/flowchart/chart/plot region recall, labels, arrows, relationships and unsupported-description rate |
+| P2 | Diagram and figure understanding | Integrated experimental local Qwen candidate path | Provision CPU-only quantized Qwen2.5-VL-3B GGUF model and mmproj; test diagram/flowchart/chart/plot region recall, labels, arrows, relationships and unsupported-description rate |
 | P2 | Rich document formats | Local OOXML extraction prototype | Validate real DOCX/PPTX files, images, OMML formulas, chart/SmartArt relationships and page/slide provenance |
 
 There is no honest single completion percentage for the whole platform. Features have different maturity levels, and source code is not deployment verification.
@@ -171,7 +171,7 @@ This register supersedes older milestone wording above where implementation has 
 
 | Area | Implementation in this branch | Remaining work / release gate |
 |---|---|---|
-| Handwriting, math and document visuals | Main now requires local PaddleOCR-VL + Qwen2.5-VL. Formula crops, explicit handwriting labels, low-confidence text and visual regions have separate candidate routes; original OCR remains immutable. | Upload and checksum all required B2 bundles, validate real worker inference, then run per-script handwriting CER/WER, formula exact-match, matrix/layout coverage and diagram-region metrics. Qwen candidates remain unverified; no handwriting accuracy is claimed. |
+| Handwriting, math and document visuals | Main now requires local PaddleOCR-VL + CPU-only quantized Qwen2.5-VL-3B. Formula crops, explicit handwriting labels, low-confidence text and visual regions have separate candidate routes; original OCR remains immutable. | Upload and checksum all required B2 bundles, validate real worker inference, then run per-script handwriting CER/WER, formula exact-match, matrix/layout coverage and diagram-region metrics. Qwen candidates remain unverified; no handwriting accuracy is claimed. |
 | Equation workspace rendering | KaTeX rendering is implemented for inline/display expressions, with plain-text fallback for invalid or unsupported expressions and `trust=false`. | Add visual regression coverage for complex formulas, tables, mixed scripts and mobile overflow; verify accessibility and sanitization. |
 | Math-to-speech | A deterministic notation-aware verbalizer and formula read-aloud endpoint reuse the existing configured TTS providers. Common fractions, powers, roots, Greek symbols, operators, sums, integrals and matrices are handled. | Expand notation coverage and run language-specific technical pronunciation review; this is a supported subset, not complete LaTeX semantics. Provider credentials and actual voice output must be verified on the deployed host. |
 | Study summaries | Verbatim extractive notes plus a local GGUF conceptual tutor, citation verification and IndicTrans2 translation. Formula OCR evidence is attached to derivation explanations only when verbatim Paddle text matches the primary OCR transcript. | Validate step-by-step derivation quality, formula/symbol preservation, citation coverage, omission and unsupported-claim rates on held-out STEM + multilingual material. No accuracy percentage is established. |
@@ -185,7 +185,7 @@ This register supersedes older milestone wording above where implementation has 
 
 - PR #52 (free local OCR and evidence-grounded study summaries): merged.
 - PR #53 (required offline multimodal document-intelligence backbone): superseded by the combined PR #54.
-- PR #54 (required PaddleOCR-VL + Qwen2.5-VL pipeline, math/diagram/embedded-image handoff and Docker dependency fix): merged to main on 15 December 2026.
+- PR #54 (required PaddleOCR-VL + CPU-only quantized Qwen2.5-VL-3B pipeline, math/diagram/embedded-image handoff and Docker dependency fix): merged to main on 15 December 2026.
 - The follow-up derivation-evidence hardening branch is not merged; its CI and model-backed tests must pass before merge.
 - PR #26 (accuracy-first foundation): merged.
 - PR #24 (structured study notes): merged.
@@ -202,7 +202,7 @@ BharatVoice is **feature-rich but not yet quality-certified or operationally ver
 ## Operational dependencies
 
 - Document upload requires PostgreSQL, private Backblaze B2 storage and Redis/ARQ.
-- Document OCR requires the four local model bundles, matching API/worker runtime dependencies and sufficient CPU/GPU memory. Configure `LOCAL_MODEL_ARTIFACTS_JSON` with real SHA-256 hashes; placeholders are not valid.
+- Document OCR requires the four local model bundles, matching API/worker runtime dependencies and sufficient CPU RAM. Configure `LOCAL_MODEL_ARTIFACTS_JSON` with real SHA-256 hashes; placeholders are not valid.
 - OCR jobs require a running ARQ worker. `/ready` must not be bypassed when the required model bundles are missing; `/health` remains process liveness.
 - Study explanations require the local GGUF tutor; offline Indic translation requires the IndicTrans2 bundles. No paid OCR/vision/chat/translation fallback is permitted for this document-intelligence backbone.
 - Uploaded-video dubbing requires the configured dubbing provider, a running ARQ worker and working storage for source/output files.

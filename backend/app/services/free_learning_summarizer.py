@@ -25,6 +25,11 @@ FORMULA_SIGNAL = re.compile(
     r"matrix|determinant|eigenvalue|derivative|integral)\b)",
     re.IGNORECASE,
 )
+STRUCTURAL_SIGNAL = re.compile(
+    r"\b(?:definition|theorem|lemma|corollary|proof|algorithm|proposition|"
+    r"assumption|condition|limitation|exception|property|example|case study)\b",
+    re.IGNORECASE,
+)
 
 
 def _normalise(value: str) -> str:
@@ -105,18 +110,37 @@ def _score_sentence(sentence: str, index: int, total: int, weights: dict[str, fl
     return lexical + length_bonus + position_bonus + formula_bonus + numeric_bonus + heading_bonus
 
 
+def _must_preserve_source_unit(item: str) -> bool:
+    """Keep technical and structural units even when a short summary has a tight limit."""
+    return (
+        "|" in item
+        or bool(FORMULA_SIGNAL.search(item))
+        or bool(STRUCTURAL_SIGNAL.search(item))
+        or bool(re.match(r"^\s*(?:[-*•]|\d+[.)])\s+", item))
+    )
+
+
 def _ranked_verbatim_items(lines: list[str], limit: int) -> list[str]:
     items = _sentences(lines)
     if not items:
         return []
     weights = _token_score(items)
+    # Never drop formulae, table rows, labelled definitions or numbered steps just
+    # because frequent prose terms rank higher on the same page.
+    chosen: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        normalized = _normalise(item)
+        if _must_preserve_source_unit(item) and normalized and normalized not in seen:
+            chosen.append(item)
+            seen.add(normalized)
+
     ranked = sorted(
         enumerate(items),
         key=lambda pair: _score_sentence(pair[1], pair[0], len(items), weights),
         reverse=True,
     )
-    chosen: list[str] = []
-    seen: set[str] = set()
+    target_count = max(limit, len(chosen))
     for _, item in ranked:
         normalized = _normalise(item)
         if not normalized or normalized in seen:
@@ -125,7 +149,7 @@ def _ranked_verbatim_items(lines: list[str], limit: int) -> list[str]:
             continue
         chosen.append(item)
         seen.add(normalized)
-        if len(chosen) >= limit:
+        if len(chosen) >= target_count:
             break
     selected = set(chosen)
     return [item for item in items if item in selected]
@@ -144,7 +168,7 @@ def summarize_educational_content(
     visual_notes: list[dict[str, Any]] | None = None,
 ) -> str:
     """Create revision notes from exact source spans; no remote model is used."""
-    del client, visual_notes, response_language
+    del client, response_language
     if style not in SUMMARY_STYLES:
         raise ValueError("Choose quick, detailed or exam summary mode.")
     source = (text or "").strip()
@@ -195,6 +219,29 @@ def summarize_educational_content(
             "- Use the cited source page to confirm conditions, exceptions and definitions.",
             "",
         ])
+
+    # Visual-model descriptions are deliberately not promoted into factual summary
+    # claims. Only list page/region identifiers so a learner knows what to inspect.
+    review_regions: list[str] = []
+    for note in visual_notes or []:
+        if not isinstance(note, dict):
+            continue
+        page = note.get("page")
+        region_id = re.sub(r"[^A-Za-z0-9_.:-]", "", str(note.get("region_id") or ""))[:80]
+        kind = re.sub(r"[^A-Za-z0-9 _-]", "", str(note.get("task_kind") or "visual region"))[:40]
+        if not region_id:
+            continue
+        page_label = f"Page {page}" if str(page).isdigit() else "Source page"
+        review_regions.append(f"{page_label}: {kind or 'visual region'} {region_id}")
+    if review_regions:
+        lines_out.extend([
+            "## Figures, diagrams and handwriting to review",
+            "",
+            "These regions were detected, but visual-model interpretations remain unverified and are not treated as factual summary claims:",
+            "",
+        ])
+        lines_out.extend(f"{item} — inspect the original page image." for item in dict.fromkeys(review_regions))
+        lines_out.append("")
 
     lines_out.extend([
         "> Offline mode: notes are selected from verbatim OCR text. They remain in the document's source language; no paid model or translation API was called.",

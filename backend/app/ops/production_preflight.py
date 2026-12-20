@@ -80,10 +80,9 @@ def runtime_model_dependency_issues() -> list[str]:
     required = {
         "paddleocr": "paddleocr (document parser)",
         "paddle": "paddlepaddle (document parser runtime)",
-        "torch": "torch (local vision/translation runtime)",
-        "transformers": "transformers (local vision/translation runtime)",
-        "qwen_vl_utils": "qwen-vl-utils (local visual parsing)",
-        "llama_cpp": "llama-cpp-python (local GGUF tutor)",
+        "torch": "torch (CPU-only local translation runtime)",
+        "transformers": "transformers (CPU-only local translation runtime)",
+        "llama_cpp": "llama-cpp-python (CPU-only GGUF tutor and vision)",
         "IndicTransToolkit": "IndicTransToolkit (local translation)",
         "lingua": "lingua-language-detector (local language identification)",
     }
