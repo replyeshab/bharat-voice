@@ -82,6 +82,7 @@ def _load_model(family: str, model_root: str | None = None) -> tuple[Any, Any, A
             model = AutoModelForSeq2SeqLM.from_pretrained(
                 str(model_path), trust_remote_code=True, local_files_only=True
             )
+            model.to("cpu")
             model.eval()
             processor = IndicProcessor(inference=True)
         except Exception as exc:
