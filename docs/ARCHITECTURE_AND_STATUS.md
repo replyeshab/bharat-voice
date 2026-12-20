@@ -39,7 +39,7 @@ flowchart TB
     subgraph Worker["ARQ document worker"]
         PARSE[PaddleOCR-VL 1.8 / PP-DocLayoutV4]
         ROUTE[Page + region router]
-        VISION[Local quantized CPU-only quantized Qwen2.5-VL-3B-3B (CPU)]
+        VISION[CPU-only quantized Qwen2.5-VL-3B]
         EVIDENCE[Verbatim OCR + unverified candidate store]
     end
     subgraph Models["Private local model bundles"]
