@@ -28,7 +28,7 @@ Use the exact environment variable names defined in backend/app/core/config.py a
 - Google Vision and Bodhan OCR keys are not used by the document upload or retry paths in this branch.
 - Email credentials and a verified sender when password-reset email is enabled.
 
-Optional local math/layout recognition requires the optional math-ocr package plus MATH_OCR_ENABLED=true. Keep it disabled until the worker has enough memory, disk and CPU/GPU resources. Do not install large model weights on a small hosted worker without measuring startup time and memory use.
+Optional local math/layout recognition requires the optional math-ocr package plus MATH_OCR_ENABLED=true. Keep it disabled until the worker has enough memory, disk and CPU resources. Do not install large model weights on a small hosted worker without measuring startup time and memory use.
 
 Provider keys must stay on the backend. Never add them to Next.js public variables, browser extension code or client bundles.
 
