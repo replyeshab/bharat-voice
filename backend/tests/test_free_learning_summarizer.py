@@ -84,12 +84,12 @@ def test_summary_style_controls_coverage_not_factual_content():
 
 def test_quick_summary_never_drops_equations_or_table_rows():
     source = (
-        "--- Page 1 ---\\n"
-        "A short introduction to the topic.\\n"
-        "x^2 + y^2 = r^2\\n"
-        "| Operation | Time complexity |\\n"
-        "| Search | O(log n) |\\n"
-        "Definition: a binary search tree orders keys by their values.\\n"
+        "--- Page 1 ---\n"
+        "A short introduction to the topic.\n"
+        "x^2 + y^2 = r^2\n"
+        "| Operation | Time complexity |\n"
+        "| Search | O(log n) |\n"
+        "Definition: a binary search tree orders keys by their values.\n"
     )
     summary = summarize_educational_content(source, style="quick")
     assert "x^2 + y^2 = r^2" in summary
@@ -99,7 +99,7 @@ def test_quick_summary_never_drops_equations_or_table_rows():
 
 
 def test_summary_flags_visual_regions_without_trusting_their_descriptions():
-    source = "--- Page 2 ---\\nA graph contains vertices and edges.\\n"
+    source = "--- Page 2 ---\nA graph contains vertices and edges.\n"
     summary = summarize_educational_content(
         source,
         style="quick",
