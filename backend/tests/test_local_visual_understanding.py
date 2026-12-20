@@ -183,54 +183,36 @@ def test_formula_response_removes_only_outer_math_delimiters(raw, expected):
     assert result["latex"] == expected
 
 
-def test_qwen_formula_inference_builds_result_from_normalized_fields(monkeypatch):
-    import sys
-    from contextlib import nullcontext
+def test_vision_bundle_resolves_one_model_and_one_projector(tmp_path):
+    model = tmp_path / "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"
+    projector = tmp_path / "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf"
+    model.write_bytes(b"model")
+    projector.write_bytes(b"projector")
+    found_model, found_projector = local_visual_understanding._vision_model_files(tmp_path)
+    assert found_model == model
+    assert found_projector == projector
 
-    class FakeEncoded(dict):
-        def __init__(self):
-            super().__init__(input_ids=[[1, 2]])
-            self.input_ids = [[1, 2]]
 
-        def to(self, device):
-            return self
-
-    class FakeProcessor:
-        def apply_chat_template(self, *args, **kwargs):
-            return "prompt"
-
-        def __call__(self, **kwargs):
-            return FakeEncoded()
-
-        def batch_decode(self, *args, **kwargs):
-            return [
-                '{"latex":"x^2 + 1 = 0","confidence":0.83,"uncertainties":[]}'
-            ]
-
+def test_qwen_formula_inference_uses_data_uri_and_normalized_fields(monkeypatch):
     class FakeModel:
-        def parameters(self):
-            return iter([SimpleNamespace(device="cpu")])
+        messages = None
 
-        def generate(self, **kwargs):
-            return [[1, 2, 3]]
+        def create_chat_completion(self, **kwargs):
+            self.messages = kwargs["messages"]
+            return {
+                "choices": [{
+                    "message": {
+                        "content": '{"latex":"x^2 + 1 = 0","confidence":0.83,"uncertainties":[]}'
+                    }
+                }]
+            }
 
-    class FakeTorch:
-        @staticmethod
-        def inference_mode():
-            return nullcontext()
-
-    monkeypatch.setitem(sys.modules, "torch", FakeTorch)
-    monkeypatch.setitem(
-        sys.modules,
-        "qwen_vl_utils",
-        SimpleNamespace(process_vision_info=lambda messages: ([], [])),
-    )
+    fake_model = FakeModel()
     monkeypatch.setattr(
         local_visual_understanding,
         "_load_model",
-        lambda model_path: (FakeModel(), FakeProcessor()),
+        lambda model_path: (fake_model, object()),
     )
-
     results = local_visual_understanding._describe_sync(
         Image.new("RGB", (100, 100), "white"),
         [{
@@ -243,10 +225,71 @@ def test_qwen_formula_inference_builds_result_from_normalized_fields(monkeypatch
         Path("/unused/local/model"),
         max_candidates=1,
     )
-
     assert len(results) == 1
     assert results[0]["candidate_latex"] == "x^2 + 1 = 0"
     assert results[0]["candidate_confidence"] == pytest.approx(0.83)
     assert results[0]["candidate_language_guess"] is None
     assert results[0]["handwriting_detected"] is False
     assert results[0]["status"] == "model_interpretation_unverified"
+    image_part = fake_model.messages[0]["content"][0]
+    assert image_part["type"] == "image_url"
+    assert image_part["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_cpu_qwen_multimodal_context_never_offloads_to_gpu(monkeypatch):
+    import sys
+    import types
+    from contextlib import nullcontext
+
+    params = SimpleNamespace(
+        use_gpu=None,
+        print_timings=None,
+        n_threads=None,
+        flash_attn_type=None,
+    )
+
+    class FakeMtmd:
+        def mtmd_context_params_default(self):
+            return params
+
+        def mtmd_init_from_file(self, *args):
+            return object()
+
+        def mtmd_support_vision(self, context):
+            return True
+
+        def mtmd_free(self, context):
+            return None
+
+    class FakeQwenHandler:
+        def __init__(self, clip_model_path, verbose=True):
+            self.clip_model_path = clip_model_path
+            self.verbose = verbose
+            self.mtmd_ctx = None
+            self._mtmd_cpp = FakeMtmd()
+
+    fake_llama_cpp = types.ModuleType("llama_cpp")
+    fake_llama_cpp.__path__ = []
+    fake_llama_cpp.LLAMA_FLASH_ATTN_TYPE_ENABLED = 1
+    fake_llama_cpp.LLAMA_FLASH_ATTN_TYPE_DISABLED = 0
+    fake_format = types.ModuleType("llama_cpp.llama_chat_format")
+    fake_format.Qwen25VLChatHandler = FakeQwenHandler
+    fake_format.suppress_stdout_stderr = lambda disable: nullcontext()
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake_llama_cpp)
+    monkeypatch.setitem(sys.modules, "llama_cpp.llama_chat_format", fake_format)
+
+    handler_type = local_visual_understanding._cpu_qwen_chat_handler_type()
+    handler = handler_type(clip_model_path="/tmp/mmproj.gguf", verbose=False)
+    callbacks = []
+    fake_model = SimpleNamespace(
+        n_threads=2,
+        context_params=SimpleNamespace(flash_attn_type=0),
+        model=object(),
+        _stack=SimpleNamespace(callback=callbacks.append),
+    )
+    handler._init_mtmd_context(fake_model)
+
+    assert params.use_gpu is False
+    assert params.n_threads == 2
+    assert handler.mtmd_ctx is not None
+    assert len(callbacks) == 1
