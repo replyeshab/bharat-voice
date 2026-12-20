@@ -31,7 +31,7 @@ The runtime sets layout_detection_model_dir and vl_rec_model_dir to these extrac
 
 ### Preparing the other bundles
 
-For CPU-only Qwen2.5-VL, use the Apache-2.0 GGUF files from ggml-org/Qwen2.5-VL-3B-Instruct-GGUF: Q4_K_M model (about 1.93 GB) and Q8_0 mmproj (about 845 MB). Package only these two regular files, not a Transformers cache or symlinks:
+For CPU-only Qwen2.5-VL, install the Hugging Face CLI with `python -m pip install -U huggingface_hub`, then download the Apache-2.0 GGUF files from [ggml-org/Qwen2.5-VL-3B-Instruct-GGUF](https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF): Q4_K_M model (about 1.93 GB) and Q8_0 mmproj (about 845 MB). Package only these two regular files, not a Transformers cache or symlinks:
 
     mkdir -p qwen2.5-vl-cpu
     hf download ggml-org/Qwen2.5-VL-3B-Instruct-GGUF Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf --local-dir qwen2.5-vl-cpu
