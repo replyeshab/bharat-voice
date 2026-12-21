@@ -108,10 +108,11 @@ async def upload_document(
     if suffix == ".pdf":
         try:
             with fitz.open(stream=data, filetype="pdf") as pdf:
-                if pdf.page_count > 30:
+                page_limit = max(1, min(int(settings.ocr_max_pages), 30))
+                if pdf.page_count > page_limit:
                     raise HTTPException(
                         413,
-                        "PDF OCR is limited to 30 pages per upload in BharatVoice. Split the PDF into smaller files.",
+                        f"PDF OCR is limited to {page_limit} pages on this deployment. Split the PDF into smaller files.",
                     )
         except fitz.FileDataError as exc:
             raise HTTPException(422, "The uploaded PDF could not be opened.") from exc
