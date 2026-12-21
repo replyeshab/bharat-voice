@@ -8,6 +8,27 @@ from PIL import Image
 from app.services import local_ocr
 
 
+
+@pytest.mark.asyncio
+async def test_lightweight_engine_uses_tesseract_without_loading_multimodal_models(monkeypatch):
+    from app.services import local_ocr
+
+    called = {}
+
+    def fake_extract(content, filename, content_type, source_language):
+        called["args"] = (content, filename, content_type, source_language)
+        return {"text": "native page text", "structure": {"provider": "Tesseract OCR (local)"}}
+
+    monkeypatch.setattr(local_ocr.settings, "document_ocr_engine", "tesseract")
+    monkeypatch.setattr(local_ocr, "_extract_document_sync", fake_extract)
+
+    result = await local_ocr.LocalOCRClient().extract_document_async(
+        b"pdf-bytes", "notes.pdf", "application/pdf", "en"
+    )
+
+    assert result["text"] == "native page text"
+    assert called["args"] == (b"pdf-bytes", "notes.pdf", "application/pdf", "en")
+
 def test_tesseract_language_routes_are_local_and_script_aware():
     assert local_ocr._tesseract_language("en") == "eng"
     assert local_ocr._tesseract_language("bn-IN") == "ben+eng"
