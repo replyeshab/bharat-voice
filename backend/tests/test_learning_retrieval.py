@@ -14,6 +14,7 @@ from app.services.learning_retrieval import (
     retrieve_evidence,
     retrieve_evidence_across_documents,
     select_page_range,
+    _tokens,
 )
 
 
@@ -53,6 +54,26 @@ def test_bm25_retrieval_finds_the_relevant_learning_passage():
 def test_bm25_retrieval_returns_no_evidence_for_unmatched_query():
     source = "The district announced a new public hospital in the northern block."
     assert retrieve_evidence(source, "What was the cricket score in the final?") == []
+
+
+def test_math_tokenization_preserves_single_letter_variables_and_constants():
+    tokens = _tokens("Let x = 2 and y = 3; A v = λv, where n = 1.")
+    assert {"x", "y", "2", "3", "a", "v", "λ", "n", "1"}.issubset(set(tokens))
+    assert "and" not in tokens
+    assert "where" not in tokens
+
+
+def test_math_retrieval_matches_variable_names_and_numeric_constants():
+    source = (
+        "--- Page 1 ---\\n"
+        "Let x = 2. The function is y = 2x + 1.\\n"
+        "--- Page 2 ---\\n"
+        "A graph has vertices and edges."
+    )
+    evidence = retrieve_evidence(source, "For x = 2, what is y?", limit=2)
+    assert evidence
+    assert evidence[0].page_number == 1
+    assert "y = 2x + 1" in evidence[0].text
 
 
 def test_unicode_tokenization_retrieves_bengali_passages():
