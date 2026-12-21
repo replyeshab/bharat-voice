@@ -766,7 +766,20 @@ class LocalOCRClient:
         content_type: str,
         source_language: str,
     ) -> dict[str, Any]:
-        """Run the mandatory multimodal parser; no Tesseract-only success fallback."""
+        """Run the selected offline OCR engine without blocking the event loop.
+
+        Tesseract mode is the low-memory profile. It preserves native PDF text/tables
+        and detects visual regions, but does not claim handwriting, formula or diagram
+        understanding that requires heavyweight model bundles.
+        """
+        if settings.document_ocr_engine == "tesseract":
+            return await asyncio.to_thread(
+                _extract_document_sync,
+                content,
+                filename,
+                content_type,
+                source_language,
+            )
         return await extract_document_with_paddleocr_vl(
             content,
             filename,
