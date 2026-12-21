@@ -714,7 +714,10 @@ async def education_summary(
         "translation_applied": translation_applied,
         "translation_warning": translation_warning,
         "translation_provider": "IndicTrans2 (local)" if translation_applied else None,
-        "summary_mode": "offline_source_grounded_notes_plus_local_conceptual_explanation_and_translation",
+        "summary_mode": (
+            "offline_source_grounded_notes_plus_local_conceptual_explanation"
+            if conceptual_explanation else "offline_source_grounded_notes"
+        ),
         "document_id": str(document.id),
         "document_name": document.original_filename,
         "source_language": source_language,
