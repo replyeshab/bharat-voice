@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     storage_backend: str = "local"
     local_storage_path: str = "./var/uploads"
     max_upload_bytes: int = 15 * 1024 * 1024
+    ocr_max_pages: int = 30
+    ocr_render_dpi: int = 300
     s3_endpoint_url: str | None = None
     s3_region: str = ""
     s3_bucket: str = "bharat-voice-private"
@@ -123,6 +125,20 @@ class Settings(BaseSettings):
         if normalized not in {"tesseract", "paddleocr_vl"}:
             raise ValueError("DOCUMENT_OCR_ENGINE must be 'tesseract' or 'paddleocr_vl'")
         return normalized
+
+    @field_validator("ocr_max_pages")
+    @classmethod
+    def validate_ocr_max_pages(cls, value: int) -> int:
+        if not 1 <= value <= 30:
+            raise ValueError("OCR_MAX_PAGES must be between 1 and 30")
+        return value
+
+    @field_validator("ocr_render_dpi")
+    @classmethod
+    def validate_ocr_render_dpi(cls, value: int) -> int:
+        if not 120 <= value <= 300:
+            raise ValueError("OCR_RENDER_DPI must be between 120 and 300")
+        return value
 
     @field_validator("retrieval_bm25_k1")
     @classmethod
