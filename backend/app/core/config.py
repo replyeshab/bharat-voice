@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     sarvam_vision_max_regions: int = 6
     document_parser_model_path: str | None = None
     document_parser_device: str = "cpu"
+    document_ocr_engine: str = "paddleocr_vl"
     math_ocr_enabled: bool = True
     math_ocr_device: str = "cpu"
     math_ocr_max_pages: int = 8
@@ -114,6 +115,14 @@ class Settings(BaseSettings):
         if value not in {"local", "s3"}:
             raise ValueError("STORAGE_BACKEND must be 'local' or 's3'")
         return value
+
+    @field_validator("document_ocr_engine")
+    @classmethod
+    def validate_document_ocr_engine(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"tesseract", "paddleocr_vl"}:
+            raise ValueError("DOCUMENT_OCR_ENGINE must be 'tesseract' or 'paddleocr_vl'")
+        return normalized
 
     @field_validator("retrieval_bm25_k1")
     @classmethod
