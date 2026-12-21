@@ -113,10 +113,12 @@ class EvidenceChunk:
 
 
 def _tokens(text: str) -> list[str]:
+    """Tokenize prose and math without discarding variables or numeric constants."""
+    tokens = (token.casefold() for token in _TOKEN.findall(text or ""))
     return [
-        token.casefold()
-        for token in _TOKEN.findall(text)
-        if len(token) > 1 and token.casefold() not in _STOP_WORDS
+        token
+        for token in tokens
+        if token not in _STOP_WORDS and (len(token) > 1 or token.isdigit())
     ]
 
 
