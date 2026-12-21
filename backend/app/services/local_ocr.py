@@ -180,7 +180,7 @@ def detect_script_language(value: str) -> str | None:
 
 def _render_page(page: fitz.Page) -> Image.Image:
     pixmap = page.get_pixmap(
-        matrix=fitz.Matrix(RENDER_DPI / 72, RENDER_DPI / 72),
+        matrix=fitz.Matrix(settings.ocr_render_dpi / 72, settings.ocr_render_dpi / 72),
         colorspace=fitz.csRGB,
         alpha=False,
     )
@@ -551,8 +551,9 @@ def _extract_document_sync(
     try:
         if document.page_count < 1:
             raise LocalOCRError("The document contains no pages.")
-        if document.page_count > MAX_PAGES:
-            raise LocalOCRError(f"Local OCR is limited to {MAX_PAGES} pages per upload.")
+        max_pages = max(1, min(int(settings.ocr_max_pages), MAX_PAGES))
+        if document.page_count > max_pages:
+            raise LocalOCRError(f"Local OCR is limited to {max_pages} pages per upload on this deployment.")
         pages: list[dict[str, Any]] = []
         text_pages: list[str] = []
         review_regions: list[dict[str, Any]] = []
