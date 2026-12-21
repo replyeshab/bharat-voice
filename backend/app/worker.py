@@ -258,8 +258,27 @@ async def run_video_dubbing(ctx, project_id: str, user_id: str):
 
 
 async def prepare_document_intelligence_backbone(ctx):
-    """Stage every required local model before ARQ advertises worker health."""
+    """Prepare only the inference stack selected for this deployment."""
     del ctx
+    if settings.document_ocr_engine == "tesseract":
+        # Do not stage/load Paddle, PyTorch, Qwen, IndicTrans2 or GGUF on low-RAM hosts.
+        try:
+            import pytesseract
+
+            version = str(pytesseract.get_tesseract_version())
+        except Exception as exc:
+            raise RuntimeError(
+                "Tesseract OCR is selected but the system binary is unavailable."
+            ) from exc
+        logger.info(
+            "lightweight_document_intelligence_ready",
+            ocr_engine="tesseract",
+            version=version[:80],
+            vision="region_detection_only",
+            math="native_text_and_ocr_candidates_only",
+        )
+        return
+
     required_modules = {
         "paddleocr": "PaddleOCR document parser",
         "paddle": "PaddlePaddle inference runtime",
