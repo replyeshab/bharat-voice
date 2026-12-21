@@ -118,7 +118,11 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[dev,document-parser,local-translation,local-learning,local-vision]"
 ~~~
 
-Configure the backend environment for PostgreSQL, Redis, private Backblaze B2 storage, authentication secrets and allowed frontend origins/hosts. For document intelligence, upload the four required model archives to private B2 and set `LOCAL_MODEL_ARTIFACTS_JSON` with the exact private object keys and SHA-256 checksums. See `docs/LOCAL_MODEL_PROVISIONING.md`. The document parser requires substantial local compute (32 GB container RAM for CPU inference or 16 GB GPU memory); a small free web instance is not sufficient. Separate hosted providers are only needed for unrelated speech/video features you choose to enable. Settings are defined in `backend/app/core/config.py`.
+Configure PostgreSQL, Redis, private Backblaze B2 storage, authentication secrets and allowed frontend origins/hosts. The default high-capability parser uses PaddleOCR-VL, Qwen2.5-VL, local GGUF and IndicTrans2 bundles; it is intended for a separately provisioned worker with substantial RAM (the vision CPU path is configured for a 32 GB minimum), not a small free web instance.
+
+For low-memory CPU hosting, set `DOCUMENT_OCR_ENGINE=tesseract`. This uses native PDF text/table extraction, local Tesseract OCR for scanned pages, and image/vector region detection without loading PyTorch, PaddleOCR, Qwen, IndicTrans2 or GGUF models. It is deliberately honest about limitations: handwriting and complex formula/diagram interpretation are not inferred in this profile. Tune `OCR_MAX_PAGES` and `OCR_RENDER_DPI` to constrain memory. The repository's `render.yaml` provides a Render Free blueprint with a 5-page, 160-DPI OCR limit and a 5 MB upload limit. It expects externally provisioned PostgreSQL, Redis and private S3-compatible storage; Render's ephemeral filesystem is not used for user uploads.
+
+The lightweight profile supports OCR, native PDF text/tables, source-grounded extractive summaries and lexical BM25 retrieval. Local-model-dependent translation and conceptual Q&A require the heavyweight model profile or separately configured providers. Settings are defined in `backend/app/core/config.py`.
 
 Run database migrations and start the API:
 
