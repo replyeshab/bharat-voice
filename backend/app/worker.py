@@ -8,6 +8,7 @@ import structlog
 from arq import Retry
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.redis import get_arq_redis_settings
 from app.models.entities import Document, Job, ProcessingStatus, VideoDubbingProject
