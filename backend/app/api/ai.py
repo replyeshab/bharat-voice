@@ -565,6 +565,7 @@ async def education_summary(
         )
     translated_summary = summary
     translation_applied = False
+    translation_warning = None
     if normalized_language != source_language:
         try:
             translated_summary = await local_translate_text(
@@ -572,13 +573,18 @@ async def education_summary(
             )
             translation_applied = True
         except LocalTranslationError as exc:
+            # A small CPU deployment may not carry the large IndicTrans2 weights.
+            # Keep the valid source-language summary rather than failing the whole task.
+            translation_warning = (
+                "Translation is not configured on this lightweight deployment. "
+                "The source-language summary is available below."
+            )
             logger.warning(
                 "offline_summary_translation_unavailable",
                 source_language=source_language,
                 target_language=normalized_language,
                 error_type=type(exc).__name__,
             )
-            raise HTTPException(503, str(exc)) from exc
 
     concept_chunks = await asyncio.to_thread(
         chunk_document_text,
@@ -667,26 +673,25 @@ async def education_summary(
                         normalized_language,
                     )
         except LocalLearningModelError as exc:
-            logger.error(
-                "required_local_concept_explanation_failed",
+            conceptual_review_warning = (
+                "Conceptual explanations are unavailable in this lightweight deployment "
+                "because the local tutor model is not installed. The source-grounded notes remain available."
+            )
+            logger.warning(
+                "local_concept_explanation_unavailable",
                 error_type=type(exc).__name__,
             )
-            raise HTTPException(
-                503,
-                "The required local learning model could not generate a conceptual explanation. "
-                "The document remains available; retry after the worker model is healthy.",
-            ) from exc
         except LocalTranslationError as exc:
-            logger.error(
-                "required_local_concept_translation_failed",
+            conceptual_review_warning = (
+                "The explanation is available in the source language; local translation "
+                "is not installed on this lightweight deployment."
+            )
+            logger.warning(
+                "local_concept_translation_unavailable",
                 source_language=source_language,
                 target_language=normalized_language,
+                error_type=type(exc).__name__,
             )
-            raise HTTPException(
-                503,
-                "The required local IndicTrans2 model could not translate the conceptual explanation. "
-                "No paid translation fallback was used.",
-            ) from exc
 
     concept_map = generate_concept_map(summary)
     concept_map_warning = (
@@ -707,6 +712,7 @@ async def education_summary(
         "response_language": normalized_language,
         "requested_response_language": normalized_language,
         "translation_applied": translation_applied,
+        "translation_warning": translation_warning,
         "translation_provider": "IndicTrans2 (local)" if translation_applied else None,
         "summary_mode": "offline_source_grounded_notes_plus_local_conceptual_explanation_and_translation",
         "document_id": str(document.id),
