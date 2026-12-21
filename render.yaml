@@ -1,0 +1,48 @@
+# Render free-tier deployment profile.
+# Provision PostgreSQL, Redis and private S3-compatible storage separately.
+services:
+  - type: web
+    name: bharatvoice-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DOCUMENT_OCR_ENGINE
+        value: tesseract
+      - key: RUN_ARQ_WORKER
+        value: "true"
+      - key: API_BIND_TIMEOUT_SECONDS
+        value: "90"
+      - key: DATABASE_POOL_SIZE
+        value: "2"
+      - key: DATABASE_MAX_OVERFLOW
+        value: "0"
+      - key: REDIS_MAX_CONNECTIONS
+        value: "5"
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ALLOWED_HOSTS
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
