@@ -24,6 +24,12 @@ services:
         value: "0"
       - key: REDIS_MAX_CONNECTIONS
         value: "5"
+      - key: OCR_MAX_PAGES
+        value: "5"
+      - key: OCR_RENDER_DPI
+        value: "160"
+      - key: MAX_UPLOAD_BYTES
+        value: "5242880"
       - key: STORAGE_BACKEND
         value: s3
       - key: SECRET_KEY
