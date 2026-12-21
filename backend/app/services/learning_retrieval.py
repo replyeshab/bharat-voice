@@ -114,12 +114,15 @@ class EvidenceChunk:
 
 def _tokens(text: str) -> list[str]:
     """Tokenize prose and math without discarding variables or numeric constants."""
-    tokens = (token.casefold() for token in _TOKEN.findall(text or ""))
-    return [
-        token
-        for token in tokens
-        if token not in _STOP_WORDS and (len(token) > 1 or token.isdigit())
-    ]
+    output: list[str] = []
+    for raw_token in _TOKEN.findall(text or ""):
+        token = raw_token.casefold()
+        # Uppercase one-letter symbols (A, X, V) are common matrix/vector names;
+        # lowercase a/i remain ordinary English stop words.
+        is_uppercase_symbol = len(raw_token) == 1 and raw_token.isupper()
+        if token not in _STOP_WORDS or is_uppercase_symbol or token.isdigit():
+            output.append(token)
+    return output
 
 
 def _page_sections(text: str) -> list[tuple[int, str]]:
