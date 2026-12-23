@@ -27,8 +27,8 @@ const faqs = [
 ];
 
 const sectionReveal = {
-  hidden: { opacity: 0, y: 34 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.72, ease: [0.22, 1, 0.36, 1] as const } },
+  hidden: { opacity: 1, y: 22 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.9, ease: [0.22, 1, 0.36, 1] as const } },
 };
 
 const demoCopy = [
@@ -103,7 +103,7 @@ export default function LandingPage() {
           <p>We’re making newspaper reading more accessible—without losing the source, the nuance or the language that feels like home.</p>
         </section>
 
-        <motion.section className="experience-section" id="experience" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .12 }} variants={sectionReveal}>
+        <motion.section className="experience-section" id="experience" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .04, margin: "0px 0px -8% 0px" }} variants={sectionReveal}>
           <div className="experience-heading">
             <div><span className="section-kicker">A CLOSER LOOK</span><h2>One edition.<br /><em>More ways in.</em></h2></div>
             <p>Move through the experience. Each step stays connected to the newspaper you uploaded.</p>
@@ -142,7 +142,7 @@ export default function LandingPage() {
 
         <motion.section className="steps-section" id="how-it-works" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .12 }} variants={sectionReveal}>
           <div className="steps-heading"><div><span className="section-kicker">THE READING FLOW</span><h2>From page<br />to <em>perspective.</em></h2></div><p>A simple, connected flow. No need to choose between understanding a story and staying close to its source.</p></div>
-          <div className="steps-list">{steps.map((step, index) => { const Icon = step.icon; return <motion.article key={step.number} className="steps-row" initial={reduceMotion ? false : { opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: .25 }} transition={{ duration: .55, delay: index * .1 }}><span className="steps-number">{step.number}</span><span className="steps-icon"><Icon size={22} /></span><div className="steps-copy"><h3>{step.title}</h3><p>{step.description}</p></div><ArrowUpRightIcon /></motion.article>; })}</div>
+          <div className="steps-list">{steps.map((step, index) => { const Icon = step.icon; return <motion.article key={step.number} className="steps-row" initial={reduceMotion ? false : { opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: .05, margin: "0px 0px -8% 0px" }} transition={{ duration: .55, delay: index * .1 }}><span className="steps-number">{step.number}</span><span className="steps-icon"><Icon size={22} /></span><div className="steps-copy"><h3>{step.title}</h3><p>{step.description}</p></div><ArrowUpRightIcon /></motion.article>; })}</div>
         </motion.section>
 
         <section className="language-marquee-section" id="languages">
@@ -151,13 +151,13 @@ export default function LandingPage() {
           <div className="language-marquee-bottom"><span>LANGUAGE IS NOT A SETTING. IT IS BELONGING.</span><span>BHARATVOICE / INDIA</span></div>
         </section>
 
-        <motion.section className="mission-section" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .14 }} variants={sectionReveal}>
+        <motion.section className="mission-section" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .04, margin: "0px 0px -8% 0px" }} variants={sectionReveal}>
           <div className="mission-stamp"><AudioLines size={32} /><span>BHARAT<br />VOICE</span><small>BUILT FOR MANY VOICES</small></div>
           <div className="mission-copy"><span className="section-kicker">THE IDEA BEHIND BHARATVOICE</span><h2>Technology should bring the neighbourhood <em>closer.</em></h2><p>News should be understandable to everyone, regardless of the language they speak. BharatVoice helps readers explore newspaper stories, separate the signal from the noise, and access grounded summaries in the languages they know best. Every reader deserves the context to understand what is happening around them.</p></div>
           <div className="mission-note"><Quote size={20} /><strong>Keep the story. Bring it closer.</strong><span>Built to improve through careful evaluation, better data and the communities whose languages it represents.</span></div>
         </motion.section>
 
-        <motion.section className="faq-section" id="faq" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .1 }} variants={sectionReveal}>
+        <motion.section className="faq-section" id="faq" initial="hidden" whileInView="visible" viewport={{ once: true, amount: .03, margin: "0px 0px -8% 0px" }} variants={sectionReveal}>
           <div className="faq-heading"><span className="section-kicker">GOOD TO KNOW</span><h2>Before you <em>explore.</em></h2><p>Clear answers about what BharatVoice can do today—and where support is still growing.</p></div>
           <div className="faq-list">{faqs.map((faq, index) => <div className={openFaq === index ? "faq-item is-open" : "faq-item"} key={faq.q}><button type="button" aria-expanded={openFaq === index} onClick={() => setOpenFaq(openFaq === index ? null : index)}><span className="faq-index">0{index + 1}</span><strong>{faq.q}</strong><ChevronDown size={18} /></button>{openFaq === index && <motion.p initial={reduceMotion ? false : { opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} transition={{ duration: .28 }}>{faq.a}</motion.p>}</div>)}</div>
         </motion.section>
