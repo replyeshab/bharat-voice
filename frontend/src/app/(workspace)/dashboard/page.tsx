@@ -11,7 +11,6 @@ import {
   FileText,
   Languages,
   MessageCircleQuestion,
-  PlayCircle,
 } from "lucide-react";
 import { PageTitle, StatusPill, EmptyState } from "@/components/ui";
 import { api, type DocumentRecord } from "@/lib/api";
@@ -49,14 +48,6 @@ const features = [
     icon: Languages,
     number: "04",
   },
-  {
-    href: "/video",
-    title: "Listen to your news",
-    detail: "Listen to summaries and translated stories with text-to-speech narration.",
-    action: "Explore voice tools",
-    icon: PlayCircle,
-    number: "05",
-  },
 ];
 
 export default function DashboardPage() {
@@ -89,7 +80,7 @@ export default function DashboardPage() {
         <div className="max-w-3xl">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-rose-600">BHARATVOICE · NEWS IN YOUR LANGUAGE</p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">One newspaper. A clear view of the stories that matter.</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Upload a newspaper PDF. BharatVoice extracts the stories, keeps advertisements separate, creates a readable summary and makes the content accessible through translation and audio.</p>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Upload a newspaper PDF. BharatVoice extracts its text, creates a readable summary and makes the content accessible through translation and audio.</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link href="/scan" className="inline-flex items-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">Upload newspaper <ArrowRight size={14} /></Link>
             <Link href="/history" className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Open my library</Link>
