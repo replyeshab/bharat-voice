@@ -1239,7 +1239,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   </details>}
                   {Boolean(summary.newspaper_content?.advertisement_candidates?.length) && <details className="mt-2 rounded-lg border border-amber-200 p-3">
                     <summary className="cursor-pointer text-xs font-semibold text-amber-900">Possible advertisements · manual review ({summary.newspaper_content.advertisement_candidates.length})</summary>
-                    <div className="mt-3 space-y-2">{summary.newspaper_content.advertisement_candidates.slice(0, 30).map((item, index) => <div key={item.block_id ?? index} className="rounded-lg bg-amber-50 p-3"><p className="mb-1 text-[10px] font-semibold uppercase text-amber-800">Page {item.page} · not confirmed</p><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.text}</p></div>)}</div>
+                    <div className="mt-3 space-y-2">{(summary.newspaper_content?.advertisement_candidates ?? []).slice(0, 30).map((item, index) => <div key={item.block_id ?? index} className="rounded-lg bg-amber-50 p-3"><p className="mb-1 text-[10px] font-semibold uppercase text-amber-800">Page {item.page} · not confirmed</p><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.text}</p></div>)}</div>
                   </details>}
                 </section>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} local model interpretation(s) are unverified. No cloud vision API was called.</div>}
