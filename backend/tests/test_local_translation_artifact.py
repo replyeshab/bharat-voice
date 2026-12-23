@@ -35,7 +35,8 @@ def test_translation_rejects_incomplete_model_batches(monkeypatch):
 
     class FakeTokenizer:
         def __call__(self, *args, **kwargs):
-            return {}
+            from types import SimpleNamespace
+            return {"input_ids": SimpleNamespace(shape=(1, 1))}
 
         def batch_decode(self, generated, **kwargs):
             return ["translated"]
