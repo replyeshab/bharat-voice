@@ -146,6 +146,7 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
                 "layout_tag": block.get("layout_tag"),
                 "bbox_norm": block.get("bbox_norm"),
                 "classification": classification,
+                "ocr_verification": block.get("ocr_verification"),
             }
             kind = classification["kind"]
             if kind == "advertisement":
