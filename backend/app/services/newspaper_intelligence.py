@@ -137,9 +137,15 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
             }
             kind = classification["kind"]
             if kind == "advertisement":
+                if current_article and current_article.get("blocks"):
+                    page_articles.append(current_article)
+                    current_article = None
                 advertisements.append(item)
                 page_ads.append(item)
             elif kind == "classified":
+                if current_article and current_article.get("blocks"):
+                    page_articles.append(current_article)
+                    current_article = None
                 classified.append(item)
                 page_ads.append(item)
             elif classification["include_in_news"]:
@@ -173,9 +179,15 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
                         float(classification["confidence"]),
                     )
             elif kind == "advertisement_candidate":
+                if current_article and current_article.get("blocks"):
+                    page_articles.append(current_article)
+                    current_article = None
                 advertisement_candidates.append(item)
                 review.append(item)
             elif classification["needs_review"]:
+                if current_article and current_article.get("blocks"):
+                    page_articles.append(current_article)
+                    current_article = None
                 review.append(item)
         if current_article and current_article.get("blocks"):
             page_articles.append(current_article)
