@@ -174,3 +174,34 @@ def verify_ocr_blocks(
         summary["checked"] += int(status != "not_verified")
         summary["needs_review"] += int(bool(verification.get("needs_human_review")))
     return summary
+
+
+
+def mark_blocks_unverified(
+    blocks: list[dict[str, Any]],
+    reason: str,
+    provider: str = "no independent OCR cross-check",
+) -> dict[str, Any]:
+    """Fail closed when a genuinely independent second recognizer is unavailable."""
+    summary = {
+        "provider": provider,
+        "checked": 0,
+        "corroborated": 0,
+        "disagreement": 0,
+        "partial_agreement": 0,
+        "not_verified": 0,
+        "needs_review": 0,
+        "coverage_limited": False,
+        "source_text_immutable": True,
+    }
+    for block in blocks:
+        if not isinstance(block, dict) or not str(block.get("text") or "").strip():
+            continue
+        block["ocr_verification"] = {
+            "status": "not_verified",
+            "reason": reason,
+            "needs_human_review": True,
+        }
+        summary["not_verified"] += 1
+        summary["needs_review"] += 1
+    return summary
