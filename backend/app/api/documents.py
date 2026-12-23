@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import PurePath
 from uuid import UUID, uuid4
@@ -49,6 +50,54 @@ async def _enqueue_ocr_job(
         str(user_id),
         _job_id=job_id,
     )
+
+
+@router.get("/{document_id}/newspaper-content")
+async def newspaper_content(
+    document_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return owner-scoped, separated newspaper article/ad candidates."""
+    document = await db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user.id,
+        )
+    )
+    if not document:
+        raise HTTPException(404, "Newspaper not found.")
+    if document.status != ProcessingStatus.completed:
+        raise HTTPException(409, "Wait for newspaper extraction to finish first.")
+    try:
+        structure = json.loads(document.ocr_structured or "{}")
+    except (TypeError, json.JSONDecodeError):
+        structure = {}
+    newspaper = structure.get("newspaper", {}) if isinstance(structure, dict) else {}
+    if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v1":
+        raise HTTPException(
+            409,
+            "This newspaper was processed before content separation was available. Reprocess the PDF to separate articles from advertisements before translating.",
+        )
+    articles = newspaper.get("articles", [])
+    articles = articles if isinstance(articles, list) else []
+    editorial_text = "\n\n".join(
+        str(item.get("text") or "").strip()
+        for item in articles
+        if isinstance(item, dict) and str(item.get("text") or "").strip()
+    ).strip()
+    return {
+        "document_id": str(document.id),
+        "classification_status": newspaper.get("status"),
+        "counts": newspaper.get("counts", {}),
+        "editorial_text": editorial_text[:100000],
+        "articles": articles[:80],
+        "advertisements": newspaper.get("advertisements", [])[:50],
+        "classifieds": newspaper.get("classifieds", [])[:50],
+        "advertisement_candidates": newspaper.get("advertisement_candidates", [])[:50],
+        "review_blocks": newspaper.get("review_blocks", [])[:60],
+        "source_ocr_unchanged": True,
+    }
 
 
 def _document_response(document: Document) -> DocumentResponse:
