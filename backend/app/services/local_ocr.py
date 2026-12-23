@@ -675,6 +675,11 @@ def _extract_document_sync(
                     "confidence_source": "pymupdf_native_table_extractor",
                     "needs_human_review": True,
                 })
+            ocr_verification = mark_blocks_unverified(
+                blocks,
+                "the lightweight Tesseract profile has no independent second OCR engine",
+                provider="not available in lightweight Tesseract-only profile",
+            )
             page_text = "\n".join(
                 str(item.get("text") or "").strip()
                 for item in blocks
