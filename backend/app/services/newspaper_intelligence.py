@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_AD_LABEL = re.compile(r"\b(advertisement|classifieds?|sponsored|paid\s+content|advertorial)\b", re.I)
+_AD_LABEL = re.compile(r"\b(ad|advert|advertisement|sponsored|paid\s+content|advertorial)\b", re.I)
 _CLASSIFIED_LABEL = re.compile(r"\b(classifieds?|wanted|situations\s+vacant|property\s+for\s+sale)\b", re.I)
 _EDITORIAL_LABEL = re.compile(r"\b(headline|title|heading|paragraph|body\s*text|article|text)\b", re.I)
 _HEADLINE_LABEL = re.compile(r"\b(headline|title|heading|section\s*header)\b", re.I)
