@@ -140,6 +140,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
         status=ProcessingStatus.completed,
         original_filename="municipal-update.pdf",
         source_language="en",
+        language_confidence=None,
         ocr_text=(
             "--- Page 1 ---\n"
             "The Kolkata Municipal Corporation approved a new water project. "
