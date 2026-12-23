@@ -74,7 +74,7 @@ async def newspaper_content(
     except (TypeError, json.JSONDecodeError):
         structure = {}
     newspaper = structure.get("newspaper", {}) if isinstance(structure, dict) else {}
-    if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v1":
+    if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v2":
         raise HTTPException(
             409,
             "This newspaper was processed before content separation was available. Reprocess the PDF to separate articles from advertisements before translating.",
