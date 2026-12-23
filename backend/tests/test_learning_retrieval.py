@@ -1,3 +1,5 @@
+import json
+import re
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,6 +18,26 @@ from app.services.learning_retrieval import (
     select_page_range,
     _tokens,
 )
+
+def _classified_newspaper_structure(ocr_text: str) -> str:
+    markers = list(re.finditer(r"(?m)^--- Page (\d+) ---\s*$", ocr_text or ""))
+    articles = []
+    if markers:
+        for index, marker in enumerate(markers):
+            start = marker.end()
+            end = markers[index + 1].start() if index + 1 < len(markers) else len(ocr_text)
+            text = ocr_text[start:end].strip()
+            if text:
+                articles.append({"page": int(marker.group(1)), "headline": None, "text": text})
+    elif (ocr_text or "").strip():
+        articles.append({"page": 1, "headline": None, "text": ocr_text.strip()})
+    return json.dumps({
+        "newspaper": {
+            "version": "newspaper-classifier-v2",
+            "articles": articles,
+        }
+    })
+
 
 
 def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
@@ -65,9 +87,9 @@ def test_math_tokenization_preserves_single_letter_variables_and_constants():
 
 def test_math_retrieval_matches_variable_names_and_numeric_constants():
     source = (
-        "--- Page 1 ---\\n"
-        "Let x = 2. The function is y = 2x + 1.\\n"
-        "--- Page 2 ---\\n"
+        "--- Page 1 ---\n"
+        "Let x = 2. The function is y = 2x + 1.\n"
+        "--- Page 2 ---\n"
         "A graph has vertices and edges."
     )
     evidence = retrieve_evidence(source, "For x = 2, what is y?", limit=2)
@@ -118,12 +140,22 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
         status=ProcessingStatus.completed,
         original_filename="municipal-update.pdf",
         source_language="en",
+        language_confidence=None,
         ocr_text=(
             "--- Page 1 ---\n"
             "The Kolkata Municipal Corporation approved a new water project. "
             "The project will serve 42 neighbourhoods and construction will begin in April 2027."
         ),
     )
+    article_text = document.ocr_text.split("\n", 1)[1]
+    document.ocr_text += "\nBUY NOW: call 9876543210 for a special offer."
+    document.ocr_structured = json.dumps({
+        "newspaper": {
+            "version": "newspaper-classifier-v2",
+            "articles": [{"page": 1, "headline": None, "text": article_text}],
+            "advertisements": [{"page": 1, "text": "BUY NOW: call 9876543210 for a special offer."}],
+        }
+    })
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -151,7 +183,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     )
 
     assert "April 2027" in result.answer
-    assert result.model == "Local GGUF learning model + second-pass evidence review"
+    assert result.model == "Local GGUF newspaper assistant + second-pass evidence review"
     assert result.sources and result.sources[0].reference_id == 1
     assert result.sources[0].page_number == 1
     assert result.sources[0].chunk_id
@@ -159,6 +191,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     assert result.sources[0].retrieval_method == "bm25"
     assert result.sources[0].bm25_score > 0
     assert "[S1]" in captured["messages"][-1]["content"]
+    assert "BUY NOW" not in captured["messages"][-1]["content"]
 
 
 @pytest.mark.asyncio
@@ -173,6 +206,7 @@ async def test_learning_chat_abstains_when_retrieval_finds_no_matching_evidence(
         source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -222,6 +256,7 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
         source_language="bn",
         ocr_text="জলচক্রে সূর্যের তাপে নদী, হ্রদ ও সমুদ্রের জল বাষ্পীভূত হয়। জলীয় বাষ্প উপরে উঠে ঠান্ডা হয়ে ঘনীভূত হয়.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -270,6 +305,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         source_language="en",
         ocr_text="--- Page 1 ---\nKolkata's municipal body approved a new water project for 42 neighbourhoods.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -308,7 +344,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         "en",
     )
     assert result.response_language == "hi"
-    assert result.model == "Local GGUF learning model + second-pass evidence review"
+    assert result.model == "Local GGUF newspaper assistant + second-pass evidence review"
     assert "Hindi" in captured["messages"][0]["content"]
     assert "[S1]" in result.answer
 
@@ -325,6 +361,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         source_language="en",
         ocr_text="--- Page 1 ---\nThe city council approved a new water project for 42 neighbourhoods.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -385,6 +422,8 @@ async def test_learning_chat_searches_selected_documents_and_keeps_only_verified
             ocr_text="--- Page 1 ---\nAn unrelated item about a library.\n--- Page 2 ---\nRiver project construction begins in May 2027.",
         ),
     ]
+    for document in documents:
+        document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class ResultRows:
         def all(self):

@@ -23,6 +23,8 @@ from pytesseract import Output
 
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+from app.services.newspaper_intelligence import build_newspaper_structure
+from app.services.ocr_verification import mark_blocks_unverified
 from app.services.local_document_parser import extract_document_with_paddleocr_vl
 from app.services.local_math_ocr import recognize_formula_candidates
 from app.services.local_visual_understanding import (
@@ -673,6 +675,11 @@ def _extract_document_sync(
                     "confidence_source": "pymupdf_native_table_extractor",
                     "needs_human_review": True,
                 })
+            ocr_verification = mark_blocks_unverified(
+                blocks,
+                "the lightweight Tesseract profile has no independent second OCR engine",
+                provider="not available in lightweight Tesseract-only profile",
+            )
             page_text = "\n".join(
                 str(item.get("text") or "").strip()
                 for item in blocks
@@ -683,6 +690,7 @@ def _extract_document_sync(
                 "image_width": int(page.rect.width),
                 "image_height": int(page.rect.height),
                 "blocks": blocks,
+                "ocr_verification": ocr_verification,
                 "extraction_method": extraction_method,
                 "detected_script": next(
                     (item.get("detected_script") for item in blocks if item.get("detected_script")),
@@ -705,14 +713,22 @@ def _extract_document_sync(
             version = str(pytesseract.get_tesseract_version())
         except Exception:
             version = "unavailable"
+        newspaper = build_newspaper_structure(pages)
         return {
             "text": extracted[:100000],
             "structure": {
+                "newspaper": newspaper,
                 "provider": "Tesseract OCR (local)",
                 "provider_version": version[:80],
                 "language_hint": source_language,
                 "language_detection_mode": "local_script_osd" if source_language in {"", "auto", "unknown"} else "user_language_hint",
                 "pages": pages,
+                "ocr_verification": {
+                    "provider": "not available in lightweight Tesseract-only profile",
+                    "pages": [item["ocr_verification"] for item in pages],
+                    "needs_review": sum(item["ocr_verification"]["needs_review"] for item in pages),
+                    "policy": "Tesseract-only extraction is not automatically eligible for AI newspaper content without an independent OCR cross-check.",
+                },
                 "review_regions": review_regions[:MAX_REVIEW_REGIONS],
                 "formula_candidates": formula_candidates[:MAX_REVIEW_REGIONS],
                 "formula_ocr_enabled": bool(math_model_path),

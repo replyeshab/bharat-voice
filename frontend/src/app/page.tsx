@@ -24,20 +24,20 @@ import { LanguageSplash } from "@/components/language-splash";
 const steps = [
   {
     number: "01",
-    title: "Bring the page in",
-    description: "Upload a Notes image, clipping or PDF and turn a printed page into readable text.",
+    title: "Upload a newspaper",
+    description: "Upload a newspaper PDF and extract its headlines, articles and page structure.",
     icon: FileScan,
   },
   {
     number: "02",
-    title: "Video Translation in your native language",
-    description: "Upload a video or download our chrome extention to get the real time video translation in your native langauge",
+    title: "Get a clean newspaper summary",
+    description: "Receive a clear overall digest and concise article-wise summaries, with important details preserved.",
     icon: BookOpenText,
   },
   {
     number: "03",
-    title: "Q&A",
-    description: "Ask questions,get deep insights and conceptual understanding with images and formulas retained from your orginal notes",
+    title: "Read, listen and ask",
+    description: "Translate stories into Indian languages, listen to them and ask BharatVoice questions grounded in the newspaper.",
     icon: Volume2,
   },
 ];
@@ -59,7 +59,7 @@ export default function LandingPage() {
       <header className={`cinematic-nav ${mobileNavOpen ? "cinematic-nav--open" : ""}`}>
         <Link href="/" className="cinematic-brand" aria-label="Bharat Voice home">
           <span className="cinematic-brand-mark"><AudioLines size={21} strokeWidth={2.1} /></span>
-          <span className="cinematic-brand-type">bharat<span>voice</span><small>EDUCATION, IN YOUR LANGUAGE</small></span>
+          <span className="cinematic-brand-type">bharat<span>voice</span><small>NEWS. IN YOUR LANGUAGE.</small></span>
         </Link>
         <nav className="cinematic-nav-links" id="public-navigation" aria-label="Main navigation">
           <a href="#how-it-works" onClick={() => setMobileNavOpen(false)}>How it works</a>
@@ -99,12 +99,10 @@ export default function LandingPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.85, ease: "easeOut" }}
             >
-              <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> A language-first companion</div>
-              <h1 id="hero-title"><span>Language should</span><span>never be the</span><em>barrier.</em></h1>
+              <div className="cinematic-eyebrow"><span className="eyebrow-pulse" /> YOUR MULTILINGUAL NEWSPAPER READER</div>
+              <h1 id="hero-title"><span>Every story,</span><span>within everyone’s</span><em>reach.</em></h1>
               <p className="cinematic-hero-lede">
-                The Education should be accessible, wherever you come from.
-                Bharat Voice is building a simpler bridge from international languages to
-                reading, understanding and listening in a native language.
+                Upload a newspaper PDF and get a clean, reliable summary. Read or listen in your language, explore the original stories, and ask questions with source references.
               </p>
               <div className="cinematic-hero-actions">
                 <motion.div whileHover={reduceMotion ? undefined : { y: -3, scale: 1.015 }} whileTap={reduceMotion ? undefined : { scale: 0.985 }}><Link href="/login" className="cinematic-button cinematic-button--red">Explore the workspace <ArrowRight size={16} /></Link></motion.div>
@@ -129,7 +127,7 @@ export default function LandingPage() {
                 <div className="hero-card-script">नमस्ते <span>↗</span></div>
                 <div className="hero-card-rule" />
                 <strong>Every voice<br />deserves a place.</strong>
-                <small>READ · UNDERSTAND · LISTEN</small>
+                <small>UPLOAD · SUMMARISE · TRANSLATE · LISTEN</small>
               </div>
               <div className="hero-float-label"><Globe2 size={15} /> MANY LANGUAGES. ONE SHARED STORY.</div>
             </motion.div>
@@ -139,7 +137,7 @@ export default function LandingPage() {
 
         <motion.section className="cinematic-section cinematic-section--light" id="how-it-works" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.12 }} variants={sectionReveal}>
           <div className="cinematic-section-head">
-            <div><span className="section-kicker">A thoughtful little journey</span><h2>From a printed page<br />to <em>shared understanding.</em></h2></div>
+            <div><span className="section-kicker">HOW BHARATVOICE WORKS</span><h2>From a newspaper PDF<br />to <em>understanding for everyone.</em></h2></div>
             <p>From world class at your native language. Bharat Voice brings the essential steps into one calm, readable workspace.</p>
           </div>
           <div className="cinematic-step-grid">
@@ -190,8 +188,7 @@ export default function LandingPage() {
 
         <motion.section className="cinematic-section cinematic-section--about" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.16 }} variants={sectionReveal}>
           <div className="about-emblem"><Languages size={31} strokeWidth={1.3} /><span>BHARAT<br />VOICE</span></div>
-          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>The world is full of knowledge, but language should never determine who gets access to it.
-BharatVoice bridges the language gap by making high-quality educational content accessible in the languages people understand best. We empower learners to explore, understand, and engage with knowledge in their native languages—making learning more inclusive, accessible, and meaningful.Because everyone deserves the opportunity to learn, grow, and access knowledge, regardless of the language they speak.</p></div>
+          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>News should be understandable to everyone, regardless of the language they speak. BharatVoice helps readers explore newspaper stories, separate the signal from the noise, and access reliable summaries in the languages they know best. Every reader deserves the context to understand what is happening around them.</p></div>
           <div className="about-note"><Sparkles size={18} /><strong>Built with care.</strong><span>Designed to grow with better data, better evaluation and the communities whose languages it represents.</span></div>
         </motion.section>
       </main>

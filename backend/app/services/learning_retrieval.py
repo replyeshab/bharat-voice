@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 _PAGE_MARKER = re.compile(r"---\s*Page\s+(\d+)\s*---", re.IGNORECASE)
-_TOKEN = re.compile(r"[\w]+", re.UNICODE)
+_TOKEN = re.compile(r"[\u0370-\u03FF]|[\w]+", re.UNICODE)
 LOGGER = logging.getLogger(__name__)
 
 _STOP_WORDS = {

@@ -7,12 +7,14 @@ import "./premium-pink.css";
 import "./product-experience.css";
 import "./unified-design-system.css";
 import "./workspace-colors.css";
+import "./dashboard-editorial.css";
+import "./motion-effects.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata: Metadata = {
-  title: { default: "BharatVoice — Learn in your language", template: "%s · BharatVoice" },
-  description: "A multilingual student workspace for notes, PDFs, study summaries, grounded explanations and video lessons.",
+  title: { default: "BharatVoice — News in your language", template: "%s · BharatVoice" },
+  description: "A multilingual newspaper intelligence workspace for grounded summaries, translation and accessible reading.",
   applicationName: "BharatVoice",
 };
 

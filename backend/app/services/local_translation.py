@@ -6,7 +6,9 @@ weights at runtime and never falls back to a hosted translation provider.
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +50,20 @@ class LocalTranslationError(RuntimeError):
 
 def _normalise_language(value: str) -> str:
     return (value or "").strip().lower().replace("_", "-").split("-", 1)[0]
+
+
+def _numeric_fingerprint(text: str) -> list[str]:
+    """Normalize digit scripts and compare numbers without locale separators."""
+    normalized = "".join(
+        str(unicodedata.digit(char)) if char.isdigit() else char
+        for char in (text or "")
+    )
+    values = re.findall(r"(?<!\w)\d+(?:[.,:/-]\d+)*(?:\s?%)?", normalized)
+    return sorted(
+        "".join(char for char in value if char.isdigit())
+        + ("%" if "%" in value else "")
+        for value in values
+    )
 
 
 def _model_family(source: str, target: str) -> str:
@@ -116,7 +132,10 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
     paragraphs = [part for part in text.splitlines()]
     translated_paragraphs: list[str] = []
     batch_limit = 4
-    max_input_chars = 1800
+    # Keep chunks comfortably below the model's 512-token ceiling. Newspaper
+    # paragraphs often contain names, dates and numerals that must not be cut
+    # off by tokenizer truncation.
+    max_input_chars = 800
     chunks: list[tuple[int, str]] = []
     for index, paragraph in enumerate(paragraphs):
         remaining = paragraph.strip()
@@ -144,11 +163,13 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
             )
             encoded = tokenizer(
                 prepared,
-                truncation=True,
+                truncation=False,
                 padding="longest",
-                max_length=512,
                 return_tensors="pt",
             )
+            input_ids = encoded.get("input_ids")
+            if input_ids is None or int(input_ids.shape[-1]) > 512:
+                raise ValueError("A translation segment exceeds the model context window; split it into shorter sentences.")
             with torch.inference_mode():
                 generated = model.generate(
                     **encoded,
@@ -160,10 +181,20 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
                 )
             decoded = tokenizer.batch_decode(generated, skip_special_tokens=True)
             translated = processor.postprocess_batch(decoded, lang=target_tag)
+            if len(translated) != len(source_texts):
+                raise ValueError("Translation model returned an incomplete batch.")
+            if any(not isinstance(item, str) or not item.strip() for item in translated):
+                raise ValueError("Translation model returned an empty segment.")
         except Exception as exc:
-            raise LocalTranslationError(
+            safe_details = {
+                "Translation model returned an incomplete batch.",
+                "Translation model returned an empty segment.",
+                "A translation segment exceeds the model context window; split it into shorter sentences.",
+            }
+            detail = str(exc) if isinstance(exc, ValueError) and str(exc) in safe_details else (
                 "Offline translation failed for this language pair. The source text was not changed."
-            ) from exc
+            )
+            raise LocalTranslationError(detail) from exc
 
         result_index = 0
         for paragraph_index, chunk in batch:
@@ -178,7 +209,12 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
     for index in range(len(paragraphs)):
         pieces = translated_by_paragraph.get(index, [])
         translated_paragraphs.append(" ".join(piece for piece in pieces if piece))
-    return "\n".join(translated_paragraphs).strip()
+    result = "\n".join(translated_paragraphs).strip()
+    if _numeric_fingerprint(text) != _numeric_fingerprint(result):
+        raise LocalTranslationError(
+            "Translation changed or omitted numeric facts. The original newspaper text was preserved; verify dates, amounts and figures against the source."
+        )
+    return result
 
 
 async def translate_text(text: str, source_language: str, target_language: str) -> str:

@@ -56,6 +56,8 @@ from app.services.free_learning_summarizer import (
     SUMMARY_STYLES,
     generate_concept_map,
     summarize_educational_content,
+    summarize_newspaper_content,
+    extract_verified_newspaper_text,
 )
 from app.services.local_ocr import get_local_visual_observations as get_document_visual_observations
 from app.services.local_language_detection import detect_document_language
@@ -76,7 +78,7 @@ from app.services.local_translation import (
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
 logger = structlog.get_logger(__name__)
-router = APIRouter(prefix="/ai", tags=["learning assistant"])
+router = APIRouter(prefix="/ai", tags=["newspaper assistant"])
 VIDEO_DUBBING_MAX_BYTES = 100 * 1024 * 1024
 VIDEO_DUBBING_MIME_TYPES = {
     ".mp4": "video/mp4",
@@ -458,14 +460,9 @@ async def education_summary(
             422,
             "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
-    if payload.summary_style not in SUMMARY_STYLES:
-        raise HTTPException(422, "Choose quick, detailed or exam summary mode.")
+    if payload.summary_style not in {"quick", "detailed"}:
+        raise HTTPException(422, "Choose quick or detailed newspaper digest mode.")
     source_text = document.ocr_text or ""
-    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
-        raise HTTPException(
-            413,
-            "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
-        )
     try:
         document_structure = json.loads(document.ocr_structured or "{}")
     except (TypeError, json.JSONDecodeError):
@@ -475,15 +472,40 @@ async def education_summary(
         if isinstance(document_structure, dict) else []
     )
     native_tables = native_tables if isinstance(native_tables, list) else []
+    newspaper = document_structure.get("newspaper", {}) if isinstance(document_structure, dict) else {}
+    newspaper = newspaper if isinstance(newspaper, dict) else {}
+    news_blocks = newspaper.get("news_blocks", [])
+    news_blocks = news_blocks if isinstance(news_blocks, list) else []
+    if newspaper.get("version") != "newspaper-classifier-v2":
+        raise HTTPException(
+            409,
+            "This newspaper was processed before article/ad separation was available. Reprocess the PDF before generating a newspaper digest.",
+        )
+    articles = newspaper.get("articles", [])
+    articles = [item for item in articles if isinstance(item, dict) and str(item.get("text") or "").strip()] if isinstance(articles, list) else []
+    if not articles:
+        raise HTTPException(
+            422,
+            "No article text could be separated confidently. Check the original newspaper pages or reprocess a clearer PDF; advertisements will not be mixed into a fallback summary.",
+        )
+    source_text = extract_verified_newspaper_text(articles)
+    if not source_text:
+        raise HTTPException(
+            422,
+            "No independently OCR-verified editorial text is available. Review the newspaper pages before generating a digest.",
+        )
+    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
+        raise HTTPException(
+            413,
+            "The classified newspaper article text exceeds the 72,000 character digest limit. Split the edition into smaller PDFs.",
+        )
+    newspaper_warning = (
+        "Article and advertisement separation is heuristic. Review the separated blocks and original page before relying on this digest."
+    )
+    # Newspaper digests use OCR layout and article candidates; skip the unrelated
+    # educational formula/diagram tutor pass to reduce latency and CPU pressure.
     visual_regions: list[dict] = []
     visual_analysis_warning = None
-    try:
-        visual_regions = await get_document_visual_observations(document)
-    except Exception as exc:
-        # A supplementary visual pass must never discard the source OCR summary.
-        logger.warning("supplementary_visual_analysis_failed", error_type=type(exc).__name__)
-        visual_analysis_warning = "Supplementary visual inspection could not be completed."
-    await db.commit()
 
     def normalize_latex(value: str) -> str:
         value = re.sub(r"\\(?:left|right)\b", "", value)
@@ -538,30 +560,34 @@ async def education_summary(
 
     try:
         summary = await asyncio.to_thread(
-            summarize_educational_content,
-            source_text,
+            summarize_newspaper_content,
+            articles,
             style=payload.summary_style,
-            response_language=normalized_language,
-            visual_notes=visual_notes,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    source_language = (
-        payload.source_language
-        or document.detected_language
-        or document.source_language
-        or ""
-    ).lower().replace("_", "-").split("-", 1)[0]
+    explicit_source = (payload.source_language or "").lower().replace("_", "-").split("-", 1)[0]
+    stored_source = (document.source_language or "").lower().replace("_", "-").split("-", 1)[0]
+    if explicit_source not in {"", "auto", "unknown"}:
+        source_language = explicit_source
+    elif stored_source not in {"", "auto", "unknown"} and getattr(document, "language_confidence", None) is None:
+        # Only trust a stored source language without a confidence score when it
+        # was explicitly selected by the reader; auto-detected language is rerun
+        # on editorial text so multilingual ads cannot dominate the decision.
+        source_language = stored_source
+    else:
+        language_result = await asyncio.to_thread(detect_document_language, source_text)
+        source_language = str(language_result.get("language") or "").lower()
     if source_language in {"", "auto", "unknown"}:
         raise HTTPException(
             422,
-            "The source language is ambiguous. Choose the document language before generating its summary.",
+            "The article language is ambiguous. Choose the newspaper source language before generating its summary.",
         )
     if source_language not in LOCAL_TRANSLATION_LANGUAGES:
         raise HTTPException(
             422,
-            "This source language is not supported by the configured offline translation model.",
+            "This article language is not supported by the configured offline translation model.",
         )
     translated_summary = summary
     translation_applied = False
@@ -610,7 +636,7 @@ async def education_summary(
     conceptual_sources: list[dict] = []
     conceptual_claims_verified = False
     conceptual_review_warning = None
-    if concept_evidence:
+    if False and concept_evidence:
         concept_parts = []
         for item in concept_evidence:
             page = f" [Page {item['page_number']}]" if item["page_number"] else ""
@@ -709,14 +735,25 @@ async def education_summary(
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
+        "newspaper_classification": newspaper.get("counts", {}),
+        "ocr_verification": document_structure.get("ocr_verification", {}),
+        "newspaper_warning": newspaper_warning,
+        "newspaper_content": {
+            "news_blocks": news_blocks[:80],
+            "articles": newspaper.get("articles", [])[:40],
+            "advertisements": newspaper.get("advertisements", [])[:30],
+            "classifieds": newspaper.get("classifieds", [])[:30],
+            "advertisement_candidates": newspaper.get("advertisement_candidates", [])[:30],
+            "review_blocks": newspaper.get("review_blocks", [])[:40],
+            "counts": newspaper.get("counts", {}),
+        },
         "response_language": normalized_language,
         "requested_response_language": normalized_language,
         "translation_applied": translation_applied,
         "translation_warning": translation_warning,
         "translation_provider": "IndicTrans2 (local)" if translation_applied else None,
         "summary_mode": (
-            "offline_source_grounded_notes_plus_local_conceptual_explanation"
-            if conceptual_explanation else "offline_source_grounded_notes"
+            "offline_source_grounded_newspaper_digest"
         ),
         "document_id": str(document.id),
         "document_name": document.original_filename,
@@ -975,19 +1012,19 @@ async def learning_chat(
 ):
     document_ids = payload.document_ids or ([payload.document_id] if payload.document_id else [])
     if not document_ids:
-        message = "Choose at least one learning document to ask about."
+        message = "Choose at least one newspaper to ask about."
         raise HTTPException(422, message)
     if len(set(document_ids)) != len(document_ids):
-        raise HTTPException(422, "Choose each learning document only once.")
+        raise HTTPException(422, "Choose each newspaper only once.")
     if payload.document_id and payload.document_ids and payload.document_id not in payload.document_ids:
-        raise HTTPException(422, "The primary learning document must also appear in document_ids.")
+        raise HTTPException(422, "The primary newspaper must also appear in document_ids.")
 
     page_ranges: dict[str, tuple[int, int]] = {}
     selected_id_strings = {str(document_id) for document_id in document_ids}
     for page_range in payload.page_ranges:
         document_key = str(page_range.document_id)
         if document_key not in selected_id_strings:
-            raise HTTPException(422, "Page ranges can only be set for selected learning documents.")
+            raise HTTPException(422, "Page ranges can only be set for selected newspapers.")
         if document_key in page_ranges:
             raise HTTPException(422, "Choose one page range per learning document.")
         if page_range.last_page < page_range.first_page:
@@ -1010,14 +1047,14 @@ async def learning_chat(
             )
         )).all()
     if len(documents) != len(document_ids):
-        raise HTTPException(404, "That learning document was not found in your account.")
+        raise HTTPException(404, "That newspaper was not found in your account.")
     documents_by_id = {str(document.id): document for document in documents}
     ordered_documents = [documents_by_id[str(document_id)] for document_id in document_ids]
     if any(
         document.status.value != "completed" or not (document.ocr_text or "").strip()
         for document in ordered_documents
     ):
-        message = "Wait for document processing to finish before asking questions."
+        message = "Wait for newspaper extraction to finish before asking questions."
         raise HTTPException(409, message)
     for document in ordered_documents:
         document_key = str(document.id)
@@ -1046,16 +1083,49 @@ async def learning_chat(
             422,
             "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
+    newspaper_text_by_document: dict[str, str] = {}
+    for document in ordered_documents:
+        try:
+            structure = json.loads(document.ocr_structured or "{}")
+        except (TypeError, json.JSONDecodeError):
+            structure = {}
+        newspaper = structure.get("newspaper", {}) if isinstance(structure, dict) else {}
+        if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v2":
+            raise HTTPException(
+                409,
+                f"{document.original_filename} needs reprocessing before newspaper Q&A can exclude advertisements safely.",
+            )
+        articles = newspaper.get("articles", [])
+        articles = [item for item in articles if isinstance(item, dict) and str(item.get("text") or "").strip()] if isinstance(articles, list) else []
+        editorial_text = "\n\n".join(
+            f"--- Page {item.get('page', 1)} ---\n{item.get('text', '')}"
+            for item in articles
+        ).strip()
+        if not editorial_text:
+            raise HTTPException(
+                422,
+                f"No article text could be separated confidently from {document.original_filename}. Check the source pages before asking questions.",
+            )
+        newspaper_text_by_document[str(document.id)] = editorial_text
+
     prior_user_context = [
         turn.content for turn in payload.history[-6:] if turn.role == "user"
     ]
     retrieval_queries = [*prior_user_context, payload.question]
     # Add one translated query for each distinct source language represented in
     # the selected learning documents. These remain retrieval hints, not answer evidence.
-    document_languages = {
-        (document.source_language or "en").lower().split("-", 1)[0]
-        for document in ordered_documents
-    }
+    document_languages = set()
+    for document in ordered_documents:
+        stored_language = (document.source_language or "").lower().split("-", 1)[0]
+        if stored_language not in {"", "auto", "unknown"} and getattr(document, "language_confidence", None) is None:
+            document_languages.add(stored_language)
+        else:
+            detected = await asyncio.to_thread(
+                detect_document_language,
+                newspaper_text_by_document[str(document.id)],
+            )
+            if detected.get("language"):
+                document_languages.add(str(detected["language"]).lower())
     if question_language in LOCAL_TRANSLATION_LANGUAGES:
         for document_language in document_languages:
             if (
@@ -1076,38 +1146,17 @@ async def learning_chat(
                 # Keep the original query; translation is a supplementary recall aid.
                 pass
     retrieval_query = " ".join(retrieval_queries).strip()
-    visual_evidence_by_document: dict[str, dict[int, str]] = {}
     evidence_documents: list[EvidenceDocument] = []
-    visual_cache_changed = False
     for document in ordered_documents:
-        original_ocr_structured = getattr(document, "ocr_structured", None)
-        try:
-            observations = await get_document_visual_observations(document)
-            visual_evidence_by_document[str(document.id)] = visual_observations_to_evidence(
-                [item for item in observations if item.get("status") == "model_interpretation_unverified"]
-            )
-        except Exception:
-            # Keep text Q&A available when optional visual providers are unavailable.
-            visual_evidence_by_document[str(document.id)] = {}
-        if getattr(document, "ocr_structured", None) != original_ocr_structured:
-            visual_cache_changed = True
-        page_visual_text = visual_evidence_by_document[str(document.id)]
-        combined_text = document.ocr_text or ""
-        if page_visual_text:
-            combined_text += "\n\n" + "\n\n".join(
-                f"--- Page {page} ---\n{text}"
-                for page, text in sorted(page_visual_text.items())
-            )
+        # Search only classified editorial text. Advertisements, classifieds,
+        # captions and ambiguous blocks are never passed to the news assistant.
         evidence_documents.append(
             EvidenceDocument(
                 document_id=str(document.id),
                 document_name=document.original_filename,
-                text=combined_text,
+                text=newspaper_text_by_document[str(document.id)],
             )
         )
-    # Commit only if this request actually populated or refreshed a visual cache.
-    if visual_cache_changed:
-        await db.commit()
     evidence = await asyncio.to_thread(
         retrieve_evidence_across_documents,
         evidence_documents,
@@ -1128,7 +1177,7 @@ async def learning_chat(
         return LearningChatResponse(
             answer=_learning_abstention(response_language),
             sources=[],
-            model="BharatVoice local retrieval",
+            model="BharatVoice newspaper retrieval",
             grounded=True,
             claims_verified=False,
             response_language=response_language,
@@ -1136,12 +1185,12 @@ async def learning_chat(
 
     evidence_parts: list[str] = []
     for item in evidence:
-        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "learning material").strip()[:255]
+        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "newspaper").strip()[:255]
         page_label = f" [Page {item.page_number}]" if item.page_number else ""
         evidence_kind = (
             "Unverified visual model interpretation — check the original page"
             if "[VISUAL MODEL INTERPRETATION" in item.text
-            else "Learning material"
+            else "Newspaper article"
         )
         evidence_parts.append(
             f"[S{item.reference_id}] [{evidence_kind}: {document_label}]{page_label}\n{item.text}"
@@ -1175,7 +1224,7 @@ async def learning_chat(
         logger.warning("local_learning_model_unavailable", error_type=type(exc).__name__)
         raise HTTPException(
             503,
-            "The free local learning model is not provisioned on this worker. "
+            "The free local newspaper assistant model is not provisioned on this worker. "
             "Add a quantized GGUF model to private B2 storage and configure the local model settings.",
         ) from exc
 
@@ -1186,7 +1235,7 @@ async def learning_chat(
         return LearningChatResponse(
             answer=message,
             sources=[],
-            model="BharatVoice local GGUF + evidence review",
+            model="BharatVoice newspaper assistant + evidence review",
             grounded=True,
             claims_verified=False,
             response_language=response_language,
@@ -1239,7 +1288,7 @@ async def learning_chat(
     return LearningChatResponse(
         answer=verified_answer,
         sources=response_sources,
-        model="Local GGUF learning model + second-pass evidence review",
+        model="Local GGUF newspaper assistant + second-pass evidence review",
         grounded=True,
         claims_verified=all_claims_supported,
         response_language=response_language,
