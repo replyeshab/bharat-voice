@@ -147,11 +147,13 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
             )
             encoded = tokenizer(
                 prepared,
-                truncation=True,
+                truncation=False,
                 padding="longest",
-                max_length=512,
                 return_tensors="pt",
             )
+            input_ids = encoded.get("input_ids")
+            if input_ids is None or int(input_ids.shape[-1]) > 512:
+                raise ValueError("A translation segment exceeds the model context window; split it into shorter sentences.")
             with torch.inference_mode():
                 generated = model.generate(
                     **encoded,
