@@ -1,12 +1,14 @@
 # BharatVoice
 
-**A multilingual study workspace for notes, documents and video lessons.**
+**A multilingual newspaper reader that turns PDF uploads into clear, accessible news.**
 
-BharatVoice helps students turn class notes, scanned pages and PDFs into material they can understand and revise in their preferred language. The product is centered on one learning workflow: upload a source, review what was extracted, generate structured study notes, ask questions grounded in the material, and translate content without losing the original context.
+BharatVoice is being refocused around a simple reader journey: upload a newspaper PDF, extract its stories, generate a clean source-grounded summary, translate the content into Indian languages, listen to it, and ask questions with references to the original pages. The primary experience is newspaper summarisation; translation, voice accessibility and the chatbot support that experience.
 
-The BharatVoice Live Chrome extension adds an experimental, segment-based translated voice-over for YouTube lectures and other supported video tabs. It captures tab audio while a video plays and plays translated speech through the browser speakers; no video upload is required. Uploaded-video dubbing is also available as a separate asynchronous workflow. See the [Chrome extension guide](extension/chrome/README.md) for installation and use.
+The existing OCR, document storage, language registry, Indic translation, speech recognition, text-to-speech and document-grounded Q&A services are being reused rather than replaced. The current restoration branch updates the product experience and wires read-aloud and microphone controls into the existing speech APIs. Newspaper-specific article segmentation, advertisement classification/separation and a dedicated editorial summarisation pipeline remain follow-up implementation work; they should not be considered shipped until their extraction and quality checks are in place.
 
-## Student workflows
+The previous live-video translation and uploaded-video dubbing capabilities remain in the codebase but are no longer part of the primary newspaper-reader journey. See the [Chrome extension guide](extension/chrome/README.md) for the separate experimental video workflow.
+
+## Current document and accessibility capabilities
 
 | Workflow | Current status | What it does |
 |---|---|---|
