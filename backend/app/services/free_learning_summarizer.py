@@ -218,3 +218,66 @@ def generate_concept_map(
     """No generated concept graph in offline mode; avoid inventing relationships."""
     del summary, client, allow_page_refs
     return None
+
+
+def summarize_newspaper_content(
+    articles: list[dict[str, Any]],
+    *,
+    style: str = "quick",
+) -> str:
+    """Build an extractive newspaper digest from classified article candidates.
+
+    Every bullet is a verbatim source span with its page number. Advertisement
+    blocks are never accepted by this function; callers must pass classified
+    editorial article candidates only.
+    """
+    if style not in {"quick", "detailed"}:
+        raise ValueError("Choose quick or detailed newspaper digest mode.")
+    valid = [
+        item for item in articles
+        if isinstance(item, dict) and str(item.get("text") or "").strip()
+    ]
+    if not valid:
+        raise ValueError("No classified newspaper articles are available to summarize.")
+
+    lines = ["# Newspaper digest", ""]
+    if style == "quick":
+        lines.extend(["## Main headlines and essential facts", ""])
+        per_article = 2
+    else:
+        lines.extend(["## Story-by-story digest", ""])
+        per_article = 5
+
+    source_spans: list[str] = []
+    for index, article in enumerate(valid, start=1):
+        page = article.get("page")
+        try:
+            page_number = int(page) if page is not None else None
+        except (TypeError, ValueError):
+            page_number = None
+        raw = str(article.get("text") or "").strip()
+        headline = str(article.get("headline") or "").strip()
+        if headline:
+            lines.append(f"### {headline} [Page {page_number}]" if page_number else f"### {headline}")
+        else:
+            lines.append(f"### Story {index} · Page {page_number}" if page_number else f"### Story {index}")
+        body_lines = [line.strip() for line in raw.splitlines() if line.strip()]
+        if headline and body_lines and _normalise(body_lines[0]) == _normalise(headline):
+            body_lines = body_lines[1:]
+        candidates = _ranked_verbatim_items(body_lines or [raw], per_article)
+        if not candidates and raw:
+            candidates = [raw]
+        for candidate in candidates:
+            source_spans.append(candidate)
+            lines.append(f"- {_cite(candidate, page_number)}")
+        lines.append("")
+
+    lines.extend([
+        "> This digest uses classified news-text candidates only. Advertisements and classifieds are kept separate. OCR and article boundaries can still be imperfect; verify names, dates, figures and quotations against the cited newspaper page.",
+        "",
+    ])
+    result = "\n".join(lines).strip()
+    for excerpt in source_spans:
+        if not verify_source_excerpt("\n".join(str(item.get("text") or "") for item in valid), excerpt):
+            raise RuntimeError("Newspaper summary grounding invariant failed; unsupported text was rejected.")
+    return result
