@@ -18,14 +18,17 @@ The product is focused on **news reading and accessibility**. It is not an ed-te
 
 ## Implementation status
 
-The current restoration branch updates the product positioning and newspaper-reader interface, reuses the existing OCR/document pipeline, and wires read-aloud and microphone question capture into the existing speech endpoints.
+The newspaper pipeline now adds a conservative layout-block classifier, page-level article candidates, separate advertisement/classified inventories, and an explicit review queue for ambiguous blocks. The newspaper digest is extractive and page-cited; newspaper Q&A and translation operate on classified editorial article text rather than the full OCR transcript. The original OCR transcript is preserved unchanged.
 
-The following are **not yet complete** and must not be represented as shipped:
-- Dedicated newspaper article segmentation and editorial summarisation.
-- Reliable advertisement/classified detection and separate indexing.
-- End-to-end multilingual quality evaluation and language-specific voice testing.
+**Accuracy status:** this is a first deterministic candidate-classification layer, not a validated production ad detector. It can still miss image-only ads, unusual advertorials and complex multi-column layouts. Do not treat confidence scores as calibrated probabilities. Review uncertain blocks and verify important claims against the original page.
 
-The existing extractive summary and document-Q&A services are being reused as an interim foundation. They still need newspaper-specific logic and evaluation before the product can claim editorial-quality news understanding. Existing video/lesson functionality is outside the newspaper product and is not part of its user-facing workflow.
+Still required before claiming production-grade newspaper understanding:
+- Build a human-labelled newspaper evaluation corpus across scripts, publishers, scan qualities and page layouts; report article/ad precision, recall and boundary accuracy.
+- Improve multi-column article reconstruction and image-only advertisement detection without silently assigning ambiguous regions.
+- Evaluate Indic translation quality by language pair, especially names, dates, amounts, quotations and regional phrasing. Translation now rejects truncated batches and numeric-fact loss, but semantic correctness still needs human review.
+- Test language-specific speech quality and end-to-end performance on the deployed worker.
+
+Existing video/lesson functionality is outside the newspaper product and is not part of its user-facing workflow.
 
 ## Architecture
 
