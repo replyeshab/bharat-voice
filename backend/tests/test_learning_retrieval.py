@@ -9,6 +9,16 @@ from fastapi import HTTPException
 from app.api import ai
 from app.api.ai import LearningChatRequest
 from app.models.entities import ProcessingStatus
+from app.services.learning_retrieval import (
+    EvidenceDocument,
+    chunk_document_text,
+    document_page_count,
+    retrieve_evidence,
+    retrieve_evidence_across_documents,
+    select_page_range,
+    _tokens,
+)
+
 def _classified_newspaper_structure(ocr_text: str) -> str:
     markers = list(re.finditer(r"(?m)^--- Page (\d+) ---\s*$", ocr_text or ""))
     articles = []
@@ -28,16 +38,6 @@ def _classified_newspaper_structure(ocr_text: str) -> str:
         }
     })
 
-
-from app.services.learning_retrieval import (
-    EvidenceDocument,
-    chunk_document_text,
-    document_page_count,
-    retrieve_evidence,
-    retrieve_evidence_across_documents,
-    select_page_range,
-    _tokens,
-)
 
 
 def test_document_chunking_retains_pdf_page_numbers_and_paragraphs():
