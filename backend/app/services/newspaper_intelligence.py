@@ -67,7 +67,9 @@ def classify_newspaper_block(block: dict[str, Any]) -> dict[str, Any]:
     short_block = len(words) <= 42
     commercial_signal = (
         promo_hits >= 1 and (contact_hits >= 1 or money_hits >= 1 or len(words) <= 24)
-    ) or (contact_hits >= 2 and (money_hits >= 1 or promo_hits >= 1))
+    ) or (
+        contact_hits >= 1 and short_block and (money_hits >= 1 or promo_hits >= 1 or len(words) <= 18)
+    )
     if commercial_signal and short_block:
         score = 0.84 if promo_hits and (contact_hits or money_hits) else 0.76
         return {
