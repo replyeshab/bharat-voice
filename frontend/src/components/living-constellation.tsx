@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- Three.js is loaded as a browser global to keep the CPU-friendly bundle lean. */
+
 import { useEffect, useRef } from "react";
 
 type ThreeApi = any;
