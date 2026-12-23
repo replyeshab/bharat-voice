@@ -5,8 +5,8 @@ import { motion, useReducedMotion, useScroll, useSpring } from "framer-motion";
 import { useState } from "react";
 import {
   ArrowDown, ArrowRight, AudioLines, BookOpenText, Check, ChevronDown,
-  FileScan, Globe2, Languages, Mail, Menu, Mic2, ShieldCheck, Sparkles,
-  Volume2, X, ScanText, MessageCircle, Newspaper, Quote,
+  FileScan, Globe2, Languages, Mail, Menu, ShieldCheck, Sparkles,
+  Volume2, X, ScanText, Newspaper, Quote,
 } from "lucide-react";
 import { LanguageSplash } from "@/components/language-splash";
 
