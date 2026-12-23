@@ -274,9 +274,9 @@ const suggestedQuestions = [
 ];
 
 const followUps = [
-  "Explain that more simply.",
-  "Give me a worked example.",
-  "Break the explanation down step by step.",
+  "Explain this news story in simpler language.",
+  "What background context helps explain this story?",
+  "What are the key events and their implications?",
 ];
 
 function renderInlineMarkdown(value: string, keyPrefix: string): ReactNode[] {
@@ -597,7 +597,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
         return stillAvailable.length ? stillAvailable : ready[0] ? [ready[0].id] : [];
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not load your learning library.");
+      setError(caught instanceof Error ? caught.message : "Could not load your newspaper library.");
     } finally {
       setLoading(false);
     }
@@ -776,7 +776,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       return;
     }
     if (checked && !selectedIds.includes(id) && selectedIds.length >= 5) {
-      setError("Choose up to five learning documents in one Q&A session.");
+      setError("Choose up to five newspapers in one conversation.");
       return;
     }
     setError("");
@@ -812,7 +812,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       });
       setSummary(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not generate the study summary.");
+      setError(caught instanceof Error ? caught.message : "Could not generate the newspaper summary.");
     } finally {
       setSummaryBusy(null);
     }
@@ -973,7 +973,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   async function translateSelectedDocument() {
     const documentId = selectedIds[0];
     if (!documentId) {
-      setError("Select one completed learning document before translating.");
+      setError("Select one processed newspaper before translating.");
       return;
     }
     setTranslationBusy(true);
@@ -1032,9 +1032,9 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       if (caught instanceof ApiError && caught.status === 409) {
         setError("Wait for document processing to finish before asking questions.");
       } else if (caught instanceof ApiError && caught.status === 503) {
-        setError("The learning assistant needs the language-model provider to be configured on the backend.");
+        setError("The newspaper assistant needs its language-model service configured on the backend.");
       } else {
-        setError(caught instanceof Error ? caught.message : "The learning assistant could not answer.");
+        setError(caught instanceof Error ? caught.message : "BharatVoice could not answer from the selected newspaper.");
       }
     } finally {
       setChatBusy(false);
@@ -1088,7 +1088,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">SOURCE MATERIAL</p>
-              <h2 className="mt-1 text-lg font-semibold text-slate-900">Choose what you want to study</h2>
+              <h2 className="mt-1 text-lg font-semibold text-slate-900">Choose a newspaper to explore</h2>
               <p className="mt-1 text-sm text-slate-600">
                 {initialSection === "ask" ? "Select up to five processed documents for one conversation." : "Select one processed document for this feature."}
               </p>
@@ -1096,12 +1096,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             <Link href="/history" className="text-sm font-semibold text-rose-700 hover:text-rose-800">View all materials <ArrowRight className="ml-1 inline" size={13} /></Link>
           </div>
           {loading ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Loading your study library…</p>
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Loading your newspaper library…</p>
           ) : readyDocuments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-7 text-center">
               <FileText className="mx-auto text-slate-400" size={25} />
-              <p className="mt-3 text-sm font-semibold text-slate-800">{pendingDocuments.length ? "Your notes are being prepared" : "No processed notes yet"}</p>
-              <p className="mt-1 text-sm text-slate-500">{pendingDocuments.length ? "Your uploaded files are saved. OCR will appear in this workspace as soon as the background worker finishes." : "Upload a PDF or scanned page. It will appear here once text extraction is complete."}</p>
+              <p className="mt-3 text-sm font-semibold text-slate-800">{pendingDocuments.length ? "Your newspaper is being processed" : "No processed newspapers yet"}</p>
+              <p className="mt-1 text-sm text-slate-500">{pendingDocuments.length ? "Your uploaded files are saved. OCR will appear in this workspace as soon as the background worker finishes." : "Upload a newspaper PDF or scanned newspaper page. It will appear here once text extraction is complete."}</p>
               <Link href="/scan" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Upload another file <ArrowRight size={14} /></Link>
             </div>
           ) : (
@@ -1112,7 +1112,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <label key={document.id} className={"flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition " + (selected ? "border-rose-300 bg-rose-50/70" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50")}>
                     <input
                       type={initialSection === "ask" ? "checkbox" : "radio"}
-                      name="learning-source"
+                      name="newspaper-source"
                       checked={selected}
                       onChange={(event) => toggleDocument(document.id, event.target.checked)}
                       disabled={initialSection === "ask" && !selected && selectedIds.length >= 5}
@@ -1180,7 +1180,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             <div className="mt-4 space-y-2">
               {(["quick", "detailed"] as const).map((style) => (
                 <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null || (sourceLanguageNeedsConfirmation && !sourceLanguageOverride)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
-                  <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Key ideas for a fast review" : style === "detailed" ? "Concepts explained in more depth" : "Prioritize exam-ready concepts and revision"}</span></span>
+                  <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Main headlines and essential facts" : style === "detailed" ? "Article-by-article context and details" : ""}</span></span>
                   <span className="ml-3 shrink-0 text-xs font-semibold text-rose-700">{summaryBusy === style ? "Generating…" : "Generate →"}</span>
                 </button>
               ))}
@@ -1218,7 +1218,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
-                {summary.concept_map && <ConceptMapView map={summary.concept_map} />}
+                {false && summary.concept_map && <ConceptMapView map={summary.concept_map} />}
                 {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">Automatic concept maps are disabled in free offline mode to avoid inventing unsupported relationships.</p>}
                 {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">OCR regions needing review</h3><span className="text-xs text-slate-500">Original OCR preserved · local candidates unverified</span></div>
@@ -1235,7 +1235,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     </div>)}
                   </div>
                 </section>}
-                {summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
+                {false && summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Concepts &amp; step-by-step derivations</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
                   <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.conceptual_explanation}</div>
                   {summary.conceptual_sources?.length ? <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Supporting pages</p><div className="mt-2 flex flex-wrap gap-2">{summary.conceptual_sources.map((source) => <span key={source.reference_id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">[S{source.reference_id}] Page {source.page_number ?? "—"}</span>)}</div></div> : null}
@@ -1243,13 +1243,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 </section>}
                 {summary.conceptual_review_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.conceptual_review_warning}</p>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
-                <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated study aid; verify equations and important facts against the original material.</p>
+                <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated news digest; verify important facts against the original newspaper pages.</p>
               </article>
             ) : summaryBusy ? (
               <div className="grid min-h-[360px] place-content-center text-center">
                 <Sparkles className="mx-auto animate-pulse text-rose-500" size={28} />
                 <h3 className="mt-3 text-base font-semibold text-slate-900">Generating {styleLabel(summaryBusy)}…</h3>
-                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Your extracted document text is ready. BharatVoice is building study notes from it now. Keep this page open until the summary appears.</p>
+                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Your extracted document text is ready. BharatVoice is preparing your newspaper digest now. Keep this page open until the summary appears.</p>
               </div>
             ) : (
               <div className="grid min-h-[360px] place-content-center text-center">
@@ -1280,7 +1280,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>{message.role === "assistant" && <div className="mt-3"><ReadAloudButton text={message.content} language={responseLanguage} /></div>}
-                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">{source.evidence_type === "web" ? "[W" + (source.reference_id - 1000) + "] Web source" : "[S" + source.reference_id + "] " + (source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material")}{source.page_number ? " · Page " + source.page_number : ""}</strong>{source.evidence_type === "web" && source.url ? <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-rose-700 underline underline-offset-2">{source.title || source.document_name || source.url}</a> : null}<p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">{source.evidence_type === "web" ? "[W" + (source.reference_id - 1000) + "] Web source" : "[S" + source.reference_id + "] " + (source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Newspaper")}{source.page_number ? " · Page " + source.page_number : ""}</strong>{source.evidence_type === "web" && source.url ? <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-rose-700 underline underline-offset-2">{source.title || source.document_name || source.url}</a> : null}<p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
             {chatBusy && <p className="text-sm text-slate-500">Finding relevant passages and preparing an answer…</p>}
