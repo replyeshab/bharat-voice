@@ -33,7 +33,7 @@ def _classified_newspaper_structure(ocr_text: str) -> str:
         articles.append({"page": 1, "headline": None, "text": ocr_text.strip()})
     return json.dumps({
         "newspaper": {
-            "version": "newspaper-classifier-v1",
+            "version": "newspaper-classifier-v2",
             "articles": articles,
         }
     })
@@ -151,7 +151,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     document.ocr_text += "\nBUY NOW: call 9876543210 for a special offer."
     document.ocr_structured = json.dumps({
         "newspaper": {
-            "version": "newspaper-classifier-v1",
+            "version": "newspaper-classifier-v2",
             "articles": [{"page": 1, "headline": None, "text": article_text}],
             "advertisements": [{"page": 1, "text": "BUY NOW: call 9876543210 for a special offer."}],
         }
