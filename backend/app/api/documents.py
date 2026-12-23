@@ -82,7 +82,7 @@ async def newspaper_content(
     articles = newspaper.get("articles", [])
     articles = articles if isinstance(articles, list) else []
     editorial_text = "\n\n".join(
-        str(item.get("text") or "").strip()
+        f"--- Page {item.get('page', 1)} ---\n{str(item.get('text') or '').strip()}"
         for item in articles
         if isinstance(item, dict) and str(item.get("text") or "").strip()
     ).strip()
