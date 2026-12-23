@@ -38,6 +38,15 @@ def classify_newspaper_block(block: dict[str, Any]) -> dict[str, Any]:
     """Return a conservative class, confidence, rationale and inclusion policy."""
     label = _tag(block)
     text = _text(block)
+    ocr_check = block.get("ocr_verification")
+    if isinstance(ocr_check, dict) and ocr_check.get("status") != "corroborated":
+        return {
+            "kind": "ambiguous",
+            "confidence": 0.0,
+            "reasons": ["independent_ocr_verification_failed_or_unavailable"],
+            "include_in_news": False,
+            "needs_review": True,
+        }
     words = _WORD.findall(text)
     explicit_ad = bool(_AD_LABEL.search(label))
     explicit_classified = bool(_CLASSIFIED_LABEL.search(label))
