@@ -65,7 +65,36 @@ type VisualObservation = {
   review_status: "unverified" | string;
 };
 
+type NewspaperBlock = {
+  page: number;
+  block_id?: string | null;
+  text: string;
+  layout_tag?: string | null;
+  classification?: {
+    kind: string;
+    confidence: number;
+    reasons: string[];
+    include_in_news: boolean;
+    needs_review: boolean;
+  };
+};
+
 type SummaryResult = {
+  newspaper_warning?: string | null;
+  newspaper_classification?: {
+    news_candidates?: number;
+    advertisements?: number;
+    classifieds?: number;
+    advertisement_candidates?: number;
+    needs_review?: number;
+  };
+  newspaper_content?: {
+    news_blocks?: NewspaperBlock[];
+    advertisements?: NewspaperBlock[];
+    classifieds?: NewspaperBlock[];
+    advertisement_candidates?: NewspaperBlock[];
+    review_blocks?: NewspaperBlock[];
+  };
   summary: string;
   concept_map?: ConceptMapData | null;
   concept_map_warning?: string | null;
@@ -1195,6 +1224,24 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                   <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span><ReadAloudButton text={summary.summary} language={summary.response_language} /></div>
                 </div>
                 {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
+                {summary.newspaper_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.newspaper_warning}</p>}
+                {summary.newspaper_classification && <section className="mt-4 rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Newspaper content separation</h3><span className="text-[10px] font-medium uppercase tracking-wide text-amber-700">Automatic candidates · verify</span></div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.news_candidates ?? 0}</strong><span className="text-[11px] text-slate-600">News blocks</span></div>
+                    <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.advertisements ?? 0}</strong><span className="text-[11px] text-slate-600">Ads</span></div>
+                    <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.classifieds ?? 0}</strong><span className="text-[11px] text-slate-600">Classifieds</span></div>
+                    <div className="rounded-lg bg-amber-50 p-3"><strong className="block text-lg text-amber-900">{summary.newspaper_classification.needs_review ?? 0}</strong><span className="text-[11px] text-amber-800">Needs review</span></div>
+                  </div>
+                  {Boolean(summary.newspaper_content?.advertisements?.length || summary.newspaper_content?.classifieds?.length) && <details className="mt-3 rounded-lg border border-slate-200 p-3">
+                    <summary className="cursor-pointer text-xs font-semibold text-slate-800">View separated advertisements and classifieds</summary>
+                    <div className="mt-3 space-y-3">{[...(summary.newspaper_content?.advertisements ?? []), ...(summary.newspaper_content?.classifieds ?? [])].slice(0, 40).map((item, index) => <div key={item.block_id ?? index} className="rounded-lg bg-slate-50 p-3"><div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-rose-700">{item.classification?.kind ?? "advertisement"} · Page {item.page}</span><span className="text-[10px] text-slate-500">{Math.round((item.classification?.confidence ?? 0) * 100)}% confidence</span></div><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.text}</p></div>)}</div>
+                  </details>}
+                  {Boolean(summary.newspaper_content?.advertisement_candidates?.length) && <details className="mt-2 rounded-lg border border-amber-200 p-3">
+                    <summary className="cursor-pointer text-xs font-semibold text-amber-900">Possible advertisements · manual review ({summary.newspaper_content.advertisement_candidates.length})</summary>
+                    <div className="mt-3 space-y-2">{summary.newspaper_content.advertisement_candidates.slice(0, 30).map((item, index) => <div key={item.block_id ?? index} className="rounded-lg bg-amber-50 p-3"><p className="mb-1 text-[10px] font-semibold uppercase text-amber-800">Page {item.page} · not confirmed</p><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.text}</p></div>)}</div>
+                  </details>}
+                </section>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} local model interpretation(s) are unverified. No cloud vision API was called.</div>}
                 {(summary.visual_model_status?.startsWith("unavailable:") || summary.visual_model_status === "not_configured") && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local image understanding model: {summary.visual_model_status}. Image and diagram regions are preserved for manual review; no hosted vision service was used.</p>}
                 {(summary.math_model_status?.startsWith("unavailable:") || summary.math_model_status === "not_configured") && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Local formula recognition model: {summary.math_model_status}. Original formula OCR is preserved for manual verification.</p>}
