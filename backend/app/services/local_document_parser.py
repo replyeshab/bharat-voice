@@ -356,7 +356,11 @@ def _extract_sync(
                 if block is not None
             ]
             blocks.sort(key=lambda item: item["reading_order"])
-            ocr_verification = verify_ocr_blocks(image, blocks, source_language)
+            verification_language = source_language
+            if (verification_language or "").lower() in {"", "auto", "unknown"}:
+                language_probe = " ".join(str(item.get("text") or "") for item in blocks[:40])
+                verification_language = str(detect_document_language(language_probe).get("language") or "")
+            ocr_verification = verify_ocr_blocks(image, blocks, verification_language)
 
             markdown = _as_text(getattr(result, "markdown", None))
             if not markdown:
