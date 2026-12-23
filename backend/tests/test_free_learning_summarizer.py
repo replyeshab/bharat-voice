@@ -112,7 +112,7 @@ def test_newspaper_digest_uses_only_classified_article_spans_and_page_refs():
     assert "Hospitals expand emergency services" in summary
     assert "[Page 2]" in summary
     assert "[Page 4]" in summary
-    assert "advertisements and classifieds are kept separate" in summary.lower()
+    assert "advertisements and classifieds are excluded" in summary.lower()
 
 
 def test_newspaper_digest_rejects_empty_article_inventory():
@@ -120,3 +120,84 @@ def test_newspaper_digest_rejects_empty_article_inventory():
 
     with pytest.raises(ValueError, match="No classified newspaper articles"):
         summarize_newspaper_content([], style="quick")
+
+
+def test_newspaper_digest_splits_multiple_sentences_on_one_ocr_line():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    source = (
+        "City council approved the river bridge project. "
+        "The project will connect three eastern neighbourhoods. "
+        "Construction is expected to begin in March 2027. "
+        "Officials said the budget was approved after public consultation."
+    )
+    result = summarize_newspaper_content(
+        [{"page": 3, "headline": "River bridge project approved", "text": source}],
+        style="detailed",
+    )
+    bullets = [line[2:] for line in result.splitlines() if line.startswith("- ")]
+    assert len(bullets) >= 2
+    assert all(verify_source_excerpt(source, item.rsplit(" [Page ", 1)[0]) for item in bullets)
+    assert len(set(bullets)) == len(bullets)
+
+
+def test_newspaper_digest_excludes_unverified_or_review_required_layout_blocks():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    article = {
+        "page": 1,
+        "headline": "Council approves the new transport plan",
+        "text": "Council approves the new transport plan. Officials confirmed the route.",
+        "blocks": [
+            {
+                "text": "Council approves the new transport plan.",
+                "classification": {"include_in_news": True, "needs_review": False, "confidence": 0.9},
+                "ocr_verification": {"status": "corroborated"},
+            },
+            {
+                "text": "Officials confirmed the route.",
+                "classification": {"include_in_news": True, "needs_review": False, "confidence": 0.9},
+                "ocr_verification": {"status": "disagreement"},
+            },
+            {
+                "text": "Call now for a special offer.",
+                "classification": {"include_in_news": False, "needs_review": True, "confidence": 0.0},
+                "ocr_verification": {"status": "corroborated"},
+            },
+        ],
+    }
+    result = summarize_newspaper_content([article], style="quick")
+    assert "Council approves the new transport plan" in result
+    assert "Officials confirmed the route" not in result
+    assert "special offer" not in result
+
+
+def test_newspaper_digest_refuses_articles_with_no_verified_blocks():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    article = {
+        "page": 1,
+        "headline": "Unverified headline",
+        "text": "An unverified paragraph that must not enter the digest.",
+        "blocks": [
+            {
+                "text": "An unverified paragraph that must not enter the digest.",
+                "classification": {"include_in_news": True, "needs_review": False, "confidence": 0.9},
+                "ocr_verification": {"status": "missing"},
+            }
+        ],
+    }
+    with pytest.raises(ValueError, match="independently verified editorial"):
+        summarize_newspaper_content([article], style="quick")
+
+
+def test_newspaper_digest_rejects_explicit_advertisement_items():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    ad = {
+        "page": 1,
+        "text": "Special offer. Call 9876543210 today.",
+        "classification": {"include_in_news": False, "needs_review": True},
+    }
+    with pytest.raises(ValueError, match="No independently verified editorial"):
+        summarize_newspaper_content([ad], style="quick")
