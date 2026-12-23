@@ -67,7 +67,7 @@ def compare_ocr_text(primary: str, independent: str) -> dict[str, Any]:
     numbers_match = _number_fingerprint(primary) == _number_fingerprint(independent)
     if numbers_match and similarity >= 0.82:
         status = "corroborated"
-    elif not numbers_match or similarity < 0.60:
+    elif not numbers_match or similarity < 0.75:
         status = "disagreement"
     else:
         status = "partial_agreement"
