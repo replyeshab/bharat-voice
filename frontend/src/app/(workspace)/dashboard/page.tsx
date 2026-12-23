@@ -88,8 +88,8 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Study workspace overview">
-        <div className="card metric-card"><div className="metric-icon"><FileText size={18} /></div><div><div className="metric-value">{documents.length}</div><div className="metric-label">Recent materials</div></div></div>
+      <section className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Newspaper reading overview">
+        <div className="card metric-card"><div className="metric-icon"><FileText size={18} /></div><div><div className="metric-value">{documents.length}</div><div className="metric-label">Newspapers in library</div></div></div>
         <div className="card metric-card"><div className="metric-icon"><CheckCircle2 size={18} /></div><div><div className="metric-value">{completed}</div><div className="metric-label">Summaries ready</div></div></div>
         <div className="card metric-card"><div className="metric-icon"><Languages size={18} /></div><div><div className="metric-value">{languageCount ?? "—"}</div><div className="metric-label">Languages supported in registry</div></div></div>
       </section>
