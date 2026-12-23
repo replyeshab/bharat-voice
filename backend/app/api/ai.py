@@ -57,6 +57,7 @@ from app.services.free_learning_summarizer import (
     generate_concept_map,
     summarize_educational_content,
     summarize_newspaper_content,
+    extract_verified_newspaper_text,
 )
 from app.services.local_ocr import get_local_visual_observations as get_document_visual_observations
 from app.services.local_language_detection import detect_document_language
@@ -487,10 +488,12 @@ async def education_summary(
             422,
             "No article text could be separated confidently. Check the original newspaper pages or reprocess a clearer PDF; advertisements will not be mixed into a fallback summary.",
         )
-    source_text = "\n\n".join(
-        f"--- Page {item.get('page', 1)} ---\n{item.get('text', '')}"
-        for item in articles
-    ).strip()
+    source_text = extract_verified_newspaper_text(articles)
+    if not source_text:
+        raise HTTPException(
+            422,
+            "No independently OCR-verified editorial text is available. Review the newspaper pages before generating a digest.",
+        )
     if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
         raise HTTPException(
             413,
