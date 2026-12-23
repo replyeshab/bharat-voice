@@ -57,3 +57,33 @@
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
   .workspace-scroll-progress { display:none; }
 }
+
+
+/* Living 3D atmosphere: a slow, luminous editorial constellation. */
+.ed-hero { box-shadow:0 24px 70px rgba(48,37,31,.18),0 0 0 1px rgba(244,194,170,.08),inset 0 1px 0 rgba(255,255,255,.06); }
+.ed-hero:after { content:""; position:absolute; z-index:0; inset:-35%; pointer-events:none; background:conic-gradient(from 40deg at 68% 45%,transparent 0 20%,rgba(219,146,119,.08) 28%,transparent 38% 62%,rgba(144,151,205,.08) 72%,transparent 82%); animation:ed-aurora-turn 34s linear infinite; }
+.living-constellation { position:absolute; z-index:0; top:-6%; right:-2%; width:62%; height:112%; opacity:.96; pointer-events:none; mask-image:radial-gradient(ellipse at 56% 48%,#000 30%,rgba(0,0,0,.85) 54%,transparent 78%); }
+.living-constellation canvas { display:block; width:100%; height:100%; }
+.living-constellation--fallback { background:radial-gradient(circle at 55% 45%,rgba(232,165,139,.17),transparent 58%); }
+.ed-hero-copy,.ed-hero-art,.ed-hero-footer { z-index:2; }
+.ed-hero-orb { z-index:1; }
+.ed-hero-art { filter:drop-shadow(0 18px 34px rgba(0,0,0,.12)); }
+.ed-paper { box-shadow:0 24px 55px rgba(0,0,0,.32),0 0 32px rgba(242,185,157,.12); }
+.ed-floating-note { border-color:rgba(241,197,173,.32); box-shadow:0 0 0 1px rgba(241,197,173,.07),0 0 28px rgba(221,151,124,.16),0 14px 35px rgba(0,0,0,.24); }
+.ed-live-dot { animation:ed-live-pulse 2.1s ease-in-out infinite; }
+.ed-tool-card { position:relative; overflow:hidden; }
+.ed-tool-card:before { content:""; position:absolute; inset:-1px; opacity:0; pointer-events:none; background:radial-gradient(circle at 10% 0%,rgba(220,151,128,.18),transparent 48%); transition:opacity .35s ease; }
+.ed-tool-card:hover:before { opacity:1; }
+.ed-tool-card:hover { box-shadow:0 16px 38px rgba(60,43,34,.11),0 0 0 1px rgba(189,121,106,.08); }
+.ed-stat { transition:transform .28s cubic-bezier(.22,1,.36,1),box-shadow .28s ease,border-color .28s ease; }
+.ed-stat:hover { transform:translateY(-3px); border-color:#d9b6a8; box-shadow:0 12px 28px rgba(60,43,34,.07); }
+@keyframes ed-live-pulse { 0%,100% { box-shadow:0 0 0 4px rgba(230,162,138,.12),0 0 8px rgba(230,162,138,.15); } 50% { box-shadow:0 0 0 8px rgba(230,162,138,.04),0 0 19px rgba(230,162,138,.5); } }
+@keyframes ed-aurora-turn { to { transform:rotate(360deg); } }
+@media(max-width:760px) {
+  .living-constellation { top:12%; right:-27%; width:100%; height:83%; opacity:.48; }
+  .ed-hero:after { opacity:.45; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .ed-live-dot,.ed-hero:after { animation:none!important; }
+  .ed-stat { transition:none!important; }
+}
