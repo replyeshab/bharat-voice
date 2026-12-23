@@ -104,12 +104,17 @@ def classify_newspaper_block(block: dict[str, Any]) -> dict[str, Any]:
     # Layout labels are strong signals for article text; generic "text" alone
     # is not enough to exclude commercial material, so only label editorial as
     # a candidate and retain page evidence for later article segmentation.
-    if _EDITORIAL_LABEL.search(label) or len(words) >= 12:
-        confidence = 0.82 if _EDITORIAL_LABEL.search(label) else 0.66
+    if _EDITORIAL_LABEL.search(label):
         return {
-            "kind": "news_text_candidate", "confidence": confidence,
-            "reasons": ["editorial_layout_label" if _EDITORIAL_LABEL.search(label) else "paragraph_length"],
-            "include_in_news": True, "needs_review": confidence < 0.75,
+            "kind": "news_text_candidate", "confidence": 0.82,
+            "reasons": ["editorial_layout_label"],
+            "include_in_news": True, "needs_review": False,
+        }
+    if len(words) >= 12:
+        return {
+            "kind": "ambiguous", "confidence": 0.66,
+            "reasons": ["paragraph_length_without_editorial_layout_evidence"],
+            "include_in_news": False, "needs_review": True,
         }
     return {
         "kind": "ambiguous", "confidence": 0.45, "reasons": ["insufficient_layout_evidence"],
