@@ -1338,6 +1338,12 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
         <div className="grid gap-5 xl:grid-cols-[0.72fr_1.28fr]">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><Languages size={19} /></span><div><h2 className="text-lg font-semibold text-slate-900">Translation settings</h2><p className="mt-1 text-sm text-slate-600">Choose the language for the translated text.</p></div></div>
+            <label className="mt-5 block text-sm font-medium text-slate-700">Newspaper source language
+              <select value={sourceLanguageOverride || (primarySummaryDocument?.source_language || "auto")} onChange={(event) => { setSourceLanguageOverride(event.target.value); setTranslatedDocument(null); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">
+                <option value="auto">Auto-detect (confirm if ambiguous)</option>
+                {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+              </select>
+            </label>
             <label className="mt-5 block text-sm font-medium text-slate-700">Translate into
               <select value={responseLanguage} onChange={(event) => { setResponseLanguage(event.target.value); setTranslatedDocument(null); }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-sm">
                 {languages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
