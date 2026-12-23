@@ -79,3 +79,42 @@ def test_summary_style_controls_coverage_not_factual_content():
     assert "Detailed source notes" in detailed
     assert "Exam-oriented revision" in exam
     assert all(statement in source for statement in ("first in first out", "last in first out"))
+
+def test_newspaper_digest_uses_only_classified_article_spans_and_page_refs():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    articles = [
+        {
+            "page": 2,
+            "headline": "City approves new public transport plan",
+            "text": (
+                "City approves new public transport plan. "
+                "The council approved the plan after a public consultation. "
+                "Services will begin in the eastern district next month."
+            ),
+        },
+        {
+            "page": 4,
+            "headline": "Hospitals expand emergency services",
+            "text": (
+                "Hospitals expand emergency services. "
+                "The health department confirmed additional emergency beds. "
+                "The programme will cover six district hospitals."
+            ),
+        },
+    ]
+    summary = summarize_newspaper_content(articles, style="quick")
+
+    assert "Newspaper digest" in summary
+    assert "City approves new public transport plan" in summary
+    assert "Hospitals expand emergency services" in summary
+    assert "[Page 2]" in summary
+    assert "[Page 4]" in summary
+    assert "advertisements and classifieds are kept separate" in summary.lower()
+
+
+def test_newspaper_digest_rejects_empty_article_inventory():
+    from app.services.free_learning_summarizer import summarize_newspaper_content
+
+    with pytest.raises(ValueError, match="No classified newspaper articles"):
+        summarize_newspaper_content([], style="quick")
