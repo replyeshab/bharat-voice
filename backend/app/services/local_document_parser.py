@@ -18,6 +18,7 @@ from PIL import Image
 
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+from app.services.newspaper_intelligence import build_newspaper_structure
 from app.services.local_language_detection import detect_document_language
 from app.services.local_visual_understanding import (
     describe_visual_regions_sync,
