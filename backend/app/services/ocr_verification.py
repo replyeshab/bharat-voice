@@ -172,6 +172,5 @@ def verify_ocr_blocks(
         status = verification["status"]
         summary[status] = summary.get(status, 0) + 1
         summary["checked"] += int(status != "not_verified")
-        summary["not_verified"] += int(status == "not_verified")
         summary["needs_review"] += int(bool(verification.get("needs_human_review")))
     return summary
