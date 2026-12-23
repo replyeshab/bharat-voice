@@ -29,3 +29,44 @@ async def test_same_language_translation_returns_original_without_loading_model(
     result = await local_translation.translate_text("বাংলা লেখা", "bn", "bn")
 
     assert result == "বাংলা লেখা"
+
+def test_translation_rejects_incomplete_model_batches(monkeypatch):
+    from contextlib import nullcontext
+
+    class FakeTokenizer:
+        def __call__(self, *args, **kwargs):
+            return {}
+
+        def batch_decode(self, generated, **kwargs):
+            return ["translated"]
+
+    class FakeModel:
+        def generate(self, **kwargs):
+            return object()
+
+    class FakeProcessor:
+        def preprocess_batch(self, texts, **kwargs):
+            return texts
+
+        def postprocess_batch(self, decoded, **kwargs):
+            return []
+
+    class FakeTorch:
+        @staticmethod
+        def inference_mode():
+            return nullcontext()
+
+    monkeypatch.setattr(
+        local_translation,
+        "_load_model",
+        lambda *args, **kwargs: (
+            FakeTokenizer(), FakeModel(), FakeProcessor(), FakeTorch()
+        ),
+    )
+
+    with pytest.raises(local_translation.LocalTranslationError, match="incomplete batch"):
+        local_translation.translate_text_sync(
+            "The city council approved the new transport plan.",
+            "en",
+            "bn",
+        )
