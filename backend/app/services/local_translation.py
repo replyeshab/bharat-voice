@@ -170,9 +170,15 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
             if any(not isinstance(item, str) or not item.strip() for item in translated):
                 raise ValueError("Translation model returned an empty segment.")
         except Exception as exc:
-            raise LocalTranslationError(
+            safe_details = {
+                "Translation model returned an incomplete batch.",
+                "Translation model returned an empty segment.",
+                "A translation segment exceeds the model context window; split it into shorter sentences.",
+            }
+            detail = str(exc) if isinstance(exc, ValueError) and str(exc) in safe_details else (
                 "Offline translation failed for this language pair. The source text was not changed."
-            ) from exc
+            )
+            raise LocalTranslationError(detail) from exc
 
         result_index = 0
         for paragraph_index, chunk in batch:
