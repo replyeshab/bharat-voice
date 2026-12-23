@@ -396,7 +396,7 @@ def summarize_newspaper_content(
     valid = verified_newspaper_articles(articles)
     if not valid:
         raise ValueError(
-            "No independently verified editorial article text is available. "
+            "No classified newspaper articles with independently verified editorial text are available. "
             "Review OCR and article classification before generating a digest."
         )
 
