@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { api, type DocumentRecord } from "@/lib/api";
+import { LivingConstellation } from "@/components/living-constellation";
 
 const tools = [
   { href: "/scan", number: "01", title: "Bring your edition", detail: "Upload a newspaper PDF and turn its pages into searchable, structured content.", action: "Upload a newspaper", icon: FileScan, tone: "coral" },
@@ -50,6 +51,7 @@ export default function DashboardPage() {
 
       <motion.section ref={heroRef} className="ed-hero" initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...motionSafe, delay: 0.08 }}>
         <div className="ed-hero-grain" aria-hidden="true" />
+        <LivingConstellation />
         <motion.div className="ed-hero-orb ed-hero-orb--one" aria-hidden="true" animate={reduceMotion ? undefined : { x: [0, 18, 0], y: [0, -14, 0], scale: [1, 1.06, 1] }} transition={{ duration: 13, repeat: Infinity, ease: "easeInOut" }} />
         <motion.div className="ed-hero-orb ed-hero-orb--two" aria-hidden="true" animate={reduceMotion ? undefined : { x: [0, -14, 0], y: [0, 12, 0] }} transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }} />
         <div className="ed-hero-copy">
