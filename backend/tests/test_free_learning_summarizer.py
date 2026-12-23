@@ -199,5 +199,5 @@ def test_newspaper_digest_rejects_explicit_advertisement_items():
         "text": "Special offer. Call 9876543210 today.",
         "classification": {"include_in_news": False, "needs_review": True},
     }
-    with pytest.raises(ValueError, match="No independently verified editorial"):
+    with pytest.raises(ValueError, match="No classified newspaper articles"):
         summarize_newspaper_content([ad], style="quick")
