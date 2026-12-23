@@ -9,6 +9,7 @@ import "./unified-design-system.css";
 import "./workspace-colors.css";
 import "./dashboard-editorial.css";
 import "./motion-effects.css";
+import "./landing-editorial.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 
