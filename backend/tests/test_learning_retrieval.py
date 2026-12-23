@@ -1,3 +1,5 @@
+import json
+import re
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -7,6 +9,26 @@ from fastapi import HTTPException
 from app.api import ai
 from app.api.ai import LearningChatRequest
 from app.models.entities import ProcessingStatus
+def _classified_newspaper_structure(ocr_text: str) -> str:
+    markers = list(re.finditer(r"(?m)^--- Page (\d+) ---\s*$", ocr_text or ""))
+    articles = []
+    if markers:
+        for index, marker in enumerate(markers):
+            start = marker.end()
+            end = markers[index + 1].start() if index + 1 < len(markers) else len(ocr_text)
+            text = ocr_text[start:end].strip()
+            if text:
+                articles.append({"page": int(marker.group(1)), "headline": None, "text": text})
+    elif (ocr_text or "").strip():
+        articles.append({"page": 1, "headline": None, "text": ocr_text.strip()})
+    return json.dumps({
+        "newspaper": {
+            "version": "newspaper-classifier-v1",
+            "articles": articles,
+        }
+    })
+
+
 from app.services.learning_retrieval import (
     EvidenceDocument,
     chunk_document_text,
@@ -124,6 +146,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
             "The project will serve 42 neighbourhoods and construction will begin in April 2027."
         ),
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -173,6 +196,7 @@ async def test_learning_chat_abstains_when_retrieval_finds_no_matching_evidence(
         source_language="en",
         ocr_text="The district announced a new public hospital in the northern block.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -222,6 +246,7 @@ async def test_learning_chat_translates_question_into_document_language_for_retr
         source_language="bn",
         ocr_text="জলচক্রে সূর্যের তাপে নদী, হ্রদ ও সমুদ্রের জল বাষ্পীভূত হয়। জলীয় বাষ্প উপরে উঠে ঠান্ডা হয়ে ঘনীভূত হয়.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -270,6 +295,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         source_language="en",
         ocr_text="--- Page 1 ---\nKolkata's municipal body approved a new water project for 42 neighbourhoods.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -325,6 +351,7 @@ async def test_voice_chat_falls_back_to_selected_language_when_detected_language
         source_language="en",
         ocr_text="--- Page 1 ---\nThe city council approved a new water project for 42 neighbourhoods.",
     )
+    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -385,6 +412,8 @@ async def test_learning_chat_searches_selected_documents_and_keeps_only_verified
             ocr_text="--- Page 1 ---\nAn unrelated item about a library.\n--- Page 2 ---\nRiver project construction begins in May 2027.",
         ),
     ]
+    for document in documents:
+        document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
 
     class ResultRows:
         def all(self):
