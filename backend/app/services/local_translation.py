@@ -116,7 +116,10 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
     paragraphs = [part for part in text.splitlines()]
     translated_paragraphs: list[str] = []
     batch_limit = 4
-    max_input_chars = 1800
+    # Keep chunks comfortably below the model's 512-token ceiling. Newspaper
+    # paragraphs often contain names, dates and numerals that must not be cut
+    # off by tokenizer truncation.
+    max_input_chars = 800
     chunks: list[tuple[int, str]] = []
     for index, paragraph in enumerate(paragraphs):
         remaining = paragraph.strip()
@@ -160,6 +163,10 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
                 )
             decoded = tokenizer.batch_decode(generated, skip_special_tokens=True)
             translated = processor.postprocess_batch(decoded, lang=target_tag)
+            if len(translated) != len(source_texts):
+                raise ValueError("Translation model returned an incomplete batch.")
+            if any(not isinstance(item, str) or not item.strip() for item in translated):
+                raise ValueError("Translation model returned an empty segment.")
         except Exception as exc:
             raise LocalTranslationError(
                 "Offline translation failed for this language pair. The source text was not changed."
