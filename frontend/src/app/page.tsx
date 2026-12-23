@@ -188,8 +188,7 @@ export default function LandingPage() {
 
         <motion.section className="cinematic-section cinematic-section--about" id="about" initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.16 }} variants={sectionReveal}>
           <div className="about-emblem"><Languages size={31} strokeWidth={1.3} /><span>BHARAT<br />VOICE</span></div>
-          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>The world is full of knowledge, but language should never determine who gets access to it.
-BharatVoice bridges the language gap by making high-quality educational content accessible in the languages people understand best. We empower learners to explore, understand, and engage with knowledge in their native languages—making learning more inclusive, accessible, and meaningful.Because everyone deserves the opportunity to learn, grow, and access knowledge, regardless of the language they speak.</p></div>
+          <div className="about-copy"><span className="section-kicker">The idea behind Bharat Voice</span><h2>Technology should bring the neighbourhood closer.</h2><p>News should be understandable to everyone, regardless of the language they speak. BharatVoice helps readers explore newspaper stories, separate the signal from the noise, and access reliable summaries in the languages they know best. Every reader deserves the context to understand what is happening around them.</p></div>
           <div className="about-note"><Sparkles size={18} /><strong>Built with care.</strong><span>Designed to grow with better data, better evaluation and the communities whose languages it represents.</span></div>
         </motion.section>
       </main>
