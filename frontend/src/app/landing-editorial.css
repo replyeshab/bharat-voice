@@ -843,3 +843,129 @@
   .public-page--cinematic .type-orbit-b,
   .public-page--cinematic .type-orbit-c { animation:none !important; }
 }
+
+
+/* Final polish: make the navigation unmistakable and give the landing page
+   a more intentional editorial rhythm without adding heavyweight effects. */
+.public-page--cinematic > .cinematic-nav {
+  min-height:78px !important;
+  padding-inline:clamp(20px,4.2vw,68px) !important;
+  background:rgba(255,250,252,.97) !important;
+  border-bottom:1px solid rgba(49,25,39,.1) !important;
+  box-shadow:0 5px 24px rgba(40,17,31,.055),0 1px 0 rgba(255,255,255,.8) inset !important;
+}
+.public-page--cinematic .cinematic-brand { flex:0 0 auto; text-decoration:none; }
+.public-page--cinematic .cinematic-brand-mark {
+  border-radius:13px !important;
+  box-shadow:0 7px 18px rgba(217,75,145,.2) !important;
+  transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s ease !important;
+}
+.public-page--cinematic .cinematic-brand:hover .cinematic-brand-mark {
+  transform:rotate(-7deg) translateY(-2px) !important;
+  box-shadow:0 11px 25px rgba(217,75,145,.28) !important;
+}
+.public-page--cinematic .cinematic-nav-links {
+  align-items:center !important;
+  gap:clamp(16px,2.6vw,38px) !important;
+}
+.public-page--cinematic .cinematic-nav-links a:not(.cinematic-nav-mobile-cta) {
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  min-height:42px;
+  color:#493b45 !important;
+  font-size:11px !important;
+  font-weight:650 !important;
+  letter-spacing:.015em !important;
+  text-decoration:none !important;
+  transition:color .22s ease !important;
+}
+.public-page--cinematic .cinematic-nav-links a:not(.cinematic-nav-mobile-cta):after {
+  content:"";
+  position:absolute;
+  left:0;right:0;bottom:5px;
+  height:2px;
+  border-radius:2px;
+  background:#d94b91;
+  transform:scaleX(0);
+  transform-origin:left;
+  transition:transform .28s cubic-bezier(.2,.8,.2,1);
+}
+.public-page--cinematic .cinematic-nav-links a:not(.cinematic-nav-mobile-cta):hover:after,
+.public-page--cinematic .cinematic-nav-links a:not(.cinematic-nav-mobile-cta):focus-visible:after {
+  transform:scaleX(1);
+}
+.public-page--cinematic .cinematic-nav-cta {
+  min-height:44px !important;
+  padding-inline:19px !important;
+  border-radius:7px !important;
+  font-size:10px !important;
+  font-weight:750 !important;
+  letter-spacing:.025em !important;
+  background:linear-gradient(135deg,#e66da5,#cc3f83) !important;
+  box-shadow:0 7px 20px rgba(217,75,145,.2) !important;
+  transition:transform .25s ease,box-shadow .25s ease,filter .25s ease !important;
+}
+.public-page--cinematic .cinematic-nav-cta:hover {
+  transform:translateY(-2px) !important;
+  filter:saturate(1.08) brightness(1.04);
+  box-shadow:0 12px 27px rgba(217,75,145,.28) !important;
+}
+.public-page--cinematic .kinetic-hero {
+  padding-top:clamp(112px,13vh,158px) !important;
+}
+.public-page--cinematic .kinetic-hero-copy h1 {
+  text-wrap:balance;
+  letter-spacing:-.078em !important;
+}
+.public-page--cinematic .kinetic-hero-copy > div > p {
+  max-width:570px;
+  color:#71666e !important;
+  line-height:1.9 !important;
+}
+.public-page--cinematic .kinetic-eyebrow {
+  color:#98506f !important;
+  letter-spacing:.17em !important;
+}
+.public-page--cinematic .kinetic-primary {
+  box-shadow:0 10px 25px rgba(217,75,145,.19) !important;
+}
+.public-page--cinematic .kinetic-primary:hover {
+  box-shadow:0 16px 34px rgba(217,75,145,.27) !important;
+}
+.public-page--cinematic .experience-section,
+.public-page--cinematic .steps-section,
+.public-page--cinematic .mission-section,
+.public-page--cinematic .faq-section {
+  scroll-margin-top:96px;
+}
+.public-page--cinematic .experience-tab:focus-visible,
+.public-page--cinematic .faq-item > button:focus-visible {
+  outline-offset:-3px !important;
+}
+@media(max-width:760px) {
+  .public-page--cinematic > .cinematic-nav {
+    min-height:70px !important;
+    padding-inline:16px !important;
+  }
+  .public-page--cinematic .cinematic-nav-cta { display:none !important; }
+  .public-page--cinematic .cinematic-menu-toggle {
+    width:42px !important;height:42px !important;
+    display:grid !important;place-items:center !important;
+    box-shadow:0 4px 12px rgba(40,17,31,.06);
+  }
+  .public-page--cinematic .cinematic-nav-links {
+    border-radius:12px !important;
+    padding:12px !important;
+  }
+  .public-page--cinematic .cinematic-nav-links a:not(.cinematic-nav-mobile-cta) {
+    min-height:44px;
+    padding-inline:10px;
+  }
+  .public-page--cinematic .kinetic-hero { padding-top:100px !important; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .public-page--cinematic .cinematic-brand-mark,
+  .public-page--cinematic .cinematic-nav-links a:after,
+  .public-page--cinematic .cinematic-nav-cta { transition:none !important; }
+}
