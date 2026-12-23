@@ -219,7 +219,7 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
         })
 
     return {
-        "version": "newspaper-classifier-v1",
+        "version": "newspaper-classifier-v2",
         "status": "candidate_classification_requires_evaluation",
         "news_blocks": news_blocks,
         "articles": articles,
