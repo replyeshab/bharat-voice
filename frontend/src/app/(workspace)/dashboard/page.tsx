@@ -26,12 +26,11 @@ export default function DashboardPage() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [languageCount, setLanguageCount] = useState<number | null>(null);
-  const heroRef = useRef<HTMLElement>(null);
+  const heroRef = useRef<HTMLElementTagNameMap["section"] | null>(null);
   const reduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
   const rawParallax = useTransform(scrollYProgress, [0, 1], [0, 64]);
   const parallaxY = useSpring(rawParallax, { stiffness: 90, damping: 24, mass: 0.4 });
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.85], [1, 0.78]);
 
   useEffect(() => {
     let active = true;
@@ -49,7 +48,7 @@ export default function DashboardPage() {
         <PageTitle eyebrow="YOUR NEWS DESK" title="A clearer view of the world." subtitle="Your newspaper, thoughtfully organised. Read the stories, understand the context, and access them in your language." action={<Link href="/scan" className="btn btn-primary"><FileScan size={15} /> Add newspaper</Link>} />
       </motion.div>
 
-      <motion.section ref={heroRef} className="ed-hero" style={reduceMotion ? undefined : { opacity: heroOpacity }} initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...motionSafe, delay: 0.08 }}>
+      <motion.section ref={heroRef} className="ed-hero" initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...motionSafe, delay: 0.08 }}>
         <div className="ed-hero-grain" aria-hidden="true" />
         <motion.div className="ed-hero-orb ed-hero-orb--one" aria-hidden="true" animate={reduceMotion ? undefined : { x: [0, 18, 0], y: [0, -14, 0], scale: [1, 1.06, 1] }} transition={{ duration: 13, repeat: Infinity, ease: "easeInOut" }} />
         <motion.div className="ed-hero-orb ed-hero-orb--two" aria-hidden="true" animate={reduceMotion ? undefined : { x: [0, -14, 0], y: [0, 12, 0] }} transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }} />
