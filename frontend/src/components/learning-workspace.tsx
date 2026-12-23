@@ -90,6 +90,7 @@ type SummaryResult = {
   };
   newspaper_content?: {
     news_blocks?: NewspaperBlock[];
+    articles?: Array<{ article_id: string; page: number; headline: string | null; text: string; confidence: number }>;
     advertisements?: NewspaperBlock[];
     classifieds?: NewspaperBlock[];
     advertisement_candidates?: NewspaperBlock[];
@@ -1228,11 +1229,15 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {summary.newspaper_classification && <section className="mt-4 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Newspaper content separation</h3><span className="text-[10px] font-medium uppercase tracking-wide text-amber-700">Automatic candidates · verify</span></div>
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.news_candidates ?? 0}</strong><span className="text-[11px] text-slate-600">News blocks</span></div>
+                    <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.articles ?? 0}</strong><span className="text-[11px] text-slate-600">Article candidates</span></div>
                     <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.advertisements ?? 0}</strong><span className="text-[11px] text-slate-600">Ads</span></div>
                     <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.classifieds ?? 0}</strong><span className="text-[11px] text-slate-600">Classifieds</span></div>
                     <div className="rounded-lg bg-amber-50 p-3"><strong className="block text-lg text-amber-900">{summary.newspaper_classification.needs_review ?? 0}</strong><span className="text-[11px] text-amber-800">Needs review</span></div>
                   </div>
+                  {Boolean(summary.newspaper_content?.articles?.length) && <details className="mt-3 rounded-lg border border-slate-200 p-3">
+                    <summary className="cursor-pointer text-xs font-semibold text-slate-800">View extracted article candidates ({summary.newspaper_content.articles.length})</summary>
+                    <div className="mt-3 space-y-3">{(summary.newspaper_content?.articles ?? []).slice(0, 30).map((article, index) => <div key={article.article_id ?? index} className="rounded-lg bg-slate-50 p-3"><div className="mb-1 flex items-center justify-between gap-2"><strong className="text-xs text-slate-800">{article.headline || "Article text"} · Page {article.page}</strong><span className="text-[10px] text-slate-500">{Math.round(article.confidence * 100)}% candidate confidence</span></div><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{article.text.slice(0, 1800)}{article.text.length > 1800 ? "…" : ""}</p></div>)}</div>
+                  </details>}
                   {Boolean(summary.newspaper_content?.advertisements?.length || summary.newspaper_content?.classifieds?.length) && <details className="mt-3 rounded-lg border border-slate-200 p-3">
                     <summary className="cursor-pointer text-xs font-semibold text-slate-800">View separated advertisements and classifieds</summary>
                     <div className="mt-3 space-y-3">{[...(summary.newspaper_content?.advertisements ?? []), ...(summary.newspaper_content?.classifieds ?? [])].slice(0, 40).map((item, index) => <div key={item.block_id ?? index} className="rounded-lg bg-slate-50 p-3"><div className="mb-1 flex items-center justify-between gap-2"><span className="text-[10px] font-semibold uppercase text-rose-700">{item.classification?.kind ?? "advertisement"} · Page {item.page}</span><span className="text-[10px] text-slate-500">{Math.round((item.classification?.confidence ?? 0) * 100)}% confidence</span></div><p className="whitespace-pre-wrap text-xs leading-5 text-slate-700">{item.text}</p></div>)}</div>
