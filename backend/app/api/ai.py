@@ -56,6 +56,7 @@ from app.services.free_learning_summarizer import (
     SUMMARY_STYLES,
     generate_concept_map,
     summarize_educational_content,
+    summarize_newspaper_content,
 )
 from app.services.local_ocr import get_local_visual_observations as get_document_visual_observations
 from app.services.local_language_detection import detect_document_language
@@ -458,14 +459,9 @@ async def education_summary(
             422,
             "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
-    if payload.summary_style not in SUMMARY_STYLES:
-        raise HTTPException(422, "Choose quick, detailed or exam summary mode.")
+    if payload.summary_style not in {"quick", "detailed"}:
+        raise HTTPException(422, "Choose quick or detailed newspaper digest mode.")
     source_text = document.ocr_text or ""
-    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
-        raise HTTPException(
-            413,
-            "This prototype currently summarizes up to 72,000 characters per document. Split the material into smaller files or sections.",
-        )
     try:
         document_structure = json.loads(document.ocr_structured or "{}")
     except (TypeError, json.JSONDecodeError):
@@ -479,40 +475,34 @@ async def education_summary(
     newspaper = newspaper if isinstance(newspaper, dict) else {}
     news_blocks = newspaper.get("news_blocks", [])
     news_blocks = news_blocks if isinstance(news_blocks, list) else []
-    newspaper_warning = None
-    if news_blocks:
-        # Summaries and downstream translation operate on classified editorial
-        # candidates only. The original OCR transcript remains untouched.
-        page_groups: dict[int, list[str]] = {}
-        for item in news_blocks:
-            if not isinstance(item, dict):
-                continue
-            text_value = str(item.get("text") or "").strip()
-            try:
-                page_number = int(item.get("page") or 1)
-            except (TypeError, ValueError):
-                page_number = 1
-            if text_value:
-                page_groups.setdefault(page_number, []).append(text_value)
-        candidate_text = "\n\n".join(
-            f"--- Page {page_number} ---\n" + "\n".join(parts)
-            for page_number, parts in sorted(page_groups.items())
-        ).strip()
-        if candidate_text:
-            source_text = candidate_text
-        else:
-            newspaper_warning = "No reliable article text was classified; the original OCR transcript was used. Review advertisements and page content before relying on this digest."
-    else:
-        newspaper_warning = "This upload has no newspaper classification metadata. A source-text summary was generated; advertisements may not be separated. Reprocess the PDF with the latest OCR pipeline."
+    if newspaper.get("version") != "newspaper-classifier-v1":
+        raise HTTPException(
+            409,
+            "This newspaper was processed before article/ad separation was available. Reprocess the PDF before generating a newspaper digest.",
+        )
+    articles = newspaper.get("articles", [])
+    articles = [item for item in articles if isinstance(item, dict) and str(item.get("text") or "").strip()] if isinstance(articles, list) else []
+    if not articles:
+        raise HTTPException(
+            422,
+            "No article text could be separated confidently. Check the original newspaper pages or reprocess a clearer PDF; advertisements will not be mixed into a fallback summary.",
+        )
+    source_text = "\n\n".join(
+        f"--- Page {item.get('page', 1)} ---\n{item.get('text', '')}"
+        for item in articles
+    ).strip()
+    if len(source_text) > MAX_SUMMARY_INPUT_CHARS:
+        raise HTTPException(
+            413,
+            "The classified newspaper article text exceeds the 72,000 character digest limit. Split the edition into smaller PDFs.",
+        )
+    newspaper_warning = (
+        "Article and advertisement separation is heuristic. Review the separated blocks and original page before relying on this digest."
+    )
+    # Newspaper digests use OCR layout and article candidates; skip the unrelated
+    # educational formula/diagram tutor pass to reduce latency and CPU pressure.
     visual_regions: list[dict] = []
     visual_analysis_warning = None
-    try:
-        visual_regions = await get_document_visual_observations(document)
-    except Exception as exc:
-        # A supplementary visual pass must never discard the source OCR summary.
-        logger.warning("supplementary_visual_analysis_failed", error_type=type(exc).__name__)
-        visual_analysis_warning = "Supplementary visual inspection could not be completed."
-    await db.commit()
 
     def normalize_latex(value: str) -> str:
         value = re.sub(r"\\(?:left|right)\b", "", value)
@@ -567,30 +557,31 @@ async def education_summary(
 
     try:
         summary = await asyncio.to_thread(
-            summarize_educational_content,
-            source_text,
+            summarize_newspaper_content,
+            articles,
             style=payload.summary_style,
-            response_language=normalized_language,
-            visual_notes=visual_notes,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    source_language = (
-        payload.source_language
-        or document.detected_language
-        or document.source_language
-        or ""
-    ).lower().replace("_", "-").split("-", 1)[0]
+    explicit_source = (payload.source_language or "").lower().replace("_", "-").split("-", 1)[0]
+    stored_source = (document.source_language or "").lower().replace("_", "-").split("-", 1)[0]
+    if explicit_source not in {"", "auto", "unknown"}:
+        source_language = explicit_source
+    elif stored_source not in {"", "auto", "unknown"}:
+        source_language = stored_source
+    else:
+        language_result = await asyncio.to_thread(detect_document_language, source_text)
+        source_language = str(language_result.get("language") or "").lower()
     if source_language in {"", "auto", "unknown"}:
         raise HTTPException(
             422,
-            "The source language is ambiguous. Choose the document language before generating its summary.",
+            "The article language is ambiguous. Choose the newspaper source language before generating its summary.",
         )
     if source_language not in LOCAL_TRANSLATION_LANGUAGES:
         raise HTTPException(
             422,
-            "This source language is not supported by the configured offline translation model.",
+            "This article language is not supported by the configured offline translation model.",
         )
     translated_summary = summary
     translation_applied = False
@@ -639,7 +630,7 @@ async def education_summary(
     conceptual_sources: list[dict] = []
     conceptual_claims_verified = False
     conceptual_review_warning = None
-    if concept_evidence:
+    if False and concept_evidence:
         concept_parts = []
         for item in concept_evidence:
             page = f" [Page {item['page_number']}]" if item["page_number"] else ""
