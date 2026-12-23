@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AudioLines, BookOpenText, CircleHelp, Clock3, FileScan, Languages, LayoutDashboard, LogOut, Menu, MessageCircleQuestion, Moon, PlayCircle, Search, Settings2, Sun, X } from "lucide-react";
+import { AudioLines, BookOpenText, CircleHelp, Clock3, FileScan, Languages, LayoutDashboard, LogOut, Menu, MessageCircleQuestion, Moon, Search, Settings2, Sun, X } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
 
@@ -16,7 +16,6 @@ const learningLinks = [
   { href: "/summaries", label: "Summaries", icon: BookOpenText },
   { href: "/ask", label: "Ask BharatVoice", icon: MessageCircleQuestion },
   { href: "/translate", label: "Translate", icon: Languages },
-  { href: "/video", label: "Listen to news", icon: PlayCircle },
 ];
 
 const libraryLinks = [
