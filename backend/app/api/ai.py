@@ -475,6 +475,35 @@ async def education_summary(
         if isinstance(document_structure, dict) else []
     )
     native_tables = native_tables if isinstance(native_tables, list) else []
+    newspaper = document_structure.get("newspaper", {}) if isinstance(document_structure, dict) else {}
+    newspaper = newspaper if isinstance(newspaper, dict) else {}
+    news_blocks = newspaper.get("news_blocks", [])
+    news_blocks = news_blocks if isinstance(news_blocks, list) else []
+    newspaper_warning = None
+    if news_blocks:
+        # Summaries and downstream translation operate on classified editorial
+        # candidates only. The original OCR transcript remains untouched.
+        page_groups: dict[int, list[str]] = {}
+        for item in news_blocks:
+            if not isinstance(item, dict):
+                continue
+            text_value = str(item.get("text") or "").strip()
+            try:
+                page_number = int(item.get("page") or 1)
+            except (TypeError, ValueError):
+                page_number = 1
+            if text_value:
+                page_groups.setdefault(page_number, []).append(text_value)
+        candidate_text = "\\n\\n".join(
+            f"--- Page {page_number} ---\\n" + "\\n".join(parts)
+            for page_number, parts in sorted(page_groups.items())
+        ).strip()
+        if candidate_text:
+            source_text = candidate_text
+        else:
+            newspaper_warning = "No reliable article text was classified; the original OCR transcript was used. Review advertisements and page content before relying on this digest."
+    else:
+        newspaper_warning = "This upload has no newspaper classification metadata. A source-text summary was generated; advertisements may not be separated. Reprocess the PDF with the latest OCR pipeline."
     visual_regions: list[dict] = []
     visual_analysis_warning = None
     try:
@@ -708,7 +737,7 @@ async def education_summary(
         "conceptual_review_warning": conceptual_review_warning,
         "concept_map": concept_map,
         "concept_map_warning": concept_map_warning,
-        "summary_style": payload.summary_style,
+        "summary_style": payload.summary_style,\n        "newspaper_classification": newspaper.get("counts", {}),\n        "newspaper_warning": newspaper_warning,
         "response_language": normalized_language,
         "requested_response_language": normalized_language,
         "translation_applied": translation_applied,
