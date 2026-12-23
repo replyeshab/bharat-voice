@@ -87,3 +87,30 @@ def test_article_grouping_stops_at_advertisement_boundaries():
     assert "Hospitals expand" not in result["articles"][0]["text"]
     assert result["articles"][1]["headline"] == "Hospitals expand emergency services"
     assert result["counts"]["advertisements"] == 1
+
+
+def test_unverified_ocr_block_is_excluded_from_editorial_content():
+    result = classify_newspaper_block({
+        "layout_tag": "paragraph",
+        "text": "The council approved a new public transport policy on Tuesday.",
+        "ocr_verification": {
+            "status": "disagreement",
+            "needs_human_review": True,
+        },
+    })
+    assert result["kind"] == "ambiguous"
+    assert result["include_in_news"] is False
+    assert result["needs_review"] is True
+
+
+def test_explicit_ad_label_is_still_classified_when_ocr_needs_review():
+    result = classify_newspaper_block({
+        "layout_tag": "advertisement",
+        "text": "Contact our office today.",
+        "ocr_verification": {
+            "status": "disagreement",
+            "needs_human_review": True,
+        },
+    })
+    assert result["kind"] == "advertisement"
+    assert result["include_in_news"] is False
