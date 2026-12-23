@@ -19,6 +19,7 @@ from PIL import Image
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
 from app.services.newspaper_intelligence import build_newspaper_structure
+from app.services.ocr_verification import verify_ocr_blocks
 from app.services.local_language_detection import detect_document_language
 from app.services.local_visual_understanding import (
     describe_visual_regions_sync,
@@ -355,6 +356,7 @@ def _extract_sync(
                 if block is not None
             ]
             blocks.sort(key=lambda item: item["reading_order"])
+            ocr_verification = verify_ocr_blocks(image, blocks, source_language)
 
             markdown = _as_text(getattr(result, "markdown", None))
             if not markdown:
@@ -536,6 +538,7 @@ def _extract_sync(
                 "image_width": image_width,
                 "image_height": image_height,
                 "blocks": blocks,
+                "ocr_verification": ocr_verification,
                 "markdown": markdown,
                 "extraction_method": "paddleocr_vl_1_8_local",
                 "detected_script": detect_document_language(markdown).get("script_family"),
@@ -566,6 +569,12 @@ def _extract_sync(
                 "language_hint": source_language,
                 "language_detection_mode": "local_script_detection_with_ambiguity_review",
                 "pages": pages,
+                "ocr_verification": {
+                    "provider": "Tesseract independent local second pass",
+                    "pages": [item["ocr_verification"] for item in pages],
+                    "needs_review": sum(item["ocr_verification"]["needs_review"] for item in pages),
+                    "policy": "Only cross-engine corroborated blocks are eligible for automatic newspaper extraction; disagreements remain review-only.",
+                },
                 "review_regions": low_confidence_regions[:240],
                 "formula_candidates": formula_candidates[:240],
                 "formula_ocr_enabled": True,
