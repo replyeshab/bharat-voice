@@ -7,7 +7,6 @@ news candidates. Ambiguous blocks stay reviewable instead of being guessed.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from typing import Any
 
 _AD_LABEL = re.compile(r"\b(advertisement|classifieds?|sponsored|paid\s+content|advertorial)\b", re.I)
@@ -110,6 +109,7 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
     news_blocks: list[dict[str, Any]] = []
     advertisements: list[dict[str, Any]] = []
     classified: list[dict[str, Any]] = []
+    advertisement_candidates: list[dict[str, Any]] = []
     review: list[dict[str, Any]] = []
     page_summaries: list[dict[str, Any]] = []
 
@@ -141,6 +141,9 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
             elif classification["include_in_news"]:
                 news_blocks.append(item)
                 page_news.append(item)
+            elif kind == "advertisement_candidate":
+                advertisement_candidates.append(item)
+                review.append(item)
             elif classification["needs_review"]:
                 review.append(item)
         page_summaries.append({
@@ -156,12 +159,14 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
         "news_blocks": news_blocks,
         "advertisements": advertisements,
         "classifieds": classified,
+        "advertisement_candidates": advertisement_candidates,
         "review_blocks": review,
         "page_summary": page_summaries,
         "counts": {
             "news_candidates": len(news_blocks),
             "advertisements": len(advertisements),
             "classifieds": len(classified),
+            "advertisement_candidates": len(advertisement_candidates),
             "needs_review": len(review),
         },
         "policy": {
