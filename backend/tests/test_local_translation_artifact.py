@@ -71,3 +71,51 @@ def test_translation_rejects_incomplete_model_batches(monkeypatch):
             "en",
             "bn",
         )
+
+def test_numeric_fingerprint_normalizes_indic_digits_and_locale_separators():
+    english = local_translation._numeric_fingerprint("Budget ₹1,250 on 2025-12-23; tax 12.5%.")
+    devanagari = local_translation._numeric_fingerprint("Budget ₹१,२५० on २०२५-१२-२३; tax १२.५%.")
+    assert english == devanagari
+
+
+def test_translation_rejects_missing_numeric_facts(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    class FakeTokenizer:
+        def __call__(self, *args, **kwargs):
+            return {"input_ids": SimpleNamespace(shape=(1, 1))}
+
+        def batch_decode(self, generated, **kwargs):
+            return ["The budget was approved."]
+
+    class FakeModel:
+        def generate(self, **kwargs):
+            return object()
+
+    class FakeProcessor:
+        def preprocess_batch(self, texts, **kwargs):
+            return texts
+
+        def postprocess_batch(self, decoded, **kwargs):
+            return decoded
+
+    class FakeTorch:
+        @staticmethod
+        def inference_mode():
+            return nullcontext()
+
+    monkeypatch.setattr(
+        local_translation,
+        "_load_model",
+        lambda *args, **kwargs: (
+            FakeTokenizer(), FakeModel(), FakeProcessor(), FakeTorch()
+        ),
+    )
+
+    with pytest.raises(local_translation.LocalTranslationError, match="numeric facts"):
+        local_translation.translate_text_sync(
+            "The budget was approved at ₹125 crore in 2025.",
+            "en",
+            "bn",
+        )
