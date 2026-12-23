@@ -8,11 +8,11 @@ import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
 
 const workspaceLinks = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard", label: "News desk", icon: LayoutDashboard },
   { href: "/scan", label: "Newspaper PDFs", icon: FileScan },
 ];
 
-const learningLinks = [
+const newspaperLinks = [
   { href: "/summaries", label: "Summaries", icon: BookOpenText },
   { href: "/ask", label: "Ask BharatVoice", icon: MessageCircleQuestion },
   { href: "/translate", label: "Translate", icon: Languages },
@@ -22,7 +22,7 @@ const libraryLinks = [
   { href: "/history", label: "My library", icon: Clock3 },
 ];
 
-const allLinks = [...workspaceLinks, ...learningLinks, ...libraryLinks];
+const allLinks = [...workspaceLinks, ...newspaperLinks, ...libraryLinks];
 
 function NavigationGroup({ label, links, pathname }: {
   label: string;
@@ -72,17 +72,17 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
         <Link href="/dashboard" className="brand-lockup">
           <span className="brand-symbol"><AudioLines size={21} strokeWidth={2.3} /></span>
-          <span><strong>BharatVoice</strong><small>STUDY IN YOUR LANGUAGE</small></span>
+          <span><strong>BharatVoice</strong><small>NEWS IN YOUR LANGUAGE</small></span>
         </Link>
         <NavigationGroup label="WORKSPACE" links={workspaceLinks} pathname={pathname} />
-        <NavigationGroup label="LEARNING TOOLS" links={learningLinks} pathname={pathname} />
+        <NavigationGroup label="NEWSPAPER TOOLS" links={newspaperLinks} pathname={pathname} />
         <div className="sidebar-bottom">
           <NavigationGroup label="YOUR LIBRARY" links={libraryLinks} pathname={pathname} />
           <div className="sidebar-note">
             <div className="note-icon"><BookOpenText size={17} /></div>
-            <strong>Learn at your pace.</strong>
-            <p>Keep your notes, explanations and translated lessons connected.</p>
-            <Link href="/settings">Language & video setup <span>↗</span></Link>
+            <strong>Stay informed, in your language.</strong>
+            <p>Keep your newspaper editions, stories and translations together.</p>
+            <Link href="/settings">Language preferences <span>↗</span></Link>
           </div>
           <Link href="/settings" className={`nav-link ${pathname === "/settings" ? "nav-active" : ""}`}><Settings2 size={18} /><span>Settings</span></Link>
           <div className="user-card">
@@ -102,9 +102,9 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <button className="help-button" onClick={() => router.push("/settings")}><CircleHelp size={17} /><span>Help</span></button>
           </div>
         </header>
-        {searchOpen && <div className="quick-search"><div className="quick-search-inner"><Search size={18} /><input autoFocus placeholder="Search your study materials…" aria-label="Search workspace" onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); if (event.key === "Enter") router.push("/history"); }} /><span>Press enter to view your library</span><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={17} /></button></div></div>}
+        {searchOpen && <div className="quick-search"><div className="quick-search-inner"><Search size={18} /><input autoFocus placeholder="Search your newspapers…" aria-label="Search workspace" onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); if (event.key === "Enter") router.push("/history"); }} /><span>Press enter to view your newspaper library</span><button className="icon-button" onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={17} /></button></div></div>}
         <main className="workspace-content">{children}</main>
-        <footer className="workspace-footer"><span>BHARAT VOICE</span><span>Learn beyond language barriers <span className="footer-heart">♥</span></span><span>Private by design</span></footer>
+        <footer className="workspace-footer"><span>BHARAT VOICE</span><span>News without language barriers <span className="footer-heart">♥</span></span><span>Private by design</span></footer>
       </div>
     </div>
   );
