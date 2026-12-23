@@ -555,9 +555,11 @@ def _extract_sync(
                 "The local parser produced no usable document content."
             )
 
+        newspaper = build_newspaper_structure(pages)
         return {
             "text": extracted[:100000],
             "structure": {
+                "newspaper": newspaper,
                 "provider": "PaddleOCR-VL 1.8 (local, offline)",
                 "provider_version": "1.8",
                 "language_hint": source_language,
