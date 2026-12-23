@@ -1013,16 +1013,34 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     try {
       const document = await api<DocumentDetail>("/documents/" + documentId);
       if (!document.ocr_text?.trim()) {
-        throw new Error("The selected document does not contain readable extracted text.");
+        throw new Error("The selected newspaper does not contain readable extracted text.");
       }
-      const source = (document.detected_language || document.source_language || "en").toLowerCase().split("-", 1)[0];
+      const separated = await api<{
+        editorial_text: string;
+        counts: Record<string, number>;
+        classification_status: string;
+      }>("/documents/" + documentId + "/newspaper-content");
+      if (!separated.editorial_text?.trim()) {
+        throw new Error("No article text could be separated confidently. Check the original pages or reprocess the PDF before translating.");
+      }
+      let source = (sourceLanguageOverride || document.detected_language || document.source_language || "").toLowerCase().split("-", 1)[0];
+      if (!source || ["auto", "unknown"].includes(source)) {
+        const detected = await api<{ detected: boolean; language: string | null; needs_review: boolean }>("/ai/detect-language", {
+          method: "POST",
+          body: JSON.stringify({ text: separated.editorial_text.slice(0, 12000) }),
+        });
+        if (!detected.detected || !detected.language || detected.needs_review) {
+          throw new Error("The article language is ambiguous. Confirm the newspaper's source language before translating.");
+        }
+        source = detected.language;
+      }
       if (source === responseLanguage) {
-        throw new Error("The document is already in the selected output language. Choose a different language.");
+        throw new Error("The newspaper is already in the selected output language. Choose a different language.");
       }
       const result = await api<{ translated_text: string }>("/ai/translate", {
         method: "POST",
         body: JSON.stringify({
-          text: document.ocr_text,
+          text: separated.editorial_text,
           source_language: source,
           target_language: responseLanguage,
           document_id: documentId,
@@ -1088,7 +1106,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
     translate: {
       eyebrow: "MULTILINGUAL NEWS",
       title: "Read the news in your language.",
-      description: "Translate extracted newspaper content into supported Indian languages, then listen to the translation.",
+      description: "Translate classified news articles only. Advertisements and classifieds stay separate from the translated editorial text.",
     },
     video: {
       eyebrow: "VIDEO LEARNING",
@@ -1356,7 +1374,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               </select>
             </label>
             <button type="button" onClick={() => void translateSelectedDocument()} disabled={!selectedIds.length || translationBusy} className="mt-4 w-full rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{translationBusy ? "Translating document…" : "Translate selected document"}</button>
-            <p className="mt-3 text-xs leading-5 text-slate-500">Document translation uses the optional offline IndicTrans2 model from private B2 storage. No hosted translation API is called in this workflow. Check technical terms, equations and names against the original.</p>
+            <p className="mt-3 text-xs leading-5 text-slate-500">Only article candidates are sent to the offline IndicTrans2 translator; detected ads and classifieds are excluded. Ambiguous source languages require confirmation. No hosted translation API is called. Verify names, numbers and quotations against the original page.</p>
           </section>
           <section className="min-h-[360px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             {translatedDocument ? <><div className="border-b border-slate-100 pb-3"><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">TRANSLATED MATERIAL</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</h2></div><div className="mt-3"><ReadAloudButton text={translatedDocument} language={responseLanguage} /></div><div className="mt-4 max-h-[600px] overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div></> : <div className="grid min-h-[320px] place-content-center text-center"><Languages className="mx-auto text-rose-500" size={28} /><h3 className="mt-3 text-base font-semibold text-slate-900">Your translation will appear here</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Select a source document and destination language, then start the translation.</p></div>}
