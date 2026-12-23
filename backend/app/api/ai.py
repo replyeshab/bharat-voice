@@ -1079,16 +1079,49 @@ async def learning_chat(
             422,
             "Choose English or one of the 22 scheduled Indic languages supported by the offline translation model.",
         )
+    newspaper_text_by_document: dict[str, str] = {}
+    for document in ordered_documents:
+        try:
+            structure = json.loads(document.ocr_structured or "{}")
+        except (TypeError, json.JSONDecodeError):
+            structure = {}
+        newspaper = structure.get("newspaper", {}) if isinstance(structure, dict) else {}
+        if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v1":
+            raise HTTPException(
+                409,
+                f"{document.original_filename} needs reprocessing before newspaper Q&A can exclude advertisements safely.",
+            )
+        articles = newspaper.get("articles", [])
+        articles = [item for item in articles if isinstance(item, dict) and str(item.get("text") or "").strip()] if isinstance(articles, list) else []
+        editorial_text = "\n\n".join(
+            f"--- Page {item.get('page', 1)} ---\n{item.get('text', '')}"
+            for item in articles
+        ).strip()
+        if not editorial_text:
+            raise HTTPException(
+                422,
+                f"No article text could be separated confidently from {document.original_filename}. Check the source pages before asking questions.",
+            )
+        newspaper_text_by_document[str(document.id)] = editorial_text
+
     prior_user_context = [
         turn.content for turn in payload.history[-6:] if turn.role == "user"
     ]
     retrieval_queries = [*prior_user_context, payload.question]
     # Add one translated query for each distinct source language represented in
     # the selected learning documents. These remain retrieval hints, not answer evidence.
-    document_languages = {
-        (document.source_language or "en").lower().split("-", 1)[0]
-        for document in ordered_documents
-    }
+    document_languages = set()
+    for document in ordered_documents:
+        stored_language = (document.source_language or "").lower().split("-", 1)[0]
+        if stored_language not in {"", "auto", "unknown"} and document.language_confidence is None:
+            document_languages.add(stored_language)
+        else:
+            detected = await asyncio.to_thread(
+                detect_document_language,
+                newspaper_text_by_document[str(document.id)],
+            )
+            if detected.get("language"):
+                document_languages.add(str(detected["language"]).lower())
     if question_language in LOCAL_TRANSLATION_LANGUAGES:
         for document_language in document_languages:
             if (
@@ -1109,38 +1142,17 @@ async def learning_chat(
                 # Keep the original query; translation is a supplementary recall aid.
                 pass
     retrieval_query = " ".join(retrieval_queries).strip()
-    visual_evidence_by_document: dict[str, dict[int, str]] = {}
     evidence_documents: list[EvidenceDocument] = []
-    visual_cache_changed = False
     for document in ordered_documents:
-        original_ocr_structured = getattr(document, "ocr_structured", None)
-        try:
-            observations = await get_document_visual_observations(document)
-            visual_evidence_by_document[str(document.id)] = visual_observations_to_evidence(
-                [item for item in observations if item.get("status") == "model_interpretation_unverified"]
-            )
-        except Exception:
-            # Keep text Q&A available when optional visual providers are unavailable.
-            visual_evidence_by_document[str(document.id)] = {}
-        if getattr(document, "ocr_structured", None) != original_ocr_structured:
-            visual_cache_changed = True
-        page_visual_text = visual_evidence_by_document[str(document.id)]
-        combined_text = document.ocr_text or ""
-        if page_visual_text:
-            combined_text += "\n\n" + "\n\n".join(
-                f"--- Page {page} ---\n{text}"
-                for page, text in sorted(page_visual_text.items())
-            )
+        # Search only classified editorial text. Advertisements, classifieds,
+        # captions and ambiguous blocks are never passed to the news assistant.
         evidence_documents.append(
             EvidenceDocument(
                 document_id=str(document.id),
                 document_name=document.original_filename,
-                text=combined_text,
+                text=newspaper_text_by_document[str(document.id)],
             )
         )
-    # Commit only if this request actually populated or refreshed a visual cache.
-    if visual_cache_changed:
-        await db.commit()
     evidence = await asyncio.to_thread(
         retrieve_evidence_across_documents,
         evidence_documents,
