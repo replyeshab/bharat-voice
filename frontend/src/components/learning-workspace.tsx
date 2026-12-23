@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, PlayCircle, Sparkles } from "lucide-react";
+import { ArrowRight, BookOpenText, FileText, Languages, MessageCircleQuestion, Mic, Pause, Play, PlayCircle, Sparkles, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, apiBlob, ApiError, type DocumentRecord } from "@/lib/api";
 import { MathExpression } from "@/components/math-expression";
@@ -268,9 +268,9 @@ const languages = [
 ];
 
 const suggestedQuestions = [
-  "Explain the central concept in simple language.",
-  "Walk me through the most important formula step by step.",
-  "Give me a practical example based on this material.",
+  "Give me the main stories in this newspaper.",
+  "Explain the most important story in simple language.",
+  "What are the key facts and people mentioned?",
 ];
 
 const followUps = [
@@ -398,6 +398,133 @@ function renderStudyNotes(markdown: string): ReactNode[] {
   }
 
   return rendered;
+}
+
+
+const speechLocale: Record<string, string> = {
+  en: "en-IN", bn: "bn-IN", hi: "hi-IN", as: "as-IN", or: "or-IN",
+  ta: "ta-IN", te: "te-IN", gu: "gu-IN", kn: "kn-IN", ml: "ml-IN",
+  mr: "mr-IN", pa: "pa-IN", ur: "ur-IN", ne: "ne-NP",
+};
+
+function ReadAloudButton({ text, language }: { text: string; language: string }) {
+  const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [error, setError] = useState("");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const urlRef = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    audioRef.current?.pause();
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  }, []);
+
+  async function togglePlayback() {
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      setPlaying(false);
+      return;
+    }
+    if (audioRef.current && audioRef.current.paused) {
+      await audioRef.current.play();
+      setPlaying(true);
+      return;
+    }
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await apiBlob("/ai/text-to-speech", {
+        method: "POST",
+        body: JSON.stringify({ text: text.slice(0, 30000), language: language || "en" }),
+      });
+      const url = URL.createObjectURL(blob);
+      urlRef.current = url;
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => setPlaying(false);
+      audio.onerror = () => { setPlaying(false); setError("Audio playback failed."); };
+      await audio.play();
+      setPlaying(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Speech is unavailable right now.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <span className="inline-flex flex-col items-start gap-1">
+    <button type="button" onClick={() => void togglePlayback()} disabled={busy || !text.trim()} className="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-50" aria-label={playing ? "Pause narration" : "Listen to this text"}>
+      {busy ? <Volume2 size={14} className="animate-pulse" /> : playing ? <Pause size={14} /> : <Play size={14} />}
+      {busy ? "Preparing audio…" : playing ? "Pause audio" : "Listen"}
+    </button>
+    {error && <span role="status" className="text-[11px] text-rose-700">{error}</span>}
+  </span>;
+}
+
+function VoiceQuestionButton({ language, onTranscript }: { language: string; onTranscript: (text: string) => void }) {
+  const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+
+  useEffect(() => () => {
+    recorderRef.current?.stop();
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  async function toggleRecording() {
+    setError("");
+    if (recording) {
+      recorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("This browser does not support microphone recording.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        setBusy(true);
+        try {
+          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+          const form = new FormData();
+          form.append("file", blob, "bharatvoice-question.webm");
+          form.append("language_code", language || "unknown");
+          form.append("mode", "transcribe");
+          const result = await api<{ transcript?: string; text?: string }>("/ai/speech-to-text", { method: "POST", body: form });
+          const transcript = (result.transcript || result.text || "").trim();
+          if (!transcript) throw new Error("No speech was detected. Please try again.");
+          onTranscript(transcript);
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : "Voice transcription failed.");
+        } finally {
+          setBusy(false);
+        }
+      };
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setError("Microphone access was denied or is unavailable.");
+    }
+  }
+
+  return <span className="inline-flex flex-col items-start gap-1">
+    <button type="button" onClick={() => void toggleRecording()} disabled={busy} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${recording ? "border-rose-300 bg-rose-100 text-rose-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"} disabled:opacity-50`} aria-pressed={recording}>
+      <Mic size={14} /> {busy ? "Transcribing…" : recording ? "Stop recording" : "Ask by voice"}
+    </button>
+    {error && <span role="status" className="text-[11px] text-rose-700">{error}</span>}
+  </span>;
 }
 
 export type LearningSection = "summaries" | "ask" | "translate" | "video";
@@ -671,7 +798,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   async function generateSummary(style: SummaryStyle, documentIdOverride?: string) {
     const documentId = documentIdOverride ?? selectedIds[0];
     if (!documentId) {
-      setError("Select one completed learning document before generating a summary.");
+      setError("Select one processed newspaper PDF before generating a summary.");
       return;
     }
     setSummaryBusy(style);
@@ -920,23 +1047,23 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
   }
 
   const styleLabel = (style: SummaryStyle) =>
-    style === "quick" ? "Quick Revision" : style === "detailed" ? "Detailed Concept Summary" : "Exam-Oriented Summary";
+    style === "quick" ? "Quick newspaper summary" : style === "detailed" ? "Detailed newspaper digest" : "Topic-focused summary";
 
   const sectionCopy = {
     summaries: {
-      eyebrow: "STUDY SUMMARIES",
-      title: "Turn your notes into clear study material.",
-      description: "Choose a source, set your language, and generate quick revision notes, detailed explanations, or exam-focused summaries.",
+      eyebrow: "NEWSPAPER SUMMARIES",
+      title: "Turn a newspaper PDF into a clear digest.",
+      description: "Choose an uploaded newspaper, select your language and generate a clean overall summary or a more detailed digest.",
     },
     ask: {
-      eyebrow: "ASK YOUR MATERIALS",
-      title: "Understand the parts that confuse you.",
-      description: "Ask questions against your selected notes and PDFs. Answers include source references so you can check the original material.",
+      eyebrow: "ASK BHARATVOICE",
+      title: "Ask questions about the newspaper.",
+      description: "Explore stories in your preferred language. Answers are grounded in the uploaded newspaper and include page references.",
     },
     translate: {
-      eyebrow: "TRANSLATE",
-      title: "Learn without the language barrier.",
-      description: "Translate extracted text from a selected document into the language you are most comfortable studying in.",
+      eyebrow: "MULTILINGUAL NEWS",
+      title: "Read the news in your language.",
+      description: "Translate extracted newspaper content into supported Indian languages, then listen to the translation.",
     },
     video: {
       eyebrow: "VIDEO LEARNING",
@@ -954,7 +1081,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           <p className="mt-2 text-sm leading-6 text-slate-600">{sectionCopy.description}</p>
         </div>
         <Link href="/scan" className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800">
-          <FileText size={16} /> Upload notes <ArrowRight size={14} />
+          <FileText size={16} /> Upload newspaper <ArrowRight size={14} />
         </Link>
       </header>
 
@@ -1034,7 +1161,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><BookOpenText size={19} /></span>
-              <div><h2 className="text-lg font-semibold text-slate-900">Choose your study format</h2><p className="mt-1 text-sm leading-5 text-slate-600">Generate notes for the way you want to learn or revise.</p></div>
+              <div><h2 className="text-lg font-semibold text-slate-900">Choose your summary</h2><p className="mt-1 text-sm leading-5 text-slate-600">Get a quick overview or a detailed newspaper digest.</p></div>
             </div>
             <label className="mt-5 block text-sm font-medium text-slate-700">
               Output language
@@ -1056,21 +1183,21 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
               <span className="mt-2 block text-xs font-normal leading-5 text-amber-700">The page script is ambiguous, so BharatVoice will not guess the language. Confirm it to enable the correct local translation model.</span>
             </label>}
             <div className="mt-4 space-y-2">
-              {(["quick", "detailed", "exam"] as const).map((style) => (
+              {(["quick", "detailed"] as const).map((style) => (
                 <button key={style} type="button" onClick={() => void generateSummary(style)} disabled={!selectedIds.length || summaryBusy !== null || (sourceLanguageNeedsConfirmation && !sourceLanguageOverride)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-rose-300 hover:bg-rose-50/60 disabled:cursor-not-allowed disabled:opacity-50">
                   <span><strong className="block text-sm font-semibold text-slate-900">{styleLabel(style)}</strong><span className="mt-1 block text-xs text-slate-500">{style === "quick" ? "Key ideas for a fast review" : style === "detailed" ? "Concepts explained in more depth" : "Prioritize exam-ready concepts and revision"}</span></span>
                   <span className="ml-3 shrink-0 text-xs font-semibold text-rose-700">{summaryBusy === style ? "Generating…" : "Generate →"}</span>
                 </button>
               ))}
             </div>
-            {!selectedIds.length && <p className="mt-3 text-xs text-slate-500">Select one processed document above to get started.</p>}
+            {!selectedIds.length && <p className="mt-3 text-xs text-slate-500">Select one processed newspaper above to get started.</p>}
           </section>
           <section className="min-h-[420px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             {summary ? (
               <article>
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                   <div><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">{styleLabel(summary.summary_style)}</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{summary.document_name}</h2></div>
-                  <span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span>
+                  <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800">{languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}</span><ReadAloudButton text={summary.summary} language={summary.response_language} /></div>
                 </div>
                 {summary.translation_applied === false && summary.requested_response_language && summary.requested_response_language !== summary.response_language && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Free offline notes stay in the source language ({languages.find((item) => item.code === summary.response_language)?.label ?? summary.response_language}). The requested language ({languages.find((item) => item.code === summary.requested_response_language)?.label ?? summary.requested_response_language}) was not translated.</p>}
                 {Boolean(summary.local_ocr_review_regions || summary.visual_regions_needing_review) && <div className="alert alert-info mt-4" role="status">{summary.local_ocr_review_regions ?? summary.visual_regions_needing_review} OCR region(s) need a human check. {summary.visual_regions_analyzed ?? 0} local model interpretation(s) are unverified. No cloud vision API was called.</div>}
@@ -1132,8 +1259,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             ) : (
               <div className="grid min-h-[360px] place-content-center text-center">
                 <Sparkles className="mx-auto text-rose-500" size={28} />
-                <h3 className="mt-3 text-base font-semibold text-slate-900">Your study notes will appear here</h3>
-                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Choose a processed document and a summary format. The generated notes will stay connected to the selected source.</p>
+                <h3 className="mt-3 text-base font-semibold text-slate-900">Your newspaper summary will appear here</h3>
+                <p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Choose a processed newspaper and a summary format. The digest stays connected to the original pages.</p>
               </div>
             )}
           </section>
@@ -1143,13 +1270,13 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
       {initialSection === "ask" && (
         <section className="flex min-h-[590px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 p-5 sm:p-6">
-            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><MessageCircleQuestion size={19} /></span><div><h2 className="text-lg font-semibold text-slate-900">Ask your study assistant</h2><p className="mt-1 text-sm text-slate-600">Answers are grounded in your selected material and include page references where available.</p></div></div>
+            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><MessageCircleQuestion size={19} /></span><div><h2 className="text-lg font-semibold text-slate-900">Ask BharatVoice about this newspaper</h2><p className="mt-1 text-sm text-slate-600">Answers are grounded in your selected material and include page references where available.</p></div></div>
           </div>
           <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
             {messages.length === 0 ? (
               <div className="mx-auto max-w-2xl rounded-xl bg-slate-50 p-5">
-                <p className="text-sm font-semibold text-slate-900">What are you trying to understand?</p>
-                <p className="mt-1 text-sm text-slate-600">Choose one of these prompts or write your own question below.</p>
+                <p className="text-sm font-semibold text-slate-900">What would you like to know about the news?</p>
+                <p className="mt-1 text-sm text-slate-600">Ask in your preferred language or use your microphone.</p>
                 <div className="mt-4 grid gap-2">
                   {suggestedQuestions.map((prompt) => <button key={prompt} type="button" disabled={!selectedIds.length} onClick={() => void askQuestion(prompt)} className="rounded-lg border border-slate-200 bg-white px-3 py-3 text-left text-sm text-slate-700 transition hover:border-rose-300 hover:bg-rose-50/50 disabled:opacity-50">{prompt}</button>)}
                 </div>
@@ -1157,7 +1284,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             ) : messages.map((message, index) => (
               <article key={index} className={"max-w-3xl rounded-xl p-4 " + (message.role === "user" ? "ml-auto bg-slate-100" : "mr-auto border border-slate-200 bg-white")}>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{message.role === "user" ? "You" : "BharatVoice"}</p>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-800">{message.content}</p>{message.role === "assistant" && <div className="mt-3"><ReadAloudButton text={message.content} language={responseLanguage} /></div>}
                 {message.sources && message.sources.length > 0 && <div className="mt-4 space-y-2 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Source references</p>{message.sources.map((source) => <div key={source.reference_id} className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong className="text-slate-800">{source.evidence_type === "web" ? "[W" + (source.reference_id - 1000) + "] Web source" : "[S" + source.reference_id + "] " + (source.evidence_type === "visual" ? "Visual observation · unverified" : source.document_name || "Learning material")}{source.page_number ? " · Page " + source.page_number : ""}</strong>{source.evidence_type === "web" && source.url ? <a href={source.url} target="_blank" rel="noreferrer" className="mt-1 block font-semibold text-rose-700 underline underline-offset-2">{source.title || source.document_name || source.url}</a> : null}<p className="mt-1 leading-5">{source.excerpt}</p></div>)}</div>}
               </article>
             ))}
@@ -1166,8 +1293,8 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             {messages.length > 0 && <p className="text-[11px] leading-5 text-slate-500">A second local model pass filters claims without supporting citations. This is a review aid, not proof that every statement is true; check important steps and equations against the cited page.</p>}
           </div>
           <form onSubmit={(event) => { event.preventDefault(); void askQuestion(question); }} className="border-t border-slate-200 p-4 sm:p-5">
-            <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask about a concept, formula, definition, or example…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
-            <div className="mt-3 flex items-center justify-between gap-3"><span className="text-xs text-slate-500">{selectedDocuments.length} source(s) · Reply in {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</span><button type="submit" disabled={!question.trim() || !selectedIds.length || chatBusy} className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{chatBusy ? "Working…" : "Ask question"}</button></div>
+            <textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={3} placeholder="Ask a question about an article or headline…" disabled={!selectedIds.length || chatBusy} className="w-full resize-y rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-slate-500">{selectedDocuments.length} newspaper(s) · Reply in {languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</span><div className="flex items-center gap-2"><VoiceQuestionButton language={responseLanguage} onTranscript={(transcript) => setQuestion((current) => current ? current + " " + transcript : transcript)} /><button type="submit" disabled={!question.trim() || !selectedIds.length || chatBusy} className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50">{chatBusy ? "Working…" : "Ask question"}</button></div></div>
           </form>
         </section>
       )}
@@ -1185,7 +1312,7 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
             <p className="mt-3 text-xs leading-5 text-slate-500">Document translation uses the optional offline IndicTrans2 model from private B2 storage. No hosted translation API is called in this workflow. Check technical terms, equations and names against the original.</p>
           </section>
           <section className="min-h-[360px] rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            {translatedDocument ? <><div className="border-b border-slate-100 pb-3"><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">TRANSLATED MATERIAL</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</h2></div><div className="mt-4 max-h-[600px] overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div></> : <div className="grid min-h-[320px] place-content-center text-center"><Languages className="mx-auto text-rose-500" size={28} /><h3 className="mt-3 text-base font-semibold text-slate-900">Your translation will appear here</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Select a source document and destination language, then start the translation.</p></div>}
+            {translatedDocument ? <><div className="border-b border-slate-100 pb-3"><p className="text-xs font-semibold uppercase tracking-wider text-rose-700">TRANSLATED MATERIAL</p><h2 className="mt-1 text-lg font-semibold text-slate-900">{languages.find((item) => item.code === responseLanguage)?.label ?? responseLanguage}</h2></div><div className="mt-3"><ReadAloudButton text={translatedDocument} language={responseLanguage} /></div><div className="mt-4 max-h-[600px] overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-slate-800">{translatedDocument}</div></> : <div className="grid min-h-[320px] place-content-center text-center"><Languages className="mx-auto text-rose-500" size={28} /><h3 className="mt-3 text-base font-semibold text-slate-900">Your translation will appear here</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-slate-500">Select a source document and destination language, then start the translation.</p></div>}
           </section>
         </div>
       )}
