@@ -174,7 +174,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     )
 
     assert "April 2027" in result.answer
-    assert result.model == "Local GGUF learning model + second-pass evidence review"
+    assert result.model == "Local GGUF newspaper assistant + second-pass evidence review"
     assert result.sources and result.sources[0].reference_id == 1
     assert result.sources[0].page_number == 1
     assert result.sources[0].chunk_id
@@ -334,7 +334,7 @@ async def test_voice_chat_keeps_spoken_and_answer_languages_independent(monkeypa
         "en",
     )
     assert result.response_language == "hi"
-    assert result.model == "Local GGUF learning model + second-pass evidence review"
+    assert result.model == "Local GGUF newspaper assistant + second-pass evidence review"
     assert "Hindi" in captured["messages"][0]["content"]
     assert "[S1]" in result.answer
 
