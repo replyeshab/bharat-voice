@@ -77,7 +77,7 @@ from app.services.local_translation import (
 from app.services.sarvam_dubbing import normalize_dubbing_language
 
 logger = structlog.get_logger(__name__)
-router = APIRouter(prefix="/ai", tags=["learning assistant"])
+router = APIRouter(prefix="/ai", tags=["newspaper assistant"])
 VIDEO_DUBBING_MAX_BYTES = 100 * 1024 * 1024
 VIDEO_DUBBING_MIME_TYPES = {
     ".mp4": "video/mp4",
@@ -1008,19 +1008,19 @@ async def learning_chat(
 ):
     document_ids = payload.document_ids or ([payload.document_id] if payload.document_id else [])
     if not document_ids:
-        message = "Choose at least one learning document to ask about."
+        message = "Choose at least one newspaper to ask about."
         raise HTTPException(422, message)
     if len(set(document_ids)) != len(document_ids):
-        raise HTTPException(422, "Choose each learning document only once.")
+        raise HTTPException(422, "Choose each newspaper only once.")
     if payload.document_id and payload.document_ids and payload.document_id not in payload.document_ids:
-        raise HTTPException(422, "The primary learning document must also appear in document_ids.")
+        raise HTTPException(422, "The primary newspaper must also appear in document_ids.")
 
     page_ranges: dict[str, tuple[int, int]] = {}
     selected_id_strings = {str(document_id) for document_id in document_ids}
     for page_range in payload.page_ranges:
         document_key = str(page_range.document_id)
         if document_key not in selected_id_strings:
-            raise HTTPException(422, "Page ranges can only be set for selected learning documents.")
+            raise HTTPException(422, "Page ranges can only be set for selected newspapers.")
         if document_key in page_ranges:
             raise HTTPException(422, "Choose one page range per learning document.")
         if page_range.last_page < page_range.first_page:
@@ -1043,14 +1043,14 @@ async def learning_chat(
             )
         )).all()
     if len(documents) != len(document_ids):
-        raise HTTPException(404, "That learning document was not found in your account.")
+        raise HTTPException(404, "That newspaper was not found in your account.")
     documents_by_id = {str(document.id): document for document in documents}
     ordered_documents = [documents_by_id[str(document_id)] for document_id in document_ids]
     if any(
         document.status.value != "completed" or not (document.ocr_text or "").strip()
         for document in ordered_documents
     ):
-        message = "Wait for document processing to finish before asking questions."
+        message = "Wait for newspaper extraction to finish before asking questions."
         raise HTTPException(409, message)
     for document in ordered_documents:
         document_key = str(document.id)
@@ -1173,7 +1173,7 @@ async def learning_chat(
         return LearningChatResponse(
             answer=_learning_abstention(response_language),
             sources=[],
-            model="BharatVoice local retrieval",
+            model="BharatVoice newspaper retrieval",
             grounded=True,
             claims_verified=False,
             response_language=response_language,
@@ -1181,12 +1181,12 @@ async def learning_chat(
 
     evidence_parts: list[str] = []
     for item in evidence:
-        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "learning material").strip()[:255]
+        document_label = re.sub(r"[\r\n\[\]]", " ", item.document_name or "newspaper").strip()[:255]
         page_label = f" [Page {item.page_number}]" if item.page_number else ""
         evidence_kind = (
             "Unverified visual model interpretation — check the original page"
             if "[VISUAL MODEL INTERPRETATION" in item.text
-            else "Learning material"
+            else "Newspaper article"
         )
         evidence_parts.append(
             f"[S{item.reference_id}] [{evidence_kind}: {document_label}]{page_label}\n{item.text}"
@@ -1220,7 +1220,7 @@ async def learning_chat(
         logger.warning("local_learning_model_unavailable", error_type=type(exc).__name__)
         raise HTTPException(
             503,
-            "The free local learning model is not provisioned on this worker. "
+            "The free local newspaper assistant model is not provisioned on this worker. "
             "Add a quantized GGUF model to private B2 storage and configure the local model settings.",
         ) from exc
 
@@ -1231,7 +1231,7 @@ async def learning_chat(
         return LearningChatResponse(
             answer=message,
             sources=[],
-            model="BharatVoice local GGUF + evidence review",
+            model="BharatVoice newspaper assistant + evidence review",
             grounded=True,
             claims_verified=False,
             response_language=response_language,
@@ -1284,7 +1284,7 @@ async def learning_chat(
     return LearningChatResponse(
         answer=verified_answer,
         sources=response_sources,
-        model="Local GGUF learning model + second-pass evidence review",
+        model="Local GGUF newspaper assistant + second-pass evidence review",
         grounded=True,
         claims_verified=all_claims_supported,
         response_language=response_language,
