@@ -401,12 +401,6 @@ function renderStudyNotes(markdown: string): ReactNode[] {
 }
 
 
-const speechLocale: Record<string, string> = {
-  en: "en-IN", bn: "bn-IN", hi: "hi-IN", as: "as-IN", or: "or-IN",
-  ta: "ta-IN", te: "te-IN", gu: "gu-IN", kn: "kn-IN", ml: "ml-IN",
-  mr: "mr-IN", pa: "pa-IN", ur: "ur-IN", ne: "ne-NP",
-};
-
 function ReadAloudButton({ text, language }: { text: string; language: string }) {
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
