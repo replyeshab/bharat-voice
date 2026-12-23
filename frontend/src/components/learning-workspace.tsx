@@ -70,6 +70,13 @@ type NewspaperBlock = {
   block_id?: string | null;
   text: string;
   layout_tag?: string | null;
+  ocr_verification?: {
+    status: string;
+    similarity?: number;
+    numbers_match?: boolean;
+    needs_human_review: boolean;
+    reason?: string | null;
+  } | null;
   classification?: {
     kind: string;
     confidence: number;
@@ -81,6 +88,12 @@ type NewspaperBlock = {
 
 type SummaryResult = {
   newspaper_warning?: string | null;
+  ocr_verification?: {
+    provider?: string;
+    needs_review?: number;
+    pages?: Array<{ checked?: number; corroborated?: number; disagreement?: number; partial_agreement?: number; not_verified?: number; needs_review?: number }>;
+    policy?: string;
+  };
   newspaper_classification?: {
     news_candidates?: number;
     articles?: number;
@@ -1247,6 +1260,11 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                 {summary.newspaper_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.newspaper_warning}</p>}
                 {summary.newspaper_classification && <section className="mt-4 rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Newspaper content separation</h3><span className="text-[10px] font-medium uppercase tracking-wide text-amber-700">Automatic candidates · verify</span></div>
+                  {summary.ocr_verification && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                    <strong className="block">Independent OCR cross-check</strong>
+                    <span className="mt-1 block">Second engine: {summary.ocr_verification.provider ?? "local Tesseract"} · {summary.ocr_verification.needs_review ?? 0} block(s) require review.</span>
+                    <span className="mt-1 block">Agreement is a cross-check, not proof of correctness. Conflicting or unchecked text is excluded from automatic article extraction.</span>
+                  </div>}
                   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.articles ?? 0}</strong><span className="text-[11px] text-slate-600">Article candidates</span></div>
                     <div className="rounded-lg bg-slate-50 p-3"><strong className="block text-lg text-slate-900">{summary.newspaper_classification.advertisements ?? 0}</strong><span className="text-[11px] text-slate-600">Ads</span></div>
