@@ -6,6 +6,7 @@ weights at runtime and never falls back to a hosted translation provider.
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 import unicodedata
 from pathlib import Path
