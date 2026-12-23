@@ -420,6 +420,7 @@ function ReadAloudButton({ text, language }: { text: string; language: string })
       return;
     }
     if (audioRef.current && audioRef.current.paused) {
+      if (audioRef.current.ended) audioRef.current.currentTime = 0;
       await audioRef.current.play();
       setPlaying(true);
       return;
