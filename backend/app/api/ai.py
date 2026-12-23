@@ -475,7 +475,7 @@ async def education_summary(
     newspaper = newspaper if isinstance(newspaper, dict) else {}
     news_blocks = newspaper.get("news_blocks", [])
     news_blocks = news_blocks if isinstance(news_blocks, list) else []
-    if newspaper.get("version") != "newspaper-classifier-v1":
+    if newspaper.get("version") != "newspaper-classifier-v2":
         raise HTTPException(
             409,
             "This newspaper was processed before article/ad separation was available. Reprocess the PDF before generating a newspaper digest.",
@@ -1087,7 +1087,7 @@ async def learning_chat(
         except (TypeError, json.JSONDecodeError):
             structure = {}
         newspaper = structure.get("newspaper", {}) if isinstance(structure, dict) else {}
-        if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v1":
+        if not isinstance(newspaper, dict) or newspaper.get("version") != "newspaper-classifier-v2":
             raise HTTPException(
                 409,
                 f"{document.original_filename} needs reprocessing before newspaper Q&A can exclude advertisements safely.",
