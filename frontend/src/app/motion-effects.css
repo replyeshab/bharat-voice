@@ -87,3 +87,16 @@
   .ed-live-dot,.ed-hero:after { animation:none!important; }
   .ed-stat { transition:none!important; }
 }
+
+
+/* Carry the same warm, energetic visual language through every workspace route. */
+.workspace-content { position:relative; isolation:isolate; }
+.workspace-content:before { content:""; position:fixed; z-index:-1; top:9vh; right:-18vw; width:min(48vw,680px); height:min(48vw,680px); border-radius:50%; pointer-events:none; background:radial-gradient(circle,rgba(203,128,108,.075),rgba(151,139,190,.035) 38%,transparent 70%); filter:blur(12px); animation:workspace-ambient-drift 28s ease-in-out infinite alternate; }
+.workspace-content :where(.card,.upload-card,.instructions-card,.summary-card,.document-card,.history-card,.panel,.reader-panel) { position:relative; }
+.workspace-content :where(.card,.upload-card,.instructions-card,.summary-card,.document-card,.history-card,.panel,.reader-panel):after { content:""; position:absolute; inset:0; border-radius:inherit; opacity:0; pointer-events:none; background:linear-gradient(115deg,rgba(218,150,128,.07),transparent 42%,rgba(150,145,190,.045)); transition:opacity .3s ease; }
+.workspace-content :where(.card,.upload-card,.instructions-card,.summary-card,.document-card,.history-card,.panel,.reader-panel):hover:after { opacity:1; }
+.workspace-content :where(.page-heading,.section-heading) { animation:workspace-heading-arrive .55s cubic-bezier(.22,1,.36,1) both; }
+@keyframes workspace-ambient-drift { from { transform:translate3d(0,-2%,0) scale(.92); } to { transform:translate3d(-9%,7%,0) scale(1.08); } }
+@keyframes workspace-heading-arrive { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:translateY(0); } }
+@media(max-width:700px) { .workspace-content:before { top:14vh; right:-42vw; width:90vw; height:90vw; opacity:.65; } }
+@media(prefers-reduced-motion:reduce) { .workspace-content:before { animation:none!important; } .workspace-content :where(.page-heading,.section-heading) { animation:none!important; } }
