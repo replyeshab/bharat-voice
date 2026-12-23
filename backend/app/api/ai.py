@@ -1113,7 +1113,7 @@ async def learning_chat(
     document_languages = set()
     for document in ordered_documents:
         stored_language = (document.source_language or "").lower().split("-", 1)[0]
-        if stored_language not in {"", "auto", "unknown"} and document.language_confidence is None:
+        if stored_language not in {"", "auto", "unknown"} and getattr(document, "language_confidence", None) is None:
             document_languages.add(stored_language)
         else:
             detected = await asyncio.to_thread(
