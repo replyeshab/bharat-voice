@@ -114,3 +114,16 @@ def test_explicit_ad_label_is_still_classified_when_ocr_needs_review():
     })
     assert result["kind"] == "advertisement"
     assert result["include_in_news"] is False
+
+
+def test_long_unlabelled_block_is_review_only_not_automatically_news():
+    result = classify_newspaper_block({
+        "layout_tag": "",
+        "text": (
+            "The local authority announced a major public infrastructure project "
+            "that will connect several communities across the district."
+        ),
+    })
+    assert result["kind"] == "ambiguous"
+    assert result["include_in_news"] is False
+    assert result["needs_review"] is True
