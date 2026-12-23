@@ -191,6 +191,10 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
                     page_articles.append(current_article)
                     current_article = None
                 review.append(item)
+            else:
+                if current_article and current_article.get("blocks"):
+                    page_articles.append(current_article)
+                    current_article = None
         if current_article and current_article.get("blocks"):
             page_articles.append(current_article)
         for article_index, article in enumerate(page_articles, start=1):
