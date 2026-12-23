@@ -146,7 +146,15 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
             "The project will serve 42 neighbourhoods and construction will begin in April 2027."
         ),
     )
-    document.ocr_structured = _classified_newspaper_structure(document.ocr_text)
+    article_text = document.ocr_text.split("\\n", 1)[1]
+    document.ocr_text += "\\nBUY NOW: call 9876543210 for a special offer."
+    document.ocr_structured = json.dumps({
+        "newspaper": {
+            "version": "newspaper-classifier-v1",
+            "articles": [{"page": 1, "headline": None, "text": article_text}],
+            "advertisements": [{"page": 1, "text": "BUY NOW: call 9876543210 for a special offer."}],
+        }
+    })
 
     class FakeDatabase:
         async def scalar(self, statement):
@@ -182,6 +190,7 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
     assert result.sources[0].retrieval_method == "bm25"
     assert result.sources[0].bm25_score > 0
     assert "[S1]" in captured["messages"][-1]["content"]
+    assert "BUY NOW" not in captured["messages"][-1]["content"]
 
 
 @pytest.mark.asyncio
