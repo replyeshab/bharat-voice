@@ -220,64 +220,221 @@ def generate_concept_map(
     return None
 
 
+def _newspaper_sentence_units(text: str) -> list[str]:
+    """Split OCR paragraphs into readable source sentences without rewriting them."""
+    units: list[str] = []
+    abbreviations = re.compile(
+        r"\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e|no|u\.s|u\.k)\.$",
+        re.IGNORECASE,
+    )
+    for raw_line in str(text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = re.split(r"(?<=[.!?।॥؟])\s+", line)
+        merged: list[str] = []
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            if merged and abbreviations.search(merged[-1]):
+                merged[-1] = f"{merged[-1]} {part}"
+            else:
+                merged.append(part)
+        units.extend(merged)
+    return units
+
+
+def _newspaper_sentence_tokens(value: str) -> set[str]:
+    return {
+        token.casefold()
+        for token in TOKEN_RE.findall(value)
+        if len(token) > 1
+    }
+
+
+def _select_newspaper_evidence(
+    text: str,
+    *,
+    headline: str,
+    limit: int,
+) -> list[str]:
+    """Select salient, non-redundant sentences; return exact source spans only."""
+    sentences = _newspaper_sentence_units(text)
+    if not sentences:
+        return []
+
+    stopwords = {
+        "a", "an", "and", "are", "as", "at", "be", "been", "by", "for",
+        "from", "had", "has", "have", "he", "her", "his", "in", "into",
+        "is", "it", "its", "of", "on", "or", "said", "she", "that",
+        "the", "their", "them", "there", "this", "to", "was", "were",
+        "will", "with", "would", "after", "before", "about", "over",
+        "under", "who", "which", "while", "when", "where", "what",
+    }
+    token_sets = [
+        {token for token in _newspaper_sentence_tokens(sentence) if token not in stopwords}
+        for sentence in sentences
+    ]
+    document_frequency: Counter[str] = Counter(
+        token for token_set in token_sets for token in token_set
+    )
+    headline_tokens = {
+        token for token in _newspaper_sentence_tokens(headline) if token not in stopwords
+    }
+    total = max(1, len(sentences))
+    ranked: list[tuple[float, int, str, set[str]]] = []
+
+    for index, (sentence, tokens) in enumerate(zip(sentences, token_sets)):
+        if not tokens:
+            continue
+        lexical = sum(
+            1.0 + (total - document_frequency[token]) / total
+            for token in tokens
+        ) / (len(tokens) ** 0.5)
+        lead_bonus = 0.65 / (1.0 + index * 0.35)
+        headline_overlap = (
+            len(tokens & headline_tokens) / len(tokens | headline_tokens)
+            if headline_tokens else 0.0
+        )
+        numeric_bonus = 0.22 if re.search(r"\d", sentence) else 0.0
+        entity_bonus = 0.12 * len(re.findall(r"\b[A-Z][\w'-]{2,}\b", sentence))
+        word_count = len(TOKEN_RE.findall(sentence))
+        length_adjustment = 0.18 if 7 <= word_count <= 38 else (-0.2 if word_count < 5 else -0.08)
+        score = lexical + lead_bonus + headline_overlap * 0.45 + numeric_bonus + entity_bonus + length_adjustment
+        ranked.append((score, index, sentence, tokens))
+
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    chosen: list[tuple[int, str, set[str]]] = []
+    for _, index, sentence, tokens in ranked:
+        if headline_tokens and len(tokens & headline_tokens) / max(1, len(tokens | headline_tokens)) >= 0.88:
+            continue
+        redundant = False
+        for _, _, existing_tokens in chosen:
+            overlap = len(tokens & existing_tokens) / max(1, min(len(tokens), len(existing_tokens)))
+            if overlap >= 0.82:
+                redundant = True
+                break
+        if redundant:
+            continue
+        chosen.append((index, sentence, tokens))
+        if len(chosen) >= limit:
+            break
+
+    return [sentence for _, sentence, _ in sorted(chosen, key=lambda item: item[0])]
+
+
 def summarize_newspaper_content(
     articles: list[dict[str, Any]],
     *,
     style: str = "quick",
 ) -> str:
-    """Build an extractive newspaper digest from classified article candidates.
+    """Create an evidence-preserving, story-by-story newspaper digest.
 
-    Every bullet is a verbatim source span with its page number. Advertisement
-    blocks are never accepted by this function; callers must pass classified
-    editorial article candidates only.
+    In production, articles carrying layout blocks are rebuilt only from blocks
+    that are explicitly editorial, high-confidence, and independently OCR
+    corroborated. Advertisement, classified, ambiguous, and unverified blocks
+    are never included. Selected bullets are exact contiguous source spans.
     """
     if style not in {"quick", "detailed"}:
         raise ValueError("Choose quick or detailed newspaper digest mode.")
-    valid = [
-        item for item in articles
-        if isinstance(item, dict) and str(item.get("text") or "").strip()
-    ]
+
+    valid: list[dict[str, Any]] = []
+    for item in articles:
+        if not isinstance(item, dict) or item.get("include_in_news") is False:
+            continue
+        classification = item.get("classification")
+        if isinstance(classification, dict) and (
+            classification.get("include_in_news") is False
+            or classification.get("needs_review") is True
+        ):
+            continue
+
+        raw = str(item.get("text") or "").strip()
+        blocks = item.get("blocks")
+        if isinstance(blocks, list) and blocks:
+            verified_parts: list[str] = []
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                block_class = block.get("classification")
+                verification = block.get("ocr_verification")
+                if not isinstance(block_class, dict):
+                    continue
+                if block_class.get("include_in_news") is not True:
+                    continue
+                if block_class.get("needs_review") is True:
+                    continue
+                try:
+                    confidence = float(block_class.get("confidence", 0))
+                except (TypeError, ValueError):
+                    confidence = 0.0
+                if confidence < 0.75:
+                    continue
+                if not isinstance(verification, dict) or verification.get("status") != "corroborated":
+                    continue
+                block_text = str(block.get("text") or "").strip()
+                if block_text:
+                    verified_parts.append(block_text)
+            raw = "\n".join(verified_parts).strip()
+        if raw:
+            valid.append({**item, "text": raw})
+
     if not valid:
-        raise ValueError("No classified newspaper articles are available to summarize.")
+        raise ValueError(
+            "No independently verified editorial article text is available. "
+            "Review OCR and article classification before generating a digest."
+        )
 
     lines = ["# Newspaper digest", ""]
+    per_article = 2 if style == "quick" else 5
     if style == "quick":
         lines.extend(["## Main headlines and essential facts", ""])
-        per_article = 2
     else:
         lines.extend(["## Story-by-story digest", ""])
-        per_article = 5
 
-    source_spans: list[str] = []
+    source_spans: list[tuple[str, str]] = []
+    included_articles = 0
     for index, article in enumerate(valid, start=1):
+        raw = str(article["text"]).strip()
+        headline = str(article.get("headline") or "").strip()
+        if headline and not verify_source_excerpt(raw, headline):
+            headline = ""
         page = article.get("page")
         try:
             page_number = int(page) if page is not None else None
         except (TypeError, ValueError):
             page_number = None
-        raw = str(article.get("text") or "").strip()
-        headline = str(article.get("headline") or "").strip()
+
+        candidates = _select_newspaper_evidence(raw, headline=headline, limit=per_article)
+        if not candidates:
+            candidates = _newspaper_sentence_units(raw)[:1]
+        if not candidates:
+            continue
+
+        included_articles += 1
         if headline:
             lines.append(f"### {headline} [Page {page_number}]" if page_number else f"### {headline}")
+            source_spans.append((raw, headline))
         else:
             lines.append(f"### Story {index} · Page {page_number}" if page_number else f"### Story {index}")
-        body_lines = [line.strip() for line in raw.splitlines() if line.strip()]
-        if headline and body_lines and _normalise(body_lines[0]) == _normalise(headline):
-            body_lines = body_lines[1:]
-        candidates = _ranked_verbatim_items(body_lines or [raw], per_article)
-        if not candidates and raw:
-            candidates = [raw]
+
         for candidate in candidates:
-            source_spans.append(candidate)
+            source_spans.append((raw, candidate))
             lines.append(f"- {_cite(candidate, page_number)}")
         lines.append("")
 
+    if included_articles == 0:
+        raise ValueError("No readable, verified article sentences could be selected for the digest.")
+
     lines.extend([
-        "> This digest uses classified news-text candidates only. Advertisements and classifieds are kept separate. OCR and article boundaries can still be imperfect; verify names, dates, figures and quotations against the cited newspaper page.",
+        "> Evidence-preserving digest: each bullet is copied from the verified article text. "
+        "Advertisements and classifieds are excluded. OCR, article boundaries and source reporting "
+        "can still contain errors; check the cited page before relying on names, dates, figures or quotations.",
         "",
     ])
     result = "\n".join(lines).strip()
-    for excerpt in source_spans:
-        if not verify_source_excerpt("\n".join(str(item.get("text") or "") for item in valid), excerpt):
-            raise RuntimeError("Newspaper summary grounding invariant failed; unsupported text was rejected.")
+    for source_text, excerpt in source_spans:
+        if not verify_source_excerpt(source_text, excerpt):
+            raise RuntimeError("Newspaper summary grounding invariant failed; an unsupported excerpt was rejected.")
     return result
