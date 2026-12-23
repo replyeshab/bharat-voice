@@ -23,6 +23,7 @@ from pytesseract import Output
 
 from app.core.config import settings
 from app.services.image_documents import SUPPORTED_IMAGE_TYPES, image_document_to_pdf
+from app.services.newspaper_intelligence import build_newspaper_structure
 from app.services.local_document_parser import extract_document_with_paddleocr_vl
 from app.services.local_math_ocr import recognize_formula_candidates
 from app.services.local_visual_understanding import (
