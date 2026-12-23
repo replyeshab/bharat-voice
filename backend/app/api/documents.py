@@ -89,6 +89,7 @@ async def newspaper_content(
     return {
         "document_id": str(document.id),
         "classification_status": newspaper.get("status"),
+        "ocr_verification": structure.get("ocr_verification", {}) if isinstance(structure, dict) else {},
         "counts": newspaper.get("counts", {}),
         "editorial_text": editorial_text[:100000],
         "articles": articles[:80],
