@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { Copy, KeyRound, Moon, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
+import { Moon, ShieldCheck, Sun, Trash2, UserRound } from "lucide-react";
 import { PageTitle, StatusPill } from "@/components/ui";
 import { useAuth } from "@/components/auth-provider";
 import { useTheme } from "@/components/theme-provider";
@@ -85,7 +85,7 @@ export default function SettingsPage() {
       <PageTitle
         eyebrow="PREFERENCES & PRIVACY"
         title="Make it feel like yours."
-        subtitle="Manage how Bharat Voice looks, how your documents are handled, and how the browser extension connects."
+        subtitle="Manage your reading preferences, language and uploaded newspaper files."
       />
       <div className="settings-grid">
         <section className="card settings-card">
