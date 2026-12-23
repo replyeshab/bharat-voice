@@ -733,6 +733,7 @@ async def education_summary(
         "concept_map_warning": concept_map_warning,
         "summary_style": payload.summary_style,
         "newspaper_classification": newspaper.get("counts", {}),
+        "ocr_verification": document_structure.get("ocr_verification", {}),
         "newspaper_warning": newspaper_warning,
         "newspaper_content": {
             "news_blocks": news_blocks[:80],
