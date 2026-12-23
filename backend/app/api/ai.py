@@ -494,8 +494,8 @@ async def education_summary(
                 page_number = 1
             if text_value:
                 page_groups.setdefault(page_number, []).append(text_value)
-        candidate_text = "\\n\\n".join(
-            f"--- Page {page_number} ---\\n" + "\\n".join(parts)
+        candidate_text = "\n\n".join(
+            f"--- Page {page_number} ---\n" + "\n".join(parts)
             for page_number, parts in sorted(page_groups.items())
         ).strip()
         if candidate_text:
