@@ -68,3 +68,22 @@ def test_newspaper_structure_preserves_source_text_and_separates_inventory():
     assert result["news_blocks"][0]["text"] == original
     assert result["advertisements"][0]["text"] == "Contact our office today."
     assert result["policy"]["source_ocr_is_immutable"] is True
+
+def test_article_grouping_stops_at_advertisement_boundaries():
+    pages = [{
+        "page_num": 1,
+        "blocks": [
+            {"block_id": "headline", "layout_tag": "headline", "text": "Council approves new transport plan"},
+            {"block_id": "body-1", "layout_tag": "paragraph", "text": "The council approved a new transport plan after a public consultation."},
+            {"block_id": "ad", "layout_tag": "advertisement", "text": "Contact our office today."},
+            {"block_id": "headline-2", "layout_tag": "headline", "text": "Hospitals expand emergency services"},
+            {"block_id": "body-2", "layout_tag": "paragraph", "text": "Hospitals will extend emergency services across the district next month."},
+        ],
+    }]
+    result = build_newspaper_structure(pages)
+
+    assert len(result["articles"]) == 2
+    assert result["articles"][0]["headline"] == "Council approves new transport plan"
+    assert "Hospitals expand" not in result["articles"][0]["text"]
+    assert result["articles"][1]["headline"] == "Hospitals expand emergency services"
+    assert result["counts"]["advertisements"] == 1
