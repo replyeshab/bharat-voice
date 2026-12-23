@@ -87,9 +87,9 @@ def test_math_tokenization_preserves_single_letter_variables_and_constants():
 
 def test_math_retrieval_matches_variable_names_and_numeric_constants():
     source = (
-        "--- Page 1 ---\\n"
-        "Let x = 2. The function is y = 2x + 1.\\n"
-        "--- Page 2 ---\\n"
+        "--- Page 1 ---\n"
+        "Let x = 2. The function is y = 2x + 1.\n"
+        "--- Page 2 ---\n"
         "A graph has vertices and edges."
     )
     evidence = retrieve_evidence(source, "For x = 2, what is y?", limit=2)
@@ -146,8 +146,8 @@ async def test_learning_chat_is_document_scoped_and_returns_cited_source_passage
             "The project will serve 42 neighbourhoods and construction will begin in April 2027."
         ),
     )
-    article_text = document.ocr_text.split("\\n", 1)[1]
-    document.ocr_text += "\\nBUY NOW: call 9876543210 for a special offer."
+    article_text = document.ocr_text.split("\n", 1)[1]
+    document.ocr_text += "\nBUY NOW: call 9876543210 for a special offer."
     document.ocr_structured = json.dumps({
         "newspaper": {
             "version": "newspaper-classifier-v1",
