@@ -9,14 +9,14 @@ import { useTheme } from "@/components/theme-provider";
 
 const workspaceLinks = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/scan", label: "Notes & PDFs", icon: FileScan },
+  { href: "/scan", label: "Newspaper PDFs", icon: FileScan },
 ];
 
 const learningLinks = [
-  { href: "/summaries", label: "Study summaries", icon: BookOpenText },
-  { href: "/ask", label: "Ask your materials", icon: MessageCircleQuestion },
+  { href: "/summaries", label: "Summaries", icon: BookOpenText },
+  { href: "/ask", label: "Ask BharatVoice", icon: MessageCircleQuestion },
   { href: "/translate", label: "Translate", icon: Languages },
-  { href: "/video", label: "Video learning", icon: PlayCircle },
+  { href: "/video", label: "Listen to news", icon: PlayCircle },
 ];
 
 const libraryLinks = [
