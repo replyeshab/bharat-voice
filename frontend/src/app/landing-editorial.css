@@ -718,3 +718,128 @@
  .distance-word,.mission-stamp,.mission-stamp > *,.closing-orbit-one,.closing-orbit-two { animation:none !important; }
  .experience-console,.experience-tab,.steps-row,.faq-item { transition:none !important; }
 }
+
+
+/* Contrast repair: the current kinetic hero is light, so the public nav must
+   use the paper/ink palette rather than the older dark-hero white treatment. */
+.public-page--cinematic > .cinematic-nav {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 120 !important;
+  width: 100% !important;
+  min-height: 76px !important;
+  margin: 0 !important;
+  padding: 0 max(24px,calc((100vw - 1360px)/2)) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: clamp(18px,3vw,42px) !important;
+  border: 0 !important;
+  border-bottom: 1px solid rgba(45,25,38,.12) !important;
+  background: rgba(251,248,250,.94) !important;
+  color: #211820 !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.25) !important;
+  backdrop-filter: blur(18px) saturate(1.25) !important;
+  box-shadow: 0 8px 28px rgba(42,20,34,.045) !important;
+}
+.public-page--cinematic .cinematic-brand-type { color:#211820 !important; }
+.public-page--cinematic .cinematic-brand-type small { color:#8b7b85 !important; }
+.public-page--cinematic .cinematic-nav-links a {
+  color:#51434d !important;
+  font-size:10px !important;
+  font-weight:700 !important;
+  letter-spacing:.045em !important;
+  text-shadow:none !important;
+}
+.public-page--cinematic .cinematic-nav-links a:hover,
+.public-page--cinematic .cinematic-nav-links a:focus-visible { color:#bd3478 !important; }
+.public-page--cinematic .cinematic-nav-cta {
+  min-height:42px !important;
+  border:1px solid #d94b91 !important;
+  background:#d94b91 !important;
+  color:#fff !important;
+  box-shadow:0 8px 22px rgba(217,75,145,.16) !important;
+}
+.public-page--cinematic .cinematic-nav-cta:hover {
+  background:#bd3478 !important;
+  color:#fff !important;
+  box-shadow:0 12px 28px rgba(217,75,145,.25) !important;
+}
+.public-page--cinematic .cinematic-menu-toggle {
+  color:#211820 !important;
+  background:#f8e6ef !important;
+  border:1px solid #efd0df !important;
+  border-radius:8px !important;
+}
+.public-page--cinematic .cinematic-nav-mobile-cta {
+  color:#fff !important;
+  background:#d94b91 !important;
+  border-radius:4px !important;
+}
+.public-page--cinematic .kinetic-hero { scroll-margin-top:76px; }
+.public-page--cinematic main section[id] { scroll-margin-top:88px; }
+
+/* More dimensional movement: slow light drift, layered parallax-like float,
+   and gentle hover response. Keep transforms isolated from orbit rotation. */
+@media (prefers-reduced-motion:no-preference) {
+  .public-page--cinematic .kinetic-hero-art:after {
+    content:"";
+    position:absolute;
+    z-index:1;
+    inset:-35%;
+    pointer-events:none;
+    background:conic-gradient(from 0deg at 50% 50%,transparent 0deg,rgba(238,120,173,.075) 55deg,transparent 115deg,rgba(255,255,255,.035) 190deg,transparent 260deg);
+    mix-blend-mode:screen;
+    animation:bv-light-sweep 28s linear infinite;
+  }
+  .public-page--cinematic .kinetic-art-grid { animation:bv-grid-drift 34s linear infinite; }
+  .public-page--cinematic .kinetic-art-core { animation:bv-core-breathe 6.5s ease-in-out infinite,bv-core-hover 12s ease-in-out infinite; }
+  .public-page--cinematic .kinetic-hero-art { animation:bv-art-hover 11s ease-in-out infinite; }
+  .public-page--cinematic .type-orbit-a { animation:bv-orbit-drift 58s linear infinite; }
+  .public-page--cinematic .type-orbit-b { animation:bv-orbit-drift-reverse 47s linear infinite; }
+  .public-page--cinematic .type-orbit-c { animation:bv-orbit-drift 39s linear infinite; }
+  .public-page--cinematic .preview-explainer { animation:bv-copy-enter .8s cubic-bezier(.2,.8,.2,1) both; }
+  .public-page--cinematic .preview-icon { transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s ease; }
+  .public-page--cinematic .experience-console:hover .preview-icon { transform:translateY(-4px) rotate(-5deg); box-shadow:0 10px 26px rgba(217,75,145,.2); }
+  .public-page--cinematic .kinetic-primary,
+  .public-page--cinematic .kinetic-secondary,
+  .public-page--cinematic .language-library-link,
+  .public-page--cinematic .distance-link,
+  .public-page--cinematic .footer-enter { transition:transform .3s ease,color .3s ease,background .3s ease,box-shadow .3s ease; }
+  .public-page--cinematic .kinetic-primary:hover { transform:translateY(-4px) scale(1.015); }
+  .public-page--cinematic .kinetic-secondary:hover,
+  .public-page--cinematic .language-library-link:hover,
+  .public-page--cinematic .distance-link:hover,
+  .public-page--cinematic .footer-enter:hover { transform:translateX(4px); }
+}
+@keyframes bv-light-sweep { to { transform:rotate(360deg); } }
+@keyframes bv-art-hover { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-7px); } }
+@keyframes bv-core-hover { 0%,100% { translate:0 0; } 50% { translate:0 -5px; } }
+
+@media(max-width:760px) {
+  .public-page--cinematic > .cinematic-nav {
+    min-height:70px !important;
+    padding:0 18px !important;
+  }
+  .public-page--cinematic .cinematic-nav-links {
+    top:calc(100% + 8px) !important;
+    right:18px !important;
+    left:18px !important;
+    padding:14px !important;
+    background:rgba(251,248,250,.98) !important;
+    border:1px solid #eadde4 !important;
+    box-shadow:0 20px 45px rgba(35,18,29,.14) !important;
+    -webkit-backdrop-filter:blur(18px) !important;
+    backdrop-filter:blur(18px) !important;
+  }
+  .public-page--cinematic .cinematic-nav-links a { color:#51434d !important; }
+  .public-page--cinematic .cinematic-nav-links a:hover { color:#bd3478 !important; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .public-page--cinematic .kinetic-hero-art:after,
+  .public-page--cinematic .kinetic-art-grid,
+  .public-page--cinematic .kinetic-art-core,
+  .public-page--cinematic .kinetic-hero-art,
+  .public-page--cinematic .type-orbit-a,
+  .public-page--cinematic .type-orbit-b,
+  .public-page--cinematic .type-orbit-c { animation:none !important; }
+}
