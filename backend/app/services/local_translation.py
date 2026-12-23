@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,20 @@ class LocalTranslationError(RuntimeError):
 
 def _normalise_language(value: str) -> str:
     return (value or "").strip().lower().replace("_", "-").split("-", 1)[0]
+
+
+def _numeric_fingerprint(text: str) -> list[str]:
+    """Normalize digit scripts and compare numbers without locale separators."""
+    normalized = "".join(
+        str(unicodedata.digit(char)) if char.isdigit() else char
+        for char in (text or "")
+    )
+    values = re.findall(r"(?<!\w)\d+(?:[.,:/-]\d+)*(?:\s?%)?", normalized)
+    return sorted(
+        "".join(char for char in value if char.isdigit())
+        + ("%" if "%" in value else "")
+        for value in values
+    )
 
 
 def _model_family(source: str, target: str) -> str:
@@ -193,7 +208,12 @@ def translate_text_sync(text: str, source_language: str, target_language: str, m
     for index in range(len(paragraphs)):
         pieces = translated_by_paragraph.get(index, [])
         translated_paragraphs.append(" ".join(piece for piece in pieces if piece))
-    return "\n".join(translated_paragraphs).strip()
+    result = "\n".join(translated_paragraphs).strip()
+    if _numeric_fingerprint(text) != _numeric_fingerprint(result):
+        raise LocalTranslationError(
+            "Translation changed or omitted numeric facts. The original newspaper text was preserved; verify dates, amounts and figures against the source."
+        )
+    return result
 
 
 async def translate_text(text: str, source_language: str, target_language: str) -> str:
