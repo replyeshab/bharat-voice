@@ -83,6 +83,7 @@ type SummaryResult = {
   newspaper_warning?: string | null;
   newspaper_classification?: {
     news_candidates?: number;
+    articles?: number;
     advertisements?: number;
     classifieds?: number;
     advertisement_candidates?: number;
@@ -1277,41 +1278,6 @@ export function LearningWorkspace({ initialDocumentId, initialSection = "summari
                     <p className="px-3 py-2 text-[11px] text-amber-700">{table.note}</p>
                   </div>)}</div>
                 </section>}
-                {Boolean(summary.formula_candidates?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Formula recognition candidates</h3><span className="text-xs text-slate-500">Unverified · check against source</span></div>
-                  <div className="mt-3 space-y-3">
-                    {summary.formula_candidates?.map((candidate, index) => <div key={candidate.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-700">Page {candidate.page ?? "—"}</strong><span className="text-xs text-slate-500">{candidate.independent_candidates_agree === true ? "Independent candidates agree (not proof)" : candidate.independent_candidates_agree === false ? "Candidates disagree · review" : "Single candidate · review"}</span></div>
-                      {candidate.ocr_text && <p className="mb-2 text-xs text-slate-600">PaddleOCR-VL formula OCR · original output: <code className="break-words">{candidate.paddle_ocr_formula_text || candidate.ocr_text}</code></p>}
-                      {candidate.pix2text_latex_candidate && <div className="mb-3 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-xs font-medium text-slate-600">Pix2Text candidate · unverified</p><div className="overflow-x-auto"><MathExpression latex={candidate.pix2text_latex_candidate} displayMode /></div><button type="button" onClick={() => void speakMath(candidate.pix2text_latex_candidate!, (candidate.region_id ?? String(index)) + "-pix2text")} disabled={mathSpeechBusy !== null} className="mt-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">{mathSpeechBusy === (candidate.region_id ?? String(index)) + "-pix2text" ? "Preparing audio…" : "Read Pix2Text formula aloud"}</button></div>}
-                      {candidate.vision_latex_candidate && <div className="rounded-lg bg-slate-50 p-3"><p className="mb-2 text-xs font-medium text-slate-600">Vision model candidate · unverified</p><div className="overflow-x-auto"><MathExpression latex={candidate.vision_latex_candidate} displayMode /></div><button type="button" onClick={() => void speakMath(candidate.vision_latex_candidate!, (candidate.region_id ?? String(index)) + "-vision")} disabled={mathSpeechBusy !== null} className="mt-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">{mathSpeechBusy === (candidate.region_id ?? String(index)) + "-vision" ? "Preparing audio…" : "Read vision formula aloud"}</button></div>}
-                    </div>)}
-                  </div>
-                </section>}
-                {false && summary.concept_map && <ConceptMapView map={summary.concept_map} />}
-                {Boolean(summary.concept_map_warning) && <p className="mt-3 text-xs text-amber-700">Automatic concept maps are disabled in free offline mode to avoid inventing unsupported relationships.</p>}
-                {Boolean(summary.visual_observations?.length) && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">OCR regions needing review</h3><span className="text-xs text-slate-500">Original OCR preserved · local candidates unverified</span></div>
-                  <div className="mt-3 space-y-3">
-                    {summary.visual_observations?.map((item, index) => <div key={item.region_id ?? index} className="rounded-lg border border-slate-100 p-3">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{item.detected_kind} · Page {item.page ?? "—"}</p>
-                      {item.ocr_text && <p className="mt-2 text-xs text-slate-600">Original OCR text (preserved): <code className="break-words">{item.ocr_text}</code></p>}{item.ocr_confidence != null && <p className="mt-1 text-xs text-slate-500">OCR confidence: {Math.round(item.ocr_confidence * 100)}% · verify against the page</p>}
-                      {item.transcription ? <div className="mt-2 rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-semibold uppercase text-amber-800">{["formula", "mathematical_formula", "equation", "expression"].includes(item.detected_kind) ? "Math transcription candidate · unverified" : "Local handwriting transcription candidate · unverified"}</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-800">{item.transcription}</p></div> : <p className="mt-2 text-xs text-amber-700">{["embedded_image_or_diagram", "vector_graphic_or_diagram", "image", "figure", "diagram", "chart", "graph", "illustration", "flowchart", "plot", "schematic", "infographic", "picture", "graphic"].includes(item.detected_kind) ? "Image/diagram region detected. A local vision description, when available, is only a candidate; inspect labels, arrows and values against the original page." : ["formula", "mathematical_formula", "equation", "expression"].includes(item.detected_kind) ? "Mathematical region detected. PaddleOCR-VL source text is preserved above; the Qwen LaTeX candidate was not available. Compare the original symbols with the source image." : "No local handwriting candidate is available for this region. Compare the original OCR text with the source image."}</p>}
-                      {item.latex_candidate && <div className="mt-2 rounded-lg bg-slate-50 p-3"><p className="mb-2 text-[10px] font-semibold uppercase text-slate-500">Formula candidate · unverified</p><MathExpression latex={item.latex_candidate} displayMode /></div>}
-                      {item.structural_description && <p className="mt-2 text-sm leading-6 text-slate-800">{item.structural_description}</p>}
-                      {item.labels != null && <p className="mt-2 text-xs text-slate-600">Labels: {typeof item.labels === "string" ? item.labels : JSON.stringify(item.labels)}</p>}
-                      {item.relationships != null && <p className="mt-2 text-xs text-slate-600">Relationships: {typeof item.relationships === "string" ? item.relationships : JSON.stringify(item.relationships)}</p>}
-                      {item.uncertainties != null && <p className="mt-2 text-xs text-amber-700">Uncertainties: {typeof item.uncertainties === "string" ? item.uncertainties : JSON.stringify(item.uncertainties)}</p>}
-                    </div>)}
-                  </div>
-                </section>}
-                {false && summary.conceptual_explanation && <section className="mt-5 rounded-xl border border-slate-200 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Concepts &amp; step-by-step derivations</h3><span className="text-xs text-slate-500">{summary.conceptual_claims_verified ? "Second-pass evidence review passed" : "Review required"}</span></div>
-                  <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-800">{summary.conceptual_explanation}</div>
-                  {summary.conceptual_sources?.length ? <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Supporting pages</p><div className="mt-2 flex flex-wrap gap-2">{summary.conceptual_sources.map((source) => <span key={source.reference_id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">[S{source.reference_id}] Page {source.page_number ?? "—"}</span>)}</div></div> : null}
-                  <p className="mt-3 text-xs leading-5 text-slate-500">The local tutor explains source-supported formula steps and visible symbols. The second model pass checks claim support and citations; it is an automated review aid, not a mathematical proof or a guarantee against hallucinations.</p>
-                </section>}
-                {summary.conceptual_review_warning && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">{summary.conceptual_review_warning}</p>}
                 <div className="mt-4 space-y-3">{renderStudyNotes(summary.summary)}</div>
                 <p className="mt-5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500">{summary.characters_processed.toLocaleString()} characters processed · AI-generated news digest; verify important facts against the original newspaper pages.</p>
               </article>
