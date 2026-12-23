@@ -12,6 +12,7 @@ from typing import Any
 _AD_LABEL = re.compile(r"\b(advertisement|classifieds?|sponsored|paid\s+content|advertorial)\b", re.I)
 _CLASSIFIED_LABEL = re.compile(r"\b(classifieds?|wanted|situations\s+vacant|property\s+for\s+sale)\b", re.I)
 _EDITORIAL_LABEL = re.compile(r"\b(headline|title|heading|paragraph|body\s*text|article|text)\b", re.I)
+_HEADLINE_LABEL = re.compile(r"\b(headline|title|heading|section\s*header)\b", re.I)
 _CAPTION_LABEL = re.compile(r"\b(caption|photo\s*caption|image\s*caption)\b", re.I)
 _FURNITURE_LABEL = re.compile(r"\b(page\s*number|header|footer|masthead|folio|running\s*head)\b", re.I)
 _PROMO_TERMS = re.compile(
@@ -112,12 +113,15 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
     advertisement_candidates: list[dict[str, Any]] = []
     review: list[dict[str, Any]] = []
     page_summaries: list[dict[str, Any]] = []
+    articles: list[dict[str, Any]] = []
 
     for page in pages:
         page_number = int(page.get("page_num") or page.get("page") or 1)
         blocks = page.get("blocks") if isinstance(page.get("blocks"), list) else []
         page_news: list[dict[str, Any]] = []
         page_ads: list[dict[str, Any]] = []
+        page_articles: list[dict[str, Any]] = []
+        current_article: dict[str, Any] | None = None
         for block in blocks:
             if not isinstance(block, dict):
                 continue
@@ -141,11 +145,43 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
             elif classification["include_in_news"]:
                 news_blocks.append(item)
                 page_news.append(item)
+                if _HEADLINE_LABEL.search(_tag(block)):
+                    if current_article and current_article.get("blocks"):
+                        page_articles.append(current_article)
+                    current_article = {
+                        "page": page_number,
+                        "headline": item["text"],
+                        "text": item["text"],
+                        "blocks": [item],
+                        "confidence": classification["confidence"],
+                    }
+                else:
+                    if current_article is None:
+                        current_article = {
+                            "page": page_number,
+                            "headline": None,
+                            "text": "",
+                            "blocks": [],
+                            "confidence": classification["confidence"],
+                        }
+                    current_article["blocks"].append(item)
+                    current_article["text"] = "\n".join(
+                        part for part in [current_article.get("text"), item["text"]] if part
+                    )
+                    current_article["confidence"] = min(
+                        float(current_article.get("confidence", 1.0)),
+                        float(classification["confidence"]),
+                    )
             elif kind == "advertisement_candidate":
                 advertisement_candidates.append(item)
                 review.append(item)
             elif classification["needs_review"]:
                 review.append(item)
+        if current_article and current_article.get("blocks"):
+            page_articles.append(current_article)
+        for article_index, article in enumerate(page_articles, start=1):
+            article["article_id"] = f"p{page_number}-article-{article_index}"
+            articles.append(article)
         page_summaries.append({
             "page": page_number,
             "news_candidate_blocks": len(page_news),
@@ -157,6 +193,7 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
         "version": "newspaper-classifier-v1",
         "status": "candidate_classification_requires_evaluation",
         "news_blocks": news_blocks,
+        "articles": articles,
         "advertisements": advertisements,
         "classifieds": classified,
         "advertisement_candidates": advertisement_candidates,
@@ -164,6 +201,7 @@ def build_newspaper_structure(pages: list[dict[str, Any]]) -> dict[str, Any]:
         "page_summary": page_summaries,
         "counts": {
             "news_candidates": len(news_blocks),
+            "articles": len(articles),
             "advertisements": len(advertisements),
             "classifieds": len(classified),
             "advertisement_candidates": len(advertisement_candidates),
