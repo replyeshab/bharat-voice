@@ -1,5 +1,7 @@
 import re
 
+import pytest
+
 from app.services.free_learning_summarizer import (
     summarize_educational_content,
     verify_source_excerpt,
