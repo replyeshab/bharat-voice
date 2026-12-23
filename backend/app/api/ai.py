@@ -568,7 +568,10 @@ async def education_summary(
     stored_source = (document.source_language or "").lower().replace("_", "-").split("-", 1)[0]
     if explicit_source not in {"", "auto", "unknown"}:
         source_language = explicit_source
-    elif stored_source not in {"", "auto", "unknown"}:
+    elif stored_source not in {"", "auto", "unknown"} and document.language_confidence is None:
+        # Only trust a stored source language without a confidence score when it
+        # was explicitly selected by the reader; auto-detected language is rerun
+        # on editorial text so multilingual ads cannot dominate the decision.
         source_language = stored_source
     else:
         language_result = await asyncio.to_thread(detect_document_language, source_text)
