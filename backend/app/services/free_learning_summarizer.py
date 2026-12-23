@@ -324,21 +324,8 @@ def _select_newspaper_evidence(
     return [sentence for _, sentence, _ in sorted(chosen, key=lambda item: item[0])]
 
 
-def summarize_newspaper_content(
-    articles: list[dict[str, Any]],
-    *,
-    style: str = "quick",
-) -> str:
-    """Create an evidence-preserving, story-by-story newspaper digest.
-
-    In production, articles carrying layout blocks are rebuilt only from blocks
-    that are explicitly editorial, high-confidence, and independently OCR
-    corroborated. Advertisement, classified, ambiguous, and unverified blocks
-    are never included. Selected bullets are exact contiguous source spans.
-    """
-    if style not in {"quick", "detailed"}:
-        raise ValueError("Choose quick or detailed newspaper digest mode.")
-
+def verified_newspaper_articles(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return article records rebuilt exclusively from trusted editorial OCR blocks."""
     valid: list[dict[str, Any]] = []
     for item in articles:
         if not isinstance(item, dict) or item.get("include_in_news") is False:
@@ -379,7 +366,34 @@ def summarize_newspaper_content(
             raw = "\n".join(verified_parts).strip()
         if raw:
             valid.append({**item, "text": raw})
+    return valid
 
+
+def extract_verified_newspaper_text(articles: list[dict[str, Any]]) -> str:
+    """Build the language-detection context from verified article blocks only."""
+    verified = verified_newspaper_articles(articles)
+    return "\n\n".join(
+        f"--- Page {item.get('page', 1)} ---\n{str(item.get('text') or '').strip()}"
+        for item in verified
+    ).strip()
+
+
+def summarize_newspaper_content(
+    articles: list[dict[str, Any]],
+    *,
+    style: str = "quick",
+) -> str:
+    """Create an evidence-preserving, story-by-story newspaper digest.
+
+    In production, articles carrying layout blocks are rebuilt only from blocks
+    that are explicitly editorial, high-confidence, and independently OCR
+    corroborated. Advertisement, classified, ambiguous, and unverified blocks
+    are never included. Selected bullets are exact contiguous source spans.
+    """
+    if style not in {"quick", "detailed"}:
+        raise ValueError("Choose quick or detailed newspaper digest mode.")
+
+    valid = verified_newspaper_articles(articles)
     if not valid:
         raise ValueError(
             "No independently verified editorial article text is available. "
