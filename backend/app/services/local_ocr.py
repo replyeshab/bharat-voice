@@ -705,9 +705,11 @@ def _extract_document_sync(
             version = str(pytesseract.get_tesseract_version())
         except Exception:
             version = "unavailable"
+        newspaper = build_newspaper_structure(pages)
         return {
             "text": extracted[:100000],
             "structure": {
+                "newspaper": newspaper,
                 "provider": "Tesseract OCR (local)",
                 "provider_version": version[:80],
                 "language_hint": source_language,
